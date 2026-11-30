@@ -8,16 +8,17 @@ The proposal is in `docs/`, and the roles, schedule, and proof outline are in [`
 
 | Path | Contents |
 | --- | --- |
-| [src/bvh/](src/bvh/) | Binary SAH builder, file formats and I/O, tree validation, and CPU/GPU traversal for 2-wide and 4-wide trees |
+| [src/bvh/](src/bvh/) | Binary SAH builder, 4-wide Ylitie collapse DPs (`sah4`, `msah4`, `mem4`), cost evaluator, file I/O, and short-stack CPU/GPU traversal |
 | [src/cuda/](src/cuda/) | Host/device annotations and CUDA error checking |
-| [src/mesh/](src/mesh/) | Loads triangulated OBJ meshes into the project's triangle records |
-| [src/rays/](src/rays/) | Generates isotropic random lines for a tree |
+| [src/mesh/](src/mesh/) | Loads OBJ meshes (with polygon fan triangulation), tiles geometry grids, and builds the synthetic T8 scene |
+| [src/rays/](src/rays/) | Generates isotropic random lines, tiled camera rays, and diffuse bounce rays |
 | [src/trace/](src/trace/) | Runs traversal on the CPU and records node accesses |
-| [src/tools/](src/tools/) | Entry points for `pathtracer` (GPU sanity check), `bruteforce` (GPU reference tracer), `bvhbuild`, `objinfo`, `raygen`, and `tracedump` |
+| [src/tools/](src/tools/) | Entry points for `pathtracer` (GPU sanity check), `bruteforce` (GPU reference tracer), `bvhtrace` (GPU traversal benchmark and counter runner), `bvhbuild`, `objinfo`, `raygen`, and `tracedump` |
+| `scripts/run_benchmarks.sh` | Runs the full tree build, ray generation, `bvhtrace`, and Nsight Compute sweep into `results/<gpu>/` |
 | `tools/cabvh.py` | Python reader that loads tree, ray, and trace files into numpy arrays and decodes leaf references and trace sectors back to node indices |
-| `tests/test_bvh.cpp` | CPU tests for traversal, counters, trace dumps, file round trips, validation, ray generation, OBJ import, and SAH building |
+| `tests/test_bvh.cpp` | CPU tests for traversal, short stack, counters, trace dumps, file round trips, validation, ray generation, OBJ import, SAH building, 4-wide collapses, and T8 |
 | `tests/test_cabvh.py` | Checks `cabvh.py` against files written by `bvh_tests` and `tracedump` |
-| `CMakeLists.txt` | Builds `pathtracer` for sm_75 and sm_120 in Release with `-lineinfo`, plus `bruteforce`, `bvhbuild`, `objinfo`, `raygen`, `tracedump`, and `bvh_tests` |
+| `CMakeLists.txt` | Builds `pathtracer`, `bruteforce`, and `bvhtrace` for sm_75 and sm_120 in Release with `-lineinfo`, plus `bvhbuild`, `objinfo`, `raygen`, `tracedump`, and `bvh_tests` |
 | `docs/FORMATS.md` | Byte layouts of the tree, ray, and node-access trace files |
 | `docs/PROJECT_PLAN.md` | Roles, schedule, cache model, theorems, and benchmark matrix |
 | `docs/LEARNING.md` | Notes from the earlier path tracer idea, not part of the current plan |
@@ -39,19 +40,20 @@ Keep local mesh inputs in the Git-ignored `meshes/` directory. For the Stanford 
 Build a 2-wide SAH tree from the OBJ, generate rays, and compare CPU traversal with brute force on the GPU:
 
 ```sh
-./build/bvhbuild meshes/dragon.obj build/dragon.bvh
-./build/raygen build/dragon.bvh build/dragon.rays 1024
-./build/bruteforce build/dragon.bvh build/dragon.rays
+./build/bvhbuild meshes/dragon.obj build/dragon_sah2.bvh --kind sah2
+./build/bvhbuild build/dragon_sah2.bvh build/dragon_mem4.bvh --kind mem4 --tau 0.01
+./build/raygen build/dragon_sah2.bvh build/dragon_bounce.rays 100000 1 --kind bounce
+./build/bvhtrace build/dragon_mem4.bvh build/dragon_bounce.rays --stats --verify
 ```
 
 The build defaults to Release, because only Release numbers count as benchmarks. To build for one GPU only, pass `-DCMAKE_CUDA_ARCHITECTURES=75` (2070 Super) or `-DCMAKE_CUDA_ARCHITECTURES=120` (5070) to the first command.
 
 ## Profiling
 
-Collect DRAM traffic with Nsight Compute and turn off its default cache flush, so the numbers reflect a warm cache:
+Run the full matrix (`sah2`, `sah4`, `msah4`, and `mem4` tau sweep across scenes and ray types) with `./scripts/run_benchmarks.sh`. To profile one tree directly with Nsight Compute and a warm L2 cache (skipping the warm-up launch):
 
 ```sh
-ncu --cache-control none --metrics dram__bytes_read.sum -o report ./build/pathtracer
+ncu --cache-control none -k regex:bvhTraceKernel --launch-skip 1 --launch-count 1 --metrics dram__bytes_read.sum -o report ./build/bvhtrace build/dragon_mem4.bvh build/dragon_bounce.rays --warmup 1 --iters 1
 ```
 
 Nsight Compute locks clocks to base by default (`--clock-control base`); keep that setting for every benchmark run. Reports (`*.ncu-rep`, `*.nsys-rep`) and output images (`*.ppm`) are git-ignored.

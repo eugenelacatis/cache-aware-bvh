@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "bvh_io.h"
+#include "collapse.h"
 #include "obj_loader.h"
 #include "raygen.h"
 #include "sah_builder.h"
@@ -458,6 +459,144 @@ static void testBinarySahBuilder() {
     CHECK(hit.triId == 0 && hit.t == 1.0f, "expected to hit the outlier, got triangle %u at %g", hit.triId, hit.t);
 }
 
+static void testQuadObjAndTiling(const std::string& dir) {
+    const std::string path = dir + "/quad_mesh.obj";
+    {
+        std::ofstream obj(path);
+        obj << "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n";
+    }
+    std::vector<Triangle> quadTris, tiled;
+    std::string error;
+    CHECK(loadObj(path, quadTris, error), "%s", error.c_str());
+    CHECK(quadTris.size() == 2 && quadTris[0].id == 0 && quadTris[1].id == 1, "quad fan-triangulation count");
+    CHECK(tileTriangles(quadTris, 2, 3, 1, 0.05f, tiled, error), "%s", error.c_str());
+    CHECK(tiled.size() == 12 && tiled.back().id == 11, "tiled geometry count or IDs");
+}
+
+static void testCollapseAndRays(const std::vector<Triangle>& tris) {
+    std::string error;
+    TreeFile sah2, sah4, msah4, mem4;
+    CHECK(buildBinarySah(tris, sah2, error), "%s", error.c_str());
+
+    const double tau = 0.02;
+    CHECK(collapseToWide4(sah2, {TreeKind::SahCollapse, tau, 8}, sah4, error), "%s", error.c_str());
+    CHECK(collapseToWide4(sah2, {TreeKind::MsahCostCollapse, tau, 8}, msah4, error), "%s", error.c_str());
+    CHECK(collapseToWide4(sah2, {TreeKind::MemoryAware, tau, 8}, mem4, error), "%s", error.c_str());
+
+    const TreeMetrics mSah = evaluateTree(sah4, tau);
+    const TreeMetrics mMsah = evaluateTree(msah4, tau);
+    const TreeMetrics mMem = evaluateTree(mem4, tau);
+
+    // T1 combinatorics: leafCount - 1 == sum_{k=1..4} (k - 1) * childHist[k].
+    for (const TreeMetrics* m : {&mSah, &mMsah, &mMem}) {
+        uint32_t rhs = m->childHist[2] + 2 * m->childHist[3] + 3 * m->childHist[4];
+        CHECK(m->leafCount >= 1 && m->leafCount - 1 == rhs, "T1 degree sum failed: leaves=%u rhs=%u", m->leafCount, rhs);
+        CHECK(m->nodeCount >= (m->leafCount + 1) / 3, "T1 node lower bound failed");
+    }
+
+    // T6 optimality inequalities on the shared binary tree.
+    CHECK(mMem.ememSectors <= mMsah.ememSectors + 1e-9 && mMem.ememSectors <= mSah.ememSectors + 1e-9,
+          "T6 violated: E_mem(mem4)=%.6f, msah4=%.6f, sah4=%.6f", mMem.ememSectors, mMsah.ememSectors, mSah.ememSectors);
+    CHECK(mMsah.msahSectors <= mSah.msahSectors + 1e-9,
+          "MSAH optimality violated: msah4=%.6f, sah4=%.6f", mMsah.msahSectors, mSah.msahSectors);
+    CHECK(mSah.sahCost <= mMsah.sahCost + 1e-9,
+          "SAH optimality violated: sah4=%.6f, msah4=%.6f", mSah.sahCost, mMsah.sahCost);
+
+    // Camera and bounce ray workloads must agree with brute force across all collapsed trees.
+    std::vector<Ray> cam = cameraRays(sah2.header().sceneBox, 3000, 11, 60.0f, false);
+    std::vector<Ray> bnc = bounceRays(sah2, 3000, 12, true);
+    CHECK(cam.size() == 3000 && bnc.size() == 3000, "camera/bounce ray count");
+
+    for (const auto& raySet : {cam, bnc}) {
+        int mismatch = 0;
+        for (const Ray& r : raySet) {
+            Hit ref = bruteForce(tris, r);
+            for (const TreeFile* tf : {&sah4, &msah4, &mem4}) {
+                Hit h = traceClosest<4>(tf->nodes<4>(), tf->triSection(), tf->header().sceneBox, r);
+                if (std::fabs(h.t - ref.t) > 1e-4f * std::fmax(1.0f, std::fabs(ref.t)) ||
+                    (h.triId == UINT32_MAX) != (ref.triId == UINT32_MAX))
+                    ++mismatch;
+            }
+        }
+        CHECK(mismatch == 0, "collapsed 4-wide traversal differed from brute force (%d mismatches)", mismatch);
+    }
+
+    // Measured-P trace pass: T3 monotonicity P(child) <= P(parent) and valid collapse.
+    std::vector<TraceEvent> trEvents = dumpTrace(sah2, cam, TraceMode::ClosestHit);
+    TraceHeader th{};
+    th.width = 2;
+    th.rayCount = static_cast<uint32_t>(cam.size());
+    th.eventCount = trEvents.size();
+    TreeFile sah2Meas = sah2;
+    CHECK(applyMeasuredP(sah2Meas, th, trEvents, error), "%s", error.c_str());
+
+    TreeFile mem4Meas;
+    CHECK(collapseToWide4(sah2Meas, {TreeKind::MemoryAware, 0.01, 8}, mem4Meas, error), "%s", error.c_str());
+    const Node4* mn = mem4Meas.nodes<4>();
+    std::vector<float> nodeP(mem4Meas.header().nodeCount, 0.0f);
+    nodeP[0] = mem4Meas.header().rootP;
+    int t3Bad = 0;
+    for (uint32_t i = 0; i < mem4Meas.header().nodeCount; ++i) {
+        for (int c = 0; c < 4; ++c) {
+            if (refIsEmpty(mn[i].child[c])) break;
+            if (mn[i].p[c] > nodeP[i] + 1e-6f) ++t3Bad;
+            if (!refIsLeaf(mn[i].child[c])) nodeP[refNode(mn[i].child[c])] = mn[i].p[c];
+        }
+    }
+    CHECK(t3Bad == 0, "T3 violated on %d child links under measured P", t3Bad);
+    std::printf("  sah4 E_mem=%.2f, msah4 E_mem=%.2f, mem4 E_mem=%.2f\n",
+                mSah.ememSectors, mMsah.ememSectors, mMem.ememSectors);
+}
+
+template <int W>
+static void testShortStack(const std::vector<Triangle>& tris, const std::vector<Ray>& rays) {
+    TestBuilder builder(tris);
+    TreeFile tree = builder.tree<W>();
+    const TreeHeader& h = tree.header();
+    // Exercise a tiny 2-slot shared stack to force frequent overflow/underflow transitions.
+    uint32_t sharedRef[2 * 32] = {};
+    float sharedT[2 * 32] = {};
+    int diff = 0;
+    for (size_t i = 0; i < rays.size(); ++i) {
+        const int lane = static_cast<int>(i % 32);
+        CountProbe pLocal, pShort;
+        Hit a = traceClosest<W>(tree.nodes<W>(), tree.triSection(), h.sceneBox, rays[i], pLocal);
+        ShortStack<2, 32> sStack{sharedRef + lane, sharedT + lane, {}, {}, 0};
+        Hit b = traverseWithStack<W, false>(tree.nodes<W>(), tree.triSection(), h.sceneBox, rays[i], pShort, sStack);
+        if (a.t != b.t || a.triId != b.triId || pLocal.stats.boxesVisited != pShort.stats.boxesVisited ||
+            pLocal.stats.trianglesTested != pShort.stats.trianglesTested)
+            ++diff;
+    }
+    CHECK(diff == 0, "W=%d: ShortStack differed from LocalStack on %d rays", W, diff);
+}
+
+static void testT8StrictGap() {
+    std::vector<Triangle> t8Tris = makeT8Scene(16, 20, 42);
+    std::string error;
+    TreeFile sah2, sah4, msah4, mem4;
+    CHECK(buildBinarySah(t8Tris, sah2, error), "%s", error.c_str());
+
+    // Pick tau inside the [SA(Y)/SA(root), SA(X1)/SA(root)] window of the 16-gadget scene.
+    const double tau = 0.0025;
+    CHECK(collapseToWide4(sah2, {TreeKind::SahCollapse, tau, 8}, sah4, error), "%s", error.c_str());
+    CHECK(collapseToWide4(sah2, {TreeKind::MsahCostCollapse, tau, 8}, msah4, error), "%s", error.c_str());
+    CHECK(collapseToWide4(sah2, {TreeKind::MemoryAware, tau, 8}, mem4, error), "%s", error.c_str());
+
+    const TreeMetrics mSah = evaluateTree(sah4, tau);
+    const TreeMetrics mMsah = evaluateTree(msah4, tau);
+    const TreeMetrics mMem = evaluateTree(mem4, tau);
+
+    CHECK(mMem.ememSectors * 1.05 < mMsah.ememSectors && mMem.ememSectors * 1.05 < mSah.ememSectors,
+          "T8 strict gap too small: mem4=%.4f, msah4=%.4f, sah4=%.4f",
+          mMem.ememSectors, mMsah.ememSectors, mSah.ememSectors);
+    CHECK(mMem.cachedSectors < mMsah.cachedSectors,
+          "expected mem4 to use fewer cached sectors on T8 (%llu vs %llu)",
+          (unsigned long long)mMem.cachedSectors, (unsigned long long)mMsah.cachedSectors);
+    std::printf("  T8 (tau=%.4f): E_mem sah4=%.4f, msah4=%.4f, mem4=%.4f (ratio %.2fx vs MSAH, %.2fx vs SAH)\n",
+                tau, mSah.ememSectors, mMsah.ememSectors, mMem.ememSectors,
+                mMsah.ememSectors / mMem.ememSectors, mSah.ememSectors / mMem.ememSectors);
+}
+
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<Triangle> tris = randomTriangles(3000, 1);
@@ -488,8 +627,16 @@ int main(int argc, char** argv) {
     testRoundTrip(tris, dir);
     std::printf("OBJ loader\n");
     testObjLoader(dir);
+    testQuadObjAndTiling(dir);
     std::printf("binary SAH builder\n");
     testBinarySahBuilder();
+    std::printf("4-wide collapse, measured P, camera and bounce rays\n");
+    testCollapseAndRays(tris);
+    std::printf("short stack traversal\n");
+    testShortStack<2>(tris, rays);
+    testShortStack<4>(tris, rays);
+    std::printf("T8 constructive strict gap\n");
+    testT8StrictGap();
     std::printf("validator\n");
     testValidatorRejects(tris);
     std::printf("isotropic lines\n");

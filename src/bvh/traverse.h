@@ -1,7 +1,8 @@
 #pragma once
 
 // Ray-box, ray-triangle, and closest-hit and all-hit traversal for 2-wide and
-// 4-wide trees, with per-ray counters and a hook for the node-access trace.
+// 4-wide trees, with per-ray counters, a shared-memory short stack for GPU
+// kernels, and a hook for the node-access trace.
 // Plain C++ marked HD, so the same code runs in CUDA kernels and CPU tests.
 
 #include <cmath>
@@ -9,6 +10,8 @@
 
 #include "bvh_format.h"
 #include "hd.h"
+
+constexpr int kShortStack = 12;
 
 struct Hit {
     float t;
@@ -89,29 +92,79 @@ struct CountProbe {
     HD void leaf(uint32_t ref) { stats.trianglesTested += refLeafCount(ref); }
 };
 
+// Plain array stack used on the CPU.
+struct LocalStack {
+    uint32_t ref[kMaxStack];
+    float t[kMaxStack];
+    int sp = 0;
+
+    HD bool empty() const { return sp == 0; }
+    HD void push(uint32_t r, float te) {
+        ref[sp] = r;
+        t[sp++] = te;
+    }
+    HD void pop(uint32_t& r, float& te) {
+        --sp;
+        r = ref[sp];
+        te = t[sp];
+    }
+};
+
+// Shared-memory short stack (Vaidyanathan et al. 2019): keeps the bottom
+// `ShortSlots` entries in strided `__shared__` SRAM (`slot * Stride + tid`,
+// bank-conflict-free when Stride is a multiple of 32) and spills deeper entries
+// to overflow arrays so stack traffic does not pollute L2/DRAM measurements.
+template <int ShortSlots = kShortStack, int Stride = 128>
+struct ShortStack {
+    uint32_t* sharedRef;
+    float* sharedT;
+    uint32_t overflowRef[kMaxStack - ShortSlots];
+    float overflowT[kMaxStack - ShortSlots];
+    int sp = 0;
+
+    HD bool empty() const { return sp == 0; }
+    HD void push(uint32_t r, float te) {
+        if (sp < ShortSlots) {
+            sharedRef[sp * Stride] = r;
+            sharedT[sp * Stride] = te;
+        } else {
+            overflowRef[sp - ShortSlots] = r;
+            overflowT[sp - ShortSlots] = te;
+        }
+        ++sp;
+    }
+    HD void pop(uint32_t& r, float& te) {
+        --sp;
+        if (sp < ShortSlots) {
+            r = sharedRef[sp * Stride];
+            te = sharedT[sp * Stride];
+        } else {
+            r = overflowRef[sp - ShortSlots];
+            te = overflowT[sp - ShortSlots];
+        }
+    }
+};
+
 // Shared traversal. Children are pushed far to near so the nearest box is
 // popped first. `sceneBox` is the root's box from the file header.
 // Closest-hit (AllHit = false) skips boxes beyond the current hit.
 // All-hit (AllHit = true) visits every node and leaf whose box the ray crosses
 // within [tmin, tmax]; it still returns the closest hit.
-template <int W, bool AllHit, class Probe>
-HD inline Hit traverse(const typename NodeOf<W>::type* nodes, const unsigned char* triSection, const Box& sceneBox,
-                       const Ray& ray, Probe& probe) {
+template <int W, bool AllHit, class Probe, class Stack>
+HD inline Hit traverseWithStack(const typename NodeOf<W>::type* nodes, const unsigned char* triSection,
+                                const Box& sceneBox, const Ray& ray, Probe& probe, Stack& stack) {
     Hit hit{ray.tmax, UINT32_MAX};
     RayInv ri = makeRayInv(ray);
     float tEnter;
     if (!intersectBox(sceneBox, ri, ray.tmin, ray.tmax, tEnter)) return hit;
 
-    uint32_t stackRef[kMaxStack];
-    float stackT[kMaxStack];
-    int sp = 0;
-    stackRef[sp] = 0;  // root
-    stackT[sp++] = tEnter;
+    stack.push(0, tEnter);  // root
 
-    while (sp > 0) {
-        --sp;
-        uint32_t ref = stackRef[sp];
-        if (!AllHit && stackT[sp] > hit.t) continue;
+    while (!stack.empty()) {
+        uint32_t ref;
+        float tNode;
+        stack.pop(ref, tNode);
+        if (!AllHit && tNode > hit.t) continue;
 
         if (refIsLeaf(ref)) {
             probe.leaf(ref);
@@ -149,11 +202,17 @@ HD inline Hit traverse(const typename NodeOf<W>::type* nodes, const unsigned cha
         }
         probe.node(refNode(ref), children);
         for (int i = 0; i < count; ++i) {  // validateTree guarantees room
-            stackRef[sp] = hitRef[i];
-            stackT[sp++] = hitT[i];
+            stack.push(hitRef[i], hitT[i]);
         }
     }
     return hit;
+}
+
+template <int W, bool AllHit, class Probe>
+HD inline Hit traverse(const typename NodeOf<W>::type* nodes, const unsigned char* triSection, const Box& sceneBox,
+                       const Ray& ray, Probe& probe) {
+    LocalStack stack;
+    return traverseWithStack<W, AllHit>(nodes, triSection, sceneBox, ray, probe, stack);
 }
 
 template <int W, class Probe>

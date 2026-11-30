@@ -19,6 +19,7 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
 add_library(bvhcore STATIC
     src/bvh/bvh_io.cpp
+    src/bvh/collapse.cpp
     src/bvh/sah_builder.cpp
     src/mesh/obj_loader.cpp
     src/rays/raygen.cpp
@@ -58,3 +59,7 @@ target_compile_options(pathtracer PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
 add_executable(bruteforce src/tools/bruteforce.cu)
 target_link_libraries(bruteforce PRIVATE bvhcore)
 target_compile_options(bruteforce PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
+
+add_executable(bvhtrace src/tools/bvhtrace.cu)
+target_link_libraries(bvhtrace PRIVATE bvhcore)
+target_compile_options(bvhtrace PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)

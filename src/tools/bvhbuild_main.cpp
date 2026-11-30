@@ -26,6 +26,7 @@ void printUsage(const char* prog) {
                  "  --grid-gap <float>            Gap fraction between tiled copies (default: 0.05)\n"
                  "  --t8-gadgets <N>              Gadget count when input is --t8 (default: 16)\n"
                  "  --t8-tris <K>                 Triangles per blob when input is --t8 (default: 20)\n"
+                 "  --scene <label>               Scene name written to --stats-csv (default: input arg)\n"
                  "  --stats-csv <path>            Append tree metrics and cost summary to CSV\n",
                  prog);
 }
@@ -113,6 +114,7 @@ int main(int argc, char** argv) {
     float gridGap = 0.05f;
     uint32_t t8Gadgets = 16;
     uint32_t t8Tris = 20;
+    std::string sceneLabel = inputArg;
     std::string statsCsvPath;
 
     for (int i = 3; i < argc; ++i) {
@@ -156,6 +158,8 @@ int main(int argc, char** argv) {
             t8Gadgets = static_cast<uint32_t>(std::strtoul(needVal("--t8-gadgets"), nullptr, 10));
         } else if (arg == "--t8-tris") {
             t8Tris = static_cast<uint32_t>(std::strtoul(needVal("--t8-tris"), nullptr, 10));
+        } else if (arg == "--scene") {
+            sceneLabel = needVal("--scene");
         } else if (arg == "--stats-csv") {
             statsCsvPath = needVal("--stats-csv");
         } else {
@@ -255,7 +259,7 @@ int main(int argc, char** argv) {
                 (unsigned long long)m.cachedSectors, double(m.cachedSectors) * kSectorBytes / 1024.0);
 
     if (!statsCsvPath.empty()) {
-        if (!appendMetricsCsv(statsCsvPath, inputArg, evalTau, m, error)) {
+        if (!appendMetricsCsv(statsCsvPath, sceneLabel, evalTau, m, error)) {
             std::fprintf(stderr, "%s\n", error.c_str());
             return EXIT_FAILURE;
         }

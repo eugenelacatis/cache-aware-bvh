@@ -139,7 +139,7 @@ bool readTree(const std::string& path, TreeFile& out, std::string& error) {
 
 template <int W>
 TreeFile makeTree(const std::vector<typename NodeOf<W>::type>& nodes, const std::vector<unsigned char>& triSection,
-                  uint32_t triCount, const Box& sceneBox, TreeKind kind, PSource pSource, float tau) {
+                  uint32_t triCount, const Box& sceneBox, TreeKind kind, PSource pSource, float tau, float rootP) {
     using Node = typename NodeOf<W>::type;
     TreeHeader h{};
     std::memcpy(h.magic, kTreeMagic, 8);
@@ -152,7 +152,7 @@ TreeFile makeTree(const std::vector<typename NodeOf<W>::type>& nodes, const std:
     h.nodeOffset = alignUp(sizeof(TreeHeader), kSectionAlign);
     h.triOffset = alignUp(h.nodeOffset + nodes.size() * sizeof(Node), kSectionAlign);
     h.sceneBox = sceneBox;
-    h.rootP = 1.0f;
+    h.rootP = rootP;
     h.pSource = static_cast<uint32_t>(pSource);
     h.treeKind = static_cast<uint32_t>(kind);
     h.tau = tau;
@@ -166,9 +166,9 @@ TreeFile makeTree(const std::vector<typename NodeOf<W>::type>& nodes, const std:
 }
 
 template TreeFile makeTree<2>(const std::vector<Node2>&, const std::vector<unsigned char>&, uint32_t, const Box&,
-                              TreeKind, PSource, float);
+                              TreeKind, PSource, float, float);
 template TreeFile makeTree<4>(const std::vector<Node4>&, const std::vector<unsigned char>&, uint32_t, const Box&,
-                              TreeKind, PSource, float);
+                              TreeKind, PSource, float, float);
 
 bool writeTree(const std::string& path, const TreeFile& tree, std::string& error) {
     return writeFile(path, tree.bytes.data(), tree.bytes.size(), error);

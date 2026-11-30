@@ -29,7 +29,8 @@ bool validateTree(const TreeFile& tree, std::string& error);
 // `triSection` holds 32-B sectors, with each leaf block starting on a sector.
 template <int W>
 TreeFile makeTree(const std::vector<typename NodeOf<W>::type>& nodes, const std::vector<unsigned char>& triSection,
-                  uint32_t triCount, const Box& sceneBox, TreeKind kind, PSource pSource, float tau);
+                  uint32_t triCount, const Box& sceneBox, TreeKind kind, PSource pSource, float tau,
+                  float rootP = 1.0f);
 
 bool writeTree(const std::string& path, const TreeFile& tree, std::string& error);
 

@@ -4,12 +4,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "bvh_io.h"
+#include "obj_loader.h"
 #include "raygen.h"
+#include "sah_builder.h"
 #include "trace_dump.h"
 #include "traverse.h"
 
@@ -389,6 +392,72 @@ static void testIsotropicLines() {
     std::printf("  P(inner | outer) = %.4f, SA ratio = %.4f\n", measured, expected);
 }
 
+static void testObjLoader(const std::string& dir) {
+    const std::string path = dir + "/test_mesh.obj";
+    {
+        std::ofstream obj(path);
+        obj << "  v +0 0 0\n"
+               "v 2 0 0\n"
+               "v 0 3 0\n"
+               "f 1 2 3 # first triangle\n"
+               "v 0 0 -4\n"
+               "vn 0 0 1\n"
+               "f -1//1 -3//1 -2//1\n";
+    }
+
+    std::vector<Triangle> triangles;
+    std::string error;
+    const bool loaded = loadObj(path, triangles, error);
+    CHECK(loaded, "%s", error.c_str());
+    if (!loaded) return;
+
+    const Triangle expected[] = {
+        {{0, 0, 0}, {2, 0, 0}, {0, 3, 0}, 0, {}},
+        {{0, 0, -4}, {2, 0, 0}, {0, 3, 0}, 1, {}},
+    };
+    CHECK(triangles.size() == 2 && std::memcmp(triangles.data(), expected, sizeof(expected)) == 0,
+          "OBJ positions, winding, or triangle IDs differ");
+
+    const std::string invalidPath = dir + "/invalid_mesh.obj";
+    {
+        std::ofstream obj(invalidPath);
+        obj << "v 0 0 0\nv 2 0 0\nv 0 3 0\nf 1 2 3\nf 1 2 4\n";
+    }
+    CHECK(!loadObj(invalidPath, triangles, error) && error.find("line 5") != std::string::npos,
+          "expected an error on the out-of-range index: %s", error.c_str());
+    CHECK(triangles.size() == 2 && std::memcmp(triangles.data(), expected, sizeof(expected)) == 0,
+          "failed import changed the output triangles");
+}
+
+static void testBinarySahBuilder() {
+    const Triangle base{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 0, {}};
+    // A single outlier should split from a cluster too large for one leaf.
+    std::vector<Triangle> triangles(kMaxLeafTris + 2, base);
+    for (uint32_t i = 0; i < triangles.size(); ++i) triangles[i].id = i;
+    for (float* vertex : {triangles[0].v0, triangles[0].v1, triangles[0].v2}) vertex[0] += 100.0f;
+
+    TreeFile tree;
+    std::string error;
+    const bool built = buildBinarySah(triangles, tree, error);
+    CHECK(built, "%s", error.c_str());
+    if (!built) return;
+
+    const Node2& root = tree.nodes<2>()[0];
+    CHECK(!refIsLeaf(root.child[0]) && refLeafCount(root.child[1]) == 1,
+          "SAH should separate the outlier instead of splitting the scene in half");
+    CHECK(std::fabs(root.p[1] - 1.0f / 101.0f) < 1e-7f, "incorrect outlier visit probability: %g", root.p[1]);
+
+    auto packed = treeTriangles(tree);
+    std::sort(packed.begin(), packed.end(), [](const Triangle& a, const Triangle& b) { return a.id < b.id; });
+    CHECK(packed.size() == triangles.size() &&
+              std::memcmp(packed.data(), triangles.data(), triangles.size() * sizeof(Triangle)) == 0,
+          "packed leaves must preserve every input triangle and ID exactly once");
+
+    const Ray ray{{100.25f, 0.25f, 1.0f}, 0.0f, {0, 0, -1}, 2.0f};
+    const Hit hit = traceClosest<2>(tree.nodes<2>(), tree.triSection(), tree.header().sceneBox, ray);
+    CHECK(hit.triId == 0 && hit.t == 1.0f, "expected to hit the outlier, got triangle %u at %g", hit.triId, hit.t);
+}
+
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<Triangle> tris = randomTriangles(3000, 1);
@@ -417,6 +486,10 @@ int main(int argc, char** argv) {
     testTraceDump<4>(tris, rays, dir);
     std::printf("file round trip\n");
     testRoundTrip(tris, dir);
+    std::printf("OBJ loader\n");
+    testObjLoader(dir);
+    std::printf("binary SAH builder\n");
+    testBinarySahBuilder();
     std::printf("validator\n");
     testValidatorRejects(tris);
     std::printf("isotropic lines\n");

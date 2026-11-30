@@ -8,18 +8,16 @@ The proposal is in `docs/`, and the roles, schedule, and proof outline are in [`
 
 | Path | Contents |
 | --- | --- |
-| `src/main.cu` | Week 1 sanity check: prints the GPU name and compute capability, runs one kernel, and writes a test image |
-| `src/bruteforce.cu` | `bruteforce` tool: GPU reference tracer that tests every ray against every triangle and checks the hits against CPU traversal. Not yet tested on a GPU |
-| `src/cuda_check.h` | `CUDA_CHECK` macro that exits with the CUDA error name, file, and line |
-| `src/bvh_format.h` | Structs for the tree, ray, and trace files in `docs/FORMATS.md` |
-| `src/bvh_io.cpp` | Reads, writes, and validates tree and ray files, and reads and writes trace files |
-| `src/traverse.h` | Ray-box and ray-triangle tests, closest-hit and all-hit traversal for 2-wide and 4-wide trees, and per-ray counters (boxes visited, triangles tested), shared by CPU and GPU |
-| `src/raygen.cpp`, `src/raygen_main.cpp` | `raygen` tool that writes isotropic random lines for a tree |
-| `src/trace_dump.cpp`, `src/tracedump_main.cpp` | `tracedump` tool that runs the traversal on the CPU and writes a node-access trace |
+| [src/bvh/](src/bvh/) | Binary SAH builder, file formats and I/O, tree validation, and CPU/GPU traversal for 2-wide and 4-wide trees |
+| [src/cuda/](src/cuda/) | Host/device annotations and CUDA error checking |
+| [src/mesh/](src/mesh/) | Loads triangulated OBJ meshes into the project's triangle records |
+| [src/rays/](src/rays/) | Generates isotropic random lines for a tree |
+| [src/trace/](src/trace/) | Runs traversal on the CPU and records node accesses |
+| [src/tools/](src/tools/) | Entry points for `pathtracer` (GPU sanity check), `bruteforce` (GPU reference tracer), `bvhbuild`, `objinfo`, `raygen`, and `tracedump` |
 | `tools/cabvh.py` | Python reader that loads tree, ray, and trace files into numpy arrays and decodes leaf references and trace sectors back to node indices |
-| `tests/test_bvh.cpp` | CPU tests: closest-hit, all-hit, and counters against brute force, the trace dump, file round trips, validator, and the isotropy of the random lines |
+| `tests/test_bvh.cpp` | CPU tests for traversal, counters, trace dumps, file round trips, validation, ray generation, OBJ import, and SAH building |
 | `tests/test_cabvh.py` | Checks `cabvh.py` against files written by `bvh_tests` and `tracedump` |
-| `CMakeLists.txt` | Builds `pathtracer` for sm_75 and sm_120 in Release with `-lineinfo`, plus `bruteforce`, `raygen`, `tracedump`, and `bvh_tests` |
+| `CMakeLists.txt` | Builds `pathtracer` for sm_75 and sm_120 in Release with `-lineinfo`, plus `bruteforce`, `bvhbuild`, `objinfo`, `raygen`, `tracedump`, and `bvh_tests` |
 | `docs/FORMATS.md` | Byte layouts of the tree, ray, and node-access trace files |
 | `docs/PROJECT_PLAN.md` | Roles, schedule, cache model, theorems, and benchmark matrix |
 | `docs/LEARNING.md` | Notes from the earlier path tracer idea, not part of the current plan |
@@ -36,11 +34,14 @@ cmake --build build -j
 
 Run the CPU tests with `ctest --test-dir build`. Then run `pytest tests/test_cabvh.py` to check the Python reader against the files the C++ tests wrote. It needs numpy and looks for the binaries in `build/`, or in the directory named by `CABVH_BIN`.
 
-To check the GPU against the CPU on a tree, generate rays and run the brute-force tracer. It exits nonzero if any ray's hit differs:
+Keep local mesh inputs in the Git-ignored `meshes/` directory. For the Stanford Dragon, convert `dragon_vrip.ply` from the reconstruction archive to a triangulated `meshes/dragon.obj`. [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/)
+
+Build a 2-wide SAH tree from the OBJ, generate rays, and compare CPU traversal with brute force on the GPU:
 
 ```sh
-./build/raygen scene.bvh scene.rays 100000
-./build/bruteforce scene.bvh scene.rays
+./build/bvhbuild meshes/dragon.obj build/dragon.bvh
+./build/raygen build/dragon.bvh build/dragon.rays 1024
+./build/bruteforce build/dragon.bvh build/dragon.rays
 ```
 
 The build defaults to Release, because only Release numbers count as benchmarks. To build for one GPU only, pass `-DCMAKE_CUDA_ARCHITECTURES=75` (2070 Super) or `-DCMAKE_CUDA_ARCHITECTURES=120` (5070) to the first command.

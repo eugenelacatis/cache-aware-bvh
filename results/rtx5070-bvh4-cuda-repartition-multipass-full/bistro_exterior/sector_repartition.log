@@ -1,0 +1,3 @@
+pairs=1240741 ranking_visits=546922 selection_visits=548144 applied=435 resized_pairs=0 reuse_groups=64 modeled_sectors_saved=3124 modeled_triangle_tests_saved=3678 seconds=0.559
+pairs=1240741 ranking_visits=546924 selection_visits=548144 applied=41 resized_pairs=0 reuse_groups=64 modeled_sectors_saved=217 modeled_triangle_tests_saved=213 seconds=0.325
+pairs=1240741 ranking_visits=546924 selection_visits=548144 applied=2 resized_pairs=0 reuse_groups=64 modeled_sectors_saved=5 modeled_triangle_tests_saved=4 seconds=0.319

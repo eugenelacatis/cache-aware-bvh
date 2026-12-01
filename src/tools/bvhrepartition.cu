@@ -130,6 +130,60 @@ std::vector<BoundaryNeighbors> collectBoundaryNeighbors(const std::vector<Node4>
     return neighbors;
 }
 
+std::vector<PlacementSlot> collectPlacementSlots(const std::vector<Node4>& nodes) {
+    std::vector<PlacementSlot> slots;
+    for (uint32_t node = 0; node < nodes.size(); ++node) {
+        for (uint8_t child = 0; child < 4; ++child) {
+            const uint32_t ref = nodes[node].child[child];
+            if (refIsLeaf(ref) && !refIsEmpty(ref)) slots.push_back({node, ref, child, false});
+        }
+    }
+    // Each shared reference occupies one physical slot.
+    std::sort(slots.begin(), slots.end(), [](PlacementSlot a, PlacementSlot b) {
+        return refLeafSector(a.packed) < refLeafSector(b.packed);
+    });
+    slots.erase(std::unique(slots.begin(), slots.end(), [](PlacementSlot a, PlacementSlot b) {
+        return a.packed == b.packed;
+    }), slots.end());
+    return slots;
+}
+
+std::vector<WindowSlot> persistentWindowLayout(const TreeFile& tree, std::vector<PlacementSlot>& slots,
+                                               bool& vertexWindows);
+
+void setPairSectors(Pair& pair, SectorRange a, SectorRange b) {
+    const uint32_t firstShared = std::max(a.first, b.first);
+    const uint32_t endShared = std::min(a.end, b.end);
+    pair.leftSectors = static_cast<uint8_t>(a.end - a.first);
+    pair.rightSectors = static_cast<uint8_t>(b.end - b.first);
+    pair.sharedSectors = static_cast<uint8_t>(endShared > firstShared ? endShared - firstShared : 0);
+}
+
+bool collectIndexedBoundaries(const TreeFile& tree, const std::vector<Node4>& packedNodes, std::size_t leafSlots,
+                              std::vector<Pair>& pairs, std::vector<BoundaryNeighbors>& neighbors) {
+    auto slots = collectPlacementSlots(packedNodes);
+    bool indexed = true;
+    const auto layout = persistentWindowLayout(tree, slots, indexed);
+    if (!indexed) return false;
+
+    std::vector<SectorRange> ranges(leafSlots);
+    neighbors.resize(leafSlots);
+    uint32_t previous = UINT32_MAX;
+    uint32_t previousEnd = 0;
+    for (const WindowSlot& slot : layout) {
+        const auto range = slot.sectors();
+        ranges[slot.leaf] = range;
+        if (range.first < previousEnd) {
+            neighbors[slot.leaf].previous = previous;
+            neighbors[previous].next = slot.leaf;
+        }
+        previous = slot.leaf;
+        previousEnd = range.end;
+    }
+    for (Pair& pair : pairs) setPairSectors(pair, ranges[pair.leftPackedLeaf], ranges[pair.rightPackedLeaf]);
+    return true;
+}
+
 bool overlaps(const Box& a, const Box& b) {
     for (int axis = 0; axis < 3; ++axis) {
         if (a.hi[axis] < b.lo[axis] || b.hi[axis] < a.lo[axis]) return false;
@@ -173,15 +227,12 @@ std::vector<Pair> collectPairs(const TreeFile& tree, const std::vector<Node4>& p
         const uint32_t a = nodes[leftNode].child[left];
         const uint32_t b = nodes[rightNode].child[right];
         if (!editable(a) || !editable(b) || refLeafCount(a) + refLeafCount(b) == 2) return;
-        const auto [aStart, aEnd] = packedSectorRange(packed[leftNode].child[left]);
-        const auto [bStart, bEnd] = packedSectorRange(packed[rightNode].child[right]);
-        const auto firstShared = std::max(aStart, bStart);
-        const auto pastShared = std::min(aEnd, bEnd);
-        const auto shared = pastShared > firstShared ? pastShared - firstShared : 0;
-        pairs.push_back({leftNode, rightNode, group, packedLeafIndex(packed[leftNode].child[left]),
-                         packedLeafIndex(packed[rightNode].child[right]), left, right, leftBranch, rightBranch,
-                         static_cast<uint8_t>(aEnd - aStart), static_cast<uint8_t>(bEnd - bStart),
-                         static_cast<uint8_t>(shared)});
+        const uint32_t packedLeft = packed[leftNode].child[left];
+        const uint32_t packedRight = packed[rightNode].child[right];
+        Pair pair{leftNode, rightNode, group, packedLeafIndex(packedLeft), packedLeafIndex(packedRight),
+                  left, right, leftBranch, rightBranch, 0, 0, 0};
+        setPairSectors(pair, packedSectorRange(packedLeft), packedSectorRange(packedRight));
+        pairs.push_back(pair);
         eligible[leftNode] = eligible[rightNode] = 1;
     };
     for (uint32_t i = 0; i < h.nodeCount; ++i) {
@@ -435,7 +486,15 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         }
         pairs = collectPairs(tree, packedNodes, eligible, pass);
         if (scoreNeighbors) {
-            neighbors = collectBoundaryNeighbors(packedNodes, packedTriangles.size());
+            if (vertexCost == VertexCost::Indexed) {
+                if (!collectIndexedBoundaries(tree, packedNodes, packedTriangles.size() / sizeof(DenseTriangle),
+                                              pairs, neighbors)) {
+                    std::printf("indexed_neighbor_layout=unavailable applied=0\n");
+                    return false;
+                }
+            } else {
+                neighbors = collectBoundaryNeighbors(packedNodes, packedTriangles.size());
+            }
             observedLeaves.resize(neighbors.size());
             std::transform(neighbors.begin(), neighbors.end(), observedLeaves.begin(), [](BoundaryNeighbors boundary) {
                 return boundary.previous != UINT32_MAX || boundary.next != UINT32_MAX;
@@ -1000,25 +1059,15 @@ bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std
     const auto exclusive = exclusiveLeafStarts(tree);
     std::vector<uint8_t> observed(packedTriangles.size() / sizeof(DenseTriangle), 0);
     std::vector<CompactNode4> compact(header.nodeCount);
-    std::vector<PlacementSlot> slots;
     for (uint32_t node = 0; node < header.nodeCount; ++node) {
         if (!encodeNode(packedNodes[node], compact[node])) throw std::runtime_error("cannot encode compact node bounds");
-        for (uint8_t child = 0; child < 4; ++child) {
-            const uint32_t ref = packedNodes[node].child[child];
-            if (!refIsLeaf(ref) || refIsEmpty(ref)) continue;
-            const uint32_t offset = refLeafSector(original[node].child[child]);
-            slots.push_back({node, ref, child, exclusive[offset] != 0});
-            observed[packedLeafIndex(ref)] = 1;
-        }
     }
-    // Physical order preserves the same aligned window divisions as the
-    // upload packer, and each shared reference occupies one physical slot.
-    std::sort(slots.begin(), slots.end(), [](PlacementSlot a, PlacementSlot b) {
-        return refLeafSector(a.packed) < refLeafSector(b.packed);
-    });
-    slots.erase(std::unique(slots.begin(), slots.end(), [](PlacementSlot a, PlacementSlot b) {
-        return a.packed == b.packed;
-    }), slots.end());
+    auto slots = collectPlacementSlots(packedNodes);
+    for (PlacementSlot& slot : slots) {
+        const uint32_t offset = refLeafSector(original[slot.node].child[slot.child]);
+        slot.movable = exclusive[offset] != 0;
+        observed[packedLeafIndex(slot.packed)] = 1;
+    }
     if (slots.size() < 2) return false;
 
     const auto layout = hotPacking ? std::vector<WindowSlot>{} : persistentWindowLayout(tree, slots, vertexWindows);
@@ -1091,7 +1140,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
                              "[--merge-passes N] [--merge-boxes-per-triangle N] [--split-passes N] [--vary-leaf-counts] "
-                             "[--score-packed-neighbors|--vertex-payload-cost|--indexed-vertex-payload-cost] "
+                             "[--score-packed-neighbors] [--vertex-payload-cost|--indexed-vertex-payload-cost] "
                              "[--treelet-passes N] [--pack-hot-leaves] "
                              "[--pack-persistent-kib N|--pack-vertex-windows-kib N] "
                              "[--pack-node-windows-kib N] [--node-window-nodes 2|4|8|16|32|64] "
@@ -1160,11 +1209,11 @@ int main(int argc, char** argv) {
             vertexPlacementPasses == 0 && treeletPasses == 0 && !hotPacking && !persistLeafKiB && !persistNodeKiB) {
             throw std::runtime_error("at least one CUDA refinement pass is required");
         }
-        if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
-            throw std::runtime_error("packed neighbor scoring requires fixed leaf counts and --reuse-groups 0");
+        if (scoreNeighbors && reuseGroups != 0) {
+            throw std::runtime_error("packed neighbor scoring requires --reuse-groups 0");
         }
-        if (scoreNeighbors && vertexCost != VertexCost::None) {
-            throw std::runtime_error("choose either packed neighbor scoring or vertex payload scoring");
+        if (scoreNeighbors && (vertexCost == VertexCost::Legacy || (varyLeafCounts && vertexCost != VertexCost::Indexed))) {
+            throw std::runtime_error("use indexed vertex payload scoring for packed neighbor scoring with vertex costs or leaf resizing");
         }
         TreeFile tree;
         std::string error;

@@ -32,6 +32,7 @@ joint_node_kib=${CUDA_LEAF_JOINT_NODE_KIB:-0}
 joint_node_window=${CUDA_LEAF_JOINT_NODE_WINDOW_NODES:-64}
 joint_node_reuse=${CUDA_LEAF_JOINT_NODE_REUSE_GROUPS:-$placement_reuse}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
+indexed_neighbor_min_visits=${CUDA_LEAF_INDEXED_NEIGHBOR_MIN_VISITS:-2}
 profile_mode=${CUDA_LEAF_PROFILE_MODE:-kernel}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -49,6 +50,7 @@ if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; f
 [[ $joint_node_kib =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $joint_node_window =~ ^(2|4|8|16|32|64)$ ]]
 [[ $joint_node_reuse =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $indexed_neighbor_min_visits =~ ^[1-9][0-9]*$ ]]
 case $profile_mode in
     kernel) [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]] ;;
     range) [[ $profile_launches =~ ^[1-9][0-9]*$ ]] ;;
@@ -85,7 +87,7 @@ case $vary_counts in
     *) printf 'CUDA_LEAF_VARY_COUNTS must be true or false\n' >&2; exit 2 ;;
 esac
 case $score_neighbors in
-    true) [[ $vary_counts == false && $layout_first == true ]] ;;
+    true) [[ $layout_first == true && ( $vary_counts == false || $indexed_cost == true ) ]] ;;
     false) ;;
     *) printf 'CUDA_LEAF_SCORE_NEIGHBORS must be true or false\n' >&2; exit 2 ;;
 esac
@@ -170,12 +172,16 @@ case $mode in
 esac
 if (( joint_node_kib > 0 )); then
     arms=(msah msah_vertex sector_cost_vertex msah_joint_persist_vertex sector_cost_persist_vertex sector_joint_persist_vertex)
+    if [[ $score_neighbors == true ]]; then arms+=(sector_indexed_neighbors_persist_vertex); fi
 elif [[ -n $vertex_tracer ]]; then
     arms=(msah msah_vertex sector_cold_vertex sector_window_vertex)
     if [[ $vertex_windows == true ]]; then
         arms+=(sector_encoded_vertex)
         if (( vertex_swap_passes > 0 )); then arms+=(sector_shared_vertex); fi
-        if [[ $indexed_cost == true ]]; then arms+=(sector_cost_vertex); fi
+        if [[ $indexed_cost == true ]]; then
+            arms+=(sector_cost_vertex)
+            if [[ $score_neighbors == true ]]; then arms+=(sector_indexed_neighbors_vertex); fi
+        fi
     fi
 elif (( persist_kib > 0 )); then
     arms=(msah msah_persist sector_cold sector_cold_persist sector_persist sector_window_order)
@@ -259,6 +265,7 @@ jq -n \
     --argjson joint_node_window "$joint_node_window" --argjson joint_node_reuse "$joint_node_reuse" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
+    --argjson indexed_neighbor_min_visits "$indexed_neighbor_min_visits" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,ray_input:$ray_input,timing_warmups:$warmups,timed_launches:$launches,
       profile_mode:$profile_mode,profile_warmups:$profile_warmups,profile_launches:$profile_launches,
@@ -273,7 +280,7 @@ jq -n \
       vertex_swap_passes:$vertex_swap_passes,
       indexed_vertex_cost:$indexed_cost,
       joint_node_persist_kib:$joint_node_kib,joint_node_window_nodes:$joint_node_window,joint_node_reuse_groups:$joint_node_reuse,
-      score_packed_neighbors:$score_neighbors,full_arm:$arm,
+      score_packed_neighbors:$score_neighbors,indexed_neighbor_min_visits:$indexed_neighbor_min_visits,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"
@@ -370,6 +377,14 @@ PY
                 groups=0
                 options+=(--indexed-vertex-payload-cost --pack-vertex-windows-kib "$vertex_window_kib"
                           --placement-reuse-groups "$placement_reuse")
+                ;;
+            sector_indexed_neighbors_vertex|sector_indexed_neighbors_persist_vertex)
+                groups=0
+                search_input="$job/sector_cold_vertex.bvh"
+                if [[ $variant == sector_indexed_neighbors_persist_vertex ]]; then
+                    search_input="$job/sector_joint_persist_vertex.bvh"
+                fi
+                options+=(--score-packed-neighbors --indexed-vertex-payload-cost --min-visits "$indexed_neighbor_min_visits")
                 ;;
             msah_joint_persist_vertex)
                 ln -s "$tree" "$edited_tree"

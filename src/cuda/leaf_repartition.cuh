@@ -412,17 +412,21 @@ __device__ uint32_t packedVertexBytes(uint32_t mask, const uint64_t* triangleVer
     return min(dictionaryBytes, count * static_cast<uint32_t>(sizeof(DenseTriangle)));
 }
 
-__device__ Pair estimateVertexPair(Pair pair, uint32_t leftMask, uint32_t rightMask,
-                                   const uint64_t* triangleVertices, VertexCost cost, uint32_t& payloadBytes) {
-    const uint32_t leftBytes = packedVertexBytes(leftMask, triangleVertices, cost);
-    const uint32_t rightBytes = packedVertexBytes(rightMask, triangleVertices, cost);
-    payloadBytes = leftBytes + rightBytes;
+__device__ Pair alignedVertexPair(Pair pair, uint32_t leftBytes, uint32_t rightBytes) {
     // Changing block footprints can move the final shared boundaries. Use
     // aligned sector estimates while evaluating the geometry alternatives.
     pair.leftSectors = (leftBytes + kSectorBytes - 1) / kSectorBytes;
     pair.rightSectors = (rightBytes + kSectorBytes - 1) / kSectorBytes;
     pair.sharedSectors = 0;
     return pair;
+}
+
+__device__ bool preservesVertexBlock(uint32_t beforeBytes, uint32_t afterBytes, uint32_t beforeCount, uint32_t afterCount) {
+    // Keeping the encoded size and storage kind preserves the slot and
+    // prevents removing the only dictionary and falling back to dense packing.
+    const bool beforeDense = beforeBytes == beforeCount * sizeof(DenseTriangle);
+    const bool afterDense = afterBytes == afterCount * sizeof(DenseTriangle);
+    return beforeBytes == afterBytes && beforeDense == afterDense;
 }
 
 template <bool ScoreNeighbors>
@@ -448,7 +452,7 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
 
     __shared__ Triangle blockTriangles[2 * kLeafCapacity];
     __shared__ uint64_t triangleVertices[2 * kLeafCapacity];
-    __shared__ uint32_t baselineSectors, baselineTests, baselinePayload;
+    __shared__ uint32_t baselineSectors, baselineTests, baselineLeftBytes, baselineRightBytes;
     __shared__ Move moves[kRankThreads];
     if (lane < count) {
         blockTriangles[lane] = lane < leftCount ? leafTriangles(triangles, leftRef)[lane]
@@ -456,20 +460,22 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
     }
     __syncthreads();
     const bool scoreVertex = vertexCost != VertexCost::None;
+    const bool exactVertex = ScoreNeighbors && vertexCost == VertexCost::Indexed;
     if (scoreVertex) {
         if (lane < count) triangleVertices[lane] = vertexSet(blockTriangles, lane);
         __syncthreads();
     }
     if (lane == 0) {
-        baselinePayload = 0;
-        const Pair before = scoreVertex
-            ? estimateVertexPair(pair, original, all ^ original, triangleVertices, vertexCost, baselinePayload) : pair;
+        baselineLeftBytes = scoreVertex ? packedVertexBytes(original, triangleVertices, vertexCost) : 0;
+        baselineRightBytes = scoreVertex ? packedVertexBytes(all ^ original, triangleVertices, vertexCost) : 0;
+        const Pair before = scoreVertex && !exactVertex ? alignedVertexPair(pair, baselineLeftBytes, baselineRightBytes) : pair;
         const Score baseline = scorePair<ScoreNeighbors>(before, blockTriangles, original, all ^ original,
                                                          leftBox, rightBox, training, reuseGroups, neighbors);
         baselineSectors = baseline.sectors;
         baselineTests = baseline.triangleTests;
     }
     __syncthreads();
+    const uint32_t baselinePayload = baselineLeftBytes + baselineRightBytes;
 
     Move best{};
     const uint32_t swapCount = leftCount * rightCount;
@@ -490,10 +496,21 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
             (!contains(diskNodes[pair.group].box[pair.leftBranch], fittedLeft) ||
              !contains(diskNodes[pair.group].box[pair.rightBranch], fittedRight))) continue;
         uint32_t payloadBytes = 0;
-        const Pair alternative = scoreVertex
-            ? estimateVertexPair(pair, mask, all ^ mask, triangleVertices, vertexCost, payloadBytes)
-            : estimateResizedPair(pair, leftCount, newLeftCount, newRightCount);
-        if (payloadBytes > baselinePayload) continue;
+        Pair alternative = pair;
+        if (scoreVertex) {
+            const uint32_t leftBytes = packedVertexBytes(mask, triangleVertices, vertexCost);
+            const uint32_t rightBytes = packedVertexBytes(all ^ mask, triangleVertices, vertexCost);
+            payloadBytes = leftBytes + rightBytes;
+            if (payloadBytes > baselinePayload) continue;
+            if (exactVertex) {
+                if (!preservesVertexBlock(baselineLeftBytes, leftBytes, leftCount, newLeftCount) ||
+                    !preservesVertexBlock(baselineRightBytes, rightBytes, rightCount, newRightCount)) continue;
+            } else {
+                alternative = alignedVertexPair(pair, leftBytes, rightBytes);
+            }
+        } else {
+            alternative = estimateResizedPair(pair, leftCount, newLeftCount, newRightCount);
+        }
         const Score score = scorePair<ScoreNeighbors>(alternative, blockTriangles, mask, all ^ mask,
             projectBounds(fittedLeft, leftNode), projectBounds(fittedRight, rightNode), training, reuseGroups, neighbors);
         if (score.sectors <= baselineSectors && score.triangleTests <= baselineTests &&
@@ -517,23 +534,29 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
     }
 
     if (lane == 0 && best.mask) {
-        uint32_t beforeBytes = 0, afterBytes = 0;
-        const Pair beforePair = scoreVertex
-            ? estimateVertexPair(pair, original, all ^ original, triangleVertices, vertexCost, beforeBytes) : pair;
+        uint32_t afterBytes = baselinePayload;
+        const Pair beforePair = scoreVertex && !exactVertex
+            ? alignedVertexPair(pair, baselineLeftBytes, baselineRightBytes) : pair;
         const Score before = scorePair<ScoreNeighbors>(beforePair, blockTriangles, original, all ^ original,
                                                        leftBox, rightBox, selection, reuseGroups, neighbors);
         const uint32_t newLeftCount = __popc(best.mask);
-        const Pair alternative = scoreVertex
-            ? estimateVertexPair(pair, best.mask, all ^ best.mask, triangleVertices, vertexCost, afterBytes)
-            : estimateResizedPair(pair, leftCount, newLeftCount, count - newLeftCount);
+        Pair alternative = pair;
+        if (!scoreVertex) {
+            alternative = estimateResizedPair(pair, leftCount, newLeftCount, count - newLeftCount);
+        } else if (!exactVertex) {
+            const uint32_t leftBytes = packedVertexBytes(best.mask, triangleVertices, vertexCost);
+            const uint32_t rightBytes = packedVertexBytes(all ^ best.mask, triangleVertices, vertexCost);
+            afterBytes = leftBytes + rightBytes;
+            alternative = alignedVertexPair(pair, leftBytes, rightBytes);
+        }
         const Score after = scorePair<ScoreNeighbors>(alternative, blockTriangles, best.mask, all ^ best.mask,
             projectBounds(fittedBounds(blockTriangles, best.mask), leftNode),
             projectBounds(fittedBounds(blockTriangles, all ^ best.mask), rightNode), selection, reuseGroups, neighbors);
-        if (after.sectors <= before.sectors && after.triangleTests <= before.triangleTests && afterBytes <= beforeBytes &&
-            (after.sectors < before.sectors || afterBytes < beforeBytes)) {
+        if (after.sectors <= before.sectors && after.triangleTests <= before.triangleTests && afterBytes <= baselinePayload &&
+            (after.sectors < before.sectors || afterBytes < baselinePayload)) {
             accepted[blockIdx.x] = {best.mask, before.sectors - after.sectors,
                                    static_cast<int32_t>(before.triangleTests - after.triangleTests),
-                                   beforeBytes - afterBytes};
+                                   baselinePayload - afterBytes};
             const auto priority = (static_cast<unsigned long long>(best.savedSectors) << 32) | (UINT32_MAX - blockIdx.x);
             // Every parent belongs to only one grandparent group, so the
             // winning edits in a cross-parent pass have disjoint endpoints.

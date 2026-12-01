@@ -4,6 +4,7 @@
 // CUDA event timing, per-ray counters, and optional CSV metrics.
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -91,6 +92,7 @@ void printUsage(const char* prog) {
                  "  --packed-triangles    Upload 40-byte triangles for a 4-wide tree (experimental)\n"
                  "  --dense-triangles     Allow adjacent 40-byte leaf records to share sectors (experimental)\n"
                  "  --grouped-dense-triangles  Group 40-byte leaves in sector-aligned windows (experimental)\n"
+                 "  --persist-leaf-kib <N>  Prefer the first N KiB of grouped leaves in L2 (experimental)\n"
                  "  --lazy-stack          Initialize spill slots only when pushed (experimental)\n"
                  "  --scene <label>       Scene label written to CSV (default: tree filename)\n"
                  "  --csv <path>          Append benchmark row to CSV\n",
@@ -118,16 +120,16 @@ const char* rayKindStr(uint32_t k) {
 
 template <int W, class Node = typename NodeOf<W>::type, class Record = Triangle>
 void launchTrace(const unsigned char* dTree, const TreeHeader& h, const Ray* dRays, uint32_t rayCount, Hit* dHits,
-                 bool allHit, bool lazyStack) {
+                 bool allHit, bool lazyStack, cudaStream_t stream) {
     const uint32_t grid = (rayCount + kTraceBlock - 1) / kTraceBlock;
     const auto* dNodes = reinterpret_cast<const Node*>(dTree + h.nodeOffset);
     const unsigned char* dTri = dTree + h.triOffset;
     auto launch = [&](auto mode) {
         constexpr bool AllHit = decltype(mode)::value;
         if (lazyStack) {
-            bvhTraceKernel<W, AllHit, Record, true><<<grid, kTraceBlock>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
+            bvhTraceKernel<W, AllHit, Record, true><<<grid, kTraceBlock, 0, stream>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
         } else {
-            bvhTraceKernel<W, AllHit, Record, false><<<grid, kTraceBlock>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
+            bvhTraceKernel<W, AllHit, Record, false><<<grid, kTraceBlock, 0, stream>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
         }
     };
     if (allHit) launch(std::true_type{});
@@ -136,16 +138,16 @@ void launchTrace(const unsigned char* dTree, const TreeHeader& h, const Ray* dRa
 
 template <int W, class Node = typename NodeOf<W>::type, class Record = Triangle>
 void launchCount(const unsigned char* dTree, const TreeHeader& h, const Ray* dRays, uint32_t rayCount,
-                 RayStats* dStats, bool allHit, bool lazyStack) {
+                 RayStats* dStats, bool allHit, bool lazyStack, cudaStream_t stream) {
     const uint32_t grid = (rayCount + kTraceBlock - 1) / kTraceBlock;
     const auto* dNodes = reinterpret_cast<const Node*>(dTree + h.nodeOffset);
     const unsigned char* dTri = dTree + h.triOffset;
     auto launch = [&](auto mode) {
         constexpr bool AllHit = decltype(mode)::value;
         if (lazyStack) {
-            bvhCountKernel<W, AllHit, Record, true><<<grid, kTraceBlock>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dStats);
+            bvhCountKernel<W, AllHit, Record, true><<<grid, kTraceBlock, 0, stream>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dStats);
         } else {
-            bvhCountKernel<W, AllHit, Record, false><<<grid, kTraceBlock>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dStats);
+            bvhCountKernel<W, AllHit, Record, false><<<grid, kTraceBlock, 0, stream>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dStats);
         }
     };
     if (allHit) launch(std::true_type{});
@@ -178,6 +180,7 @@ int main(int argc, char** argv) {
     bool packedTriangles = false;
     bool denseTriangles = false;
     bool groupedDenseTriangles = false;
+    uint32_t persistLeafKiB = 0;
     bool lazyStack = false;
     std::string sceneLabel = treePath;
     std::string csvPath;
@@ -216,6 +219,14 @@ int main(int argc, char** argv) {
             denseTriangles = true;
         } else if (arg == "--grouped-dense-triangles") {
             groupedDenseTriangles = true;
+        } else if (arg == "--persist-leaf-kib") {
+            const char* value = needVal("--persist-leaf-kib");
+            const char* end = value + std::strlen(value);
+            const auto [last, error] = std::from_chars(value, end, persistLeafKiB);
+            if (error != std::errc{} || last != end) {
+                std::fprintf(stderr, "--persist-leaf-kib expects an unsigned KiB count\n");
+                return EXIT_FAILURE;
+            }
         } else if (arg == "--lazy-stack") {
             lazyStack = true;
         } else if (arg == "--scene") {
@@ -231,6 +242,10 @@ int main(int argc, char** argv) {
 
     if (int(packedTriangles) + int(denseTriangles) + int(groupedDenseTriangles) > 1) {
         std::fprintf(stderr, "choose only one of --packed-triangles, --dense-triangles, and --grouped-dense-triangles\n");
+        return EXIT_FAILURE;
+    }
+    if (persistLeafKiB && !groupedDenseTriangles) {
+        std::fprintf(stderr, "--persist-leaf-kib requires --grouped-dense-triangles\n");
         return EXIT_FAILURE;
     }
     denseTriangles = denseTriangles || groupedDenseTriangles;
@@ -317,18 +332,45 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMalloc(&dHits, rays.size() * sizeof(Hit)));
     CUDA_CHECK(cudaMemcpy(dRays, rays.data(), rays.size() * sizeof(Ray), cudaMemcpyHostToDevice));
 
+    cudaStream_t traceStream = nullptr;
+    if (persistLeafKiB) {
+        const auto requestedBytes = std::size_t(persistLeafKiB) * 1024;
+        const auto windowBytes = std::min(requestedBytes, deviceBytes - deviceHeader.triOffset);
+        if (requestedBytes > std::size_t(prop.persistingL2CacheMaxSize) ||
+            windowBytes > std::size_t(prop.accessPolicyMaxWindowSize)) {
+            std::fprintf(stderr, "requested leaf window exceeds the CUDA device's L2 persistence limits\n");
+            return EXIT_FAILURE;
+        }
+        CUDA_CHECK(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, requestedBytes));
+        std::size_t setAside = 0;
+        CUDA_CHECK(cudaDeviceGetLimit(&setAside, cudaLimitPersistingL2CacheSize));
+        if (setAside < windowBytes) {
+            std::fprintf(stderr, "CUDA set aside %zu bytes for a %zu-byte leaf window\n", setAside, windowBytes);
+            return EXIT_FAILURE;
+        }
+        CUDA_CHECK(cudaStreamCreate(&traceStream));
+        cudaStreamAttrValue policy{};
+        policy.accessPolicyWindow.base_ptr = dTree + deviceHeader.triOffset;
+        policy.accessPolicyWindow.num_bytes = windowBytes;
+        policy.accessPolicyWindow.hitRatio = 1.0f;
+        policy.accessPolicyWindow.hitProp = cudaAccessPropertyPersisting;
+        policy.accessPolicyWindow.missProp = cudaAccessPropertyNormal;
+        CUDA_CHECK(cudaStreamSetAttribute(traceStream, cudaStreamAttributeAccessPolicyWindow, &policy));
+        std::fprintf(stderr, "L2 leaf window=%zu bytes set_aside=%zu bytes\n", windowBytes, setAside);
+    }
+
     auto trace = [&] {
         if (denseTriangles && compactNodes)
-            launchTrace<4, CompactNode4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack);
+            launchTrace<4, CompactNode4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
         else if (denseTriangles)
-            launchTrace<4, Node4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack);
+            launchTrace<4, Node4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
         else if (packedTriangles && compactNodes)
-            launchTrace<4, CompactNode4, PackedTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack);
+            launchTrace<4, CompactNode4, PackedTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
         else if (packedTriangles)
-            launchTrace<4, Node4, PackedTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack);
-        else if (compactNodes) launchTrace<4, CompactNode4>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack);
-        else if (h.width == 2) launchTrace<2>(dTree, h, dRays, rayCount, dHits, allHit, lazyStack);
-        else launchTrace<4>(dTree, h, dRays, rayCount, dHits, allHit, lazyStack);
+            launchTrace<4, Node4, PackedTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
+        else if (compactNodes) launchTrace<4, CompactNode4>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
+        else if (h.width == 2) launchTrace<2>(dTree, h, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
+        else launchTrace<4>(dTree, h, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
     };
 
     for (int w = 0; w < warmup; ++w) {
@@ -343,10 +385,10 @@ int main(int argc, char** argv) {
 
     std::vector<double> iterMs(static_cast<std::size_t>(iters), 0.0);
     for (int it = 0; it < iters; ++it) {
-        CUDA_CHECK(cudaEventRecord(evStart));
+        CUDA_CHECK(cudaEventRecord(evStart, traceStream));
         trace();
         CUDA_CHECK(cudaGetLastError());
-        CUDA_CHECK(cudaEventRecord(evStop));
+        CUDA_CHECK(cudaEventRecord(evStop, traceStream));
         CUDA_CHECK(cudaEventSynchronize(evStop));
         float ms = 0.0f;
         CUDA_CHECK(cudaEventElapsedTime(&ms, evStart, evStop));
@@ -369,16 +411,16 @@ int main(int argc, char** argv) {
         RayStats* dStats = nullptr;
         CUDA_CHECK(cudaMalloc(&dStats, rays.size() * sizeof(RayStats)));
         if (denseTriangles && compactNodes)
-            launchCount<4, CompactNode4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack);
+            launchCount<4, CompactNode4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack, traceStream);
         else if (denseTriangles)
-            launchCount<4, Node4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack);
+            launchCount<4, Node4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack, traceStream);
         else if (packedTriangles && compactNodes)
-            launchCount<4, CompactNode4, PackedTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack);
+            launchCount<4, CompactNode4, PackedTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack, traceStream);
         else if (packedTriangles)
-            launchCount<4, Node4, PackedTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack);
-        else if (compactNodes) launchCount<4, CompactNode4>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack);
-        else if (h.width == 2) launchCount<2>(dTree, h, dRays, rayCount, dStats, allHit, lazyStack);
-        else launchCount<4>(dTree, h, dRays, rayCount, dStats, allHit, lazyStack);
+            launchCount<4, Node4, PackedTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack, traceStream);
+        else if (compactNodes) launchCount<4, CompactNode4>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack, traceStream);
+        else if (h.width == 2) launchCount<2>(dTree, h, dRays, rayCount, dStats, allHit, lazyStack, traceStream);
+        else launchCount<4>(dTree, h, dRays, rayCount, dStats, allHit, lazyStack, traceStream);
         CUDA_CHECK(cudaGetLastError());
         CUDA_CHECK(cudaDeviceSynchronize());
 
@@ -399,6 +441,7 @@ int main(int argc, char** argv) {
     uint32_t hitCount = 0;
     std::vector<Hit> hostHits(rays.size());
     CUDA_CHECK(cudaMemcpy(hostHits.data(), dHits, hostHits.size() * sizeof(Hit), cudaMemcpyDeviceToHost));
+    if (traceStream) CUDA_CHECK(cudaStreamDestroy(traceStream));
     for (const Hit& g : hostHits) {
         if (g.triId != UINT32_MAX) ++hitCount;
     }

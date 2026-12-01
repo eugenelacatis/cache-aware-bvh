@@ -1,0 +1,10 @@
+{
+  "base_manifest": "../../results/rtx5070-bvh4-selection-kernel-replay/confirmation.json",
+  "variants": [
+    {"from": "stock_msah4", "name": "msah_sa_8"},
+    {"from": "tuned_msah4", "name": "msah_aligned_dfs"},
+    {"from": "tuned_msah4", "name": "msah_aligned_bfs", "breadth_first": true},
+    {"from": "finalist", "name": "mem_aligned_dfs"},
+    {"from": "finalist", "name": "mem_aligned_bfs", "breadth_first": true}
+  ]
+}

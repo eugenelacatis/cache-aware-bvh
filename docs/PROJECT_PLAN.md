@@ -47,6 +47,8 @@ Carry forward the aligned 40-byte triangles and lazy stack that reduced DRAM rea
 
 The grouped-triangle recipe inherits the measured packed-and-lazy settings and keeps both the compact-only and lazy-only controls. Compare incremental layout changes on the same topology before retuning the builder. Screening prioritizes candidates that meet the Bistro traffic target and every calibration timing limit against equivalently optimized MSAH. Use `--traffic-target-pct 7` to evaluate a run against the original minimum.
 
+If grouped packing misses, use `scripts/bvh4_configs/cache-aware-node-order.json` to compare depth-first and breadth-first node order on the saved MSAH and node-only cache-aware calibration trees. The four arms keep their respective topology, leaf blocks, and compact packed-and-lazy traversal. Advance breadth-first `mem4` if it meets the traffic and timing limits against the strongest tuned reference and its breadth-first MSAH control.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

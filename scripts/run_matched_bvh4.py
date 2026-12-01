@@ -167,6 +167,7 @@ def reuse_trees(args, base_sha, work, report):
     for variant in previous:
         sources.setdefault(variant.build_settings(), variant.name)
     reused = {}
+    build_time = {}
     verified = set()
     with (source_report / "trees.csv").open(newline="") as handle:
         reader = csv.reader(handle)
@@ -176,17 +177,28 @@ def reuse_trees(args, base_sha, work, report):
         writer = csv.writer(handle)
         writer.writerow(header)
         for variant in args.variants:
-            name = sources.get(variant.build_settings())
+            settings = variant.build_settings()
+            name = sources.get(settings)
+            reorder = name is None and settings.breadth_first
+            if reorder:
+                name = sources.get(replace(settings, breadth_first=False))
             if name is None:
                 raise ValueError(f"no saved tree matches the build settings for {variant.name}")
             tree = source_work / f"{name}.bvh"
             if name not in verified and digest(tree) != inputs["trees_sha256"][name]:
                 raise ValueError(f"saved tree checksum changed: {tree}")
             verified.add(name)
-            (work / f"{variant.name}.bvh").symlink_to(tree.resolve())
+            destination = work / f"{variant.name}.bvh"
+            build_time[variant.name] = 0.0
+            if reorder:
+                started = time.perf_counter()
+                run("python3", REORDER, tree, destination)
+                build_time[variant.name] = time.perf_counter() - started
+            else:
+                destination.symlink_to(tree.resolve())
             reused[variant.name] = str(tree.resolve())
             writer.writerow(rows[name])
-    return inputs["training_rays_sha256"], reused
+    return inputs["training_rays_sha256"], build_time, reused
 
 
 def build_trees(args, base, work, report):
@@ -246,8 +258,7 @@ def prepare(args, source, work, report):
     base_sha = digest(base)
     reuse_metadata = {}
     if args.reuse_trees:
-        training_sha, reused = reuse_trees(args, base_sha, work, report)
-        build_time = dict.fromkeys(reused, 0.0)
+        training_sha, build_time, reused = reuse_trees(args, base_sha, work, report)
         reuse_metadata["reused_trees"] = reused
     else:
         training_sha, build_time = build_trees(args, base, work, report)

@@ -113,7 +113,11 @@ case $mode in
     *) printf 'Unknown benchmark mode %s\n' "$mode" >&2; exit 2 ;;
 esac
 profile_warmups=${CUDA_LEAF_PROFILE_WARMUPS:-$profile_warmups}
+warmups=${CUDA_LEAF_TIMING_WARMUPS:-$warmups}
+launches=${CUDA_LEAF_TIMING_LAUNCHES:-$launches}
 [[ $profile_warmups =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $warmups =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $launches =~ ^[1-9][0-9]*$ ]]
 if [[ ! -r $reference/run.json ]]; then
     printf 'Missing benchmark archive %s/run.json. Set CUDA_LEAF_REFERENCE to a prepared local run.\n' "$reference" >&2
     exit 1

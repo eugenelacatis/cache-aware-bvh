@@ -35,6 +35,17 @@ struct WindowSlot {
     }
 };
 
+__device__ BoundaryNeighbors windowBoundary(const WindowSlot* slots, uint32_t count, uint32_t index) {
+    const auto [begin, end] = slots[index].sectors();
+    const uint32_t lane = index % kGroupedDenseWindow;
+    BoundaryNeighbors boundary;
+    if (lane > 0 && slots[index - 1].sectors().end > begin) boundary.previous = slots[index - 1].leaf;
+    if (lane + 1 < kGroupedDenseWindow && index + 1 < count && slots[index + 1].sectors().first < end) {
+        boundary.next = slots[index + 1].leaf;
+    }
+    return boundary;
+}
+
 __device__ uint64_t repeatedSectors(const WindowSlot& slot, BoundaryNeighbors boundary, RayVisits sample,
                                     uint32_t reuseGroups, const uint32_t* charges) {
     const uint32_t leaf = slot.leaf;
@@ -63,12 +74,7 @@ __global__ void rankLeafWindows(const WindowSlot* slots, uint32_t count,
     rankingRepeats[lane] = selectionRepeats[lane] = 0;
     if (index < count) {
         const WindowSlot slot = slots[index];
-        const auto [beginSector, endSector] = slot.sectors();
-        BoundaryNeighbors boundary;
-        if (lane > 0 && slots[index - 1].sectors().end > beginSector) boundary.previous = slots[index - 1].leaf;
-        if (lane + 1 < kGroupedDenseWindow && index + 1 < count && slots[index + 1].sectors().first < endSector) {
-            boundary.next = slots[index + 1].leaf;
-        }
+        const auto boundary = windowBoundary(slots, count, index);
         rankingRepeats[lane] = repeatedSectors(slot, boundary, ranking, reuseGroups, rankingCharges);
         selectionRepeats[lane] = repeatedSectors(slot, boundary, selection, reuseGroups, selectionCharges);
     }
@@ -150,21 +156,20 @@ __device__ int32_t boundaryGain(uint32_t a, uint32_t b, uint32_t neighbor, const
            sharedSectorSavings(a, neighbor, sample, reuseGroups, charges);
 }
 
-__device__ int32_t placementGain(const PlacementSlot& first, const PlacementSlot& second,
-                                 const BoundaryNeighbors* neighbors, const RayVisits& sample,
+__device__ int32_t placementGain(const WindowSlot& first, const WindowSlot& second,
+                                 BoundaryNeighbors firstBoundary, BoundaryNeighbors secondBoundary, const RayVisits& sample,
                                  uint32_t reuseGroups, const uint32_t* charges) {
-    const uint32_t a = packedLeafIndex(first.packed);
-    const uint32_t b = packedLeafIndex(second.packed);
-    const SectorRange spanA = packedSectorRange(first.packed);
-    const SectorRange spanB = packedSectorRange(second.packed);
+    const uint32_t a = first.leaf, b = second.leaf;
+    const SectorRange spanA = first.sectors();
+    const SectorRange spanB = second.sectors();
     const int32_t spanDifference = static_cast<int32_t>(spanA.end - spanA.first) -
                                    static_cast<int32_t>(spanB.end - spanB.first);
     const int32_t chargeDifference = static_cast<int32_t>(charges[a]) - static_cast<int32_t>(charges[b]);
     return chargeDifference * spanDifference +
-           boundaryGain(a, b, neighbors[a].previous, sample, reuseGroups, charges) +
-           boundaryGain(a, b, neighbors[a].next, sample, reuseGroups, charges) +
-           boundaryGain(b, a, neighbors[b].previous, sample, reuseGroups, charges) +
-           boundaryGain(b, a, neighbors[b].next, sample, reuseGroups, charges);
+           boundaryGain(a, b, firstBoundary.previous, sample, reuseGroups, charges) +
+           boundaryGain(a, b, firstBoundary.next, sample, reuseGroups, charges) +
+           boundaryGain(b, a, secondBoundary.previous, sample, reuseGroups, charges) +
+           boundaryGain(b, a, secondBoundary.next, sample, reuseGroups, charges);
 }
 
 __device__ bool betterPlacement(const PlacementSwap& a, const PlacementSwap& b) {
@@ -174,8 +179,7 @@ __device__ bool betterPlacement(const PlacementSwap& a, const PlacementSwap& b) 
     return a.b < b.b;
 }
 
-__global__ void rankPlacement(const PlacementSlot* slots, uint32_t count, uint32_t tileLeaves,
-                               const BoundaryNeighbors* neighbors,
+__global__ void rankPlacement(const PlacementSlot* slots, const WindowSlot* layout, uint32_t count, uint32_t tileLeaves,
                                RayVisits ranking, RayVisits selection, uint32_t reuseGroups,
                                const uint32_t* rankingCharges, const uint32_t* selectionCharges,
                                PlacementSwap* selected) {
@@ -190,10 +194,17 @@ __global__ void rankPlacement(const PlacementSlot* slots, uint32_t count, uint32
         const uint32_t b = start + index % width;
         if (a >= b || !slots[a].movable || !slots[b].movable ||
             refLeafCount(slots[a].packed) != refLeafCount(slots[b].packed)) continue;
-        if (!rankingCharges[packedLeafIndex(slots[a].packed)] && !rankingCharges[packedLeafIndex(slots[b].packed)]) continue;
-        const int32_t rankingGain = placementGain(slots[a], slots[b], neighbors, ranking, reuseGroups, rankingCharges);
+        const WindowSlot first = layout[a], second = layout[b];
+        // Equal encoded sizes preserve the offset and residue of every slot.
+        if (first.endByte - first.firstByte != second.endByte - second.firstByte) continue;
+        if (!rankingCharges[first.leaf] && !rankingCharges[second.leaf]) continue;
+        const auto firstBoundary = windowBoundary(layout, count, a);
+        const auto secondBoundary = windowBoundary(layout, count, b);
+        const int32_t rankingGain = placementGain(first, second, firstBoundary, secondBoundary,
+                                                  ranking, reuseGroups, rankingCharges);
         if (rankingGain <= 0 || rankingGain < best.rankingGain) continue;
-        const int32_t selectionGain = placementGain(slots[a], slots[b], neighbors, selection, reuseGroups, selectionCharges);
+        const int32_t selectionGain = placementGain(first, second, firstBoundary, secondBoundary,
+                                                    selection, reuseGroups, selectionCharges);
         const PlacementSwap candidate{a, b, rankingGain, selectionGain};
         if (selectionGain > 0 && betterPlacement(candidate, best)) best = candidate;
     }

@@ -29,6 +29,8 @@ vertex_windows=${CUDA_LEAF_VERTEX_WINDOWS:-false}
 vertex_swap_passes=${CUDA_LEAF_VERTEX_SWAP_PASSES:-0}
 indexed_cost=${CUDA_LEAF_INDEXED_COST:-false}
 joint_node_kib=${CUDA_LEAF_JOINT_NODE_KIB:-0}
+joint_node_window=${CUDA_LEAF_JOINT_NODE_WINDOW_NODES:-64}
+joint_node_reuse=${CUDA_LEAF_JOINT_NODE_REUSE_GROUPS:-$placement_reuse}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_mode=${CUDA_LEAF_PROFILE_MODE:-kernel}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
@@ -45,6 +47,8 @@ if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; f
 [[ $placement_tile =~ ^[1-9][0-9]*$ ]]
 [[ $persist_kib =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $joint_node_kib =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $joint_node_window =~ ^(2|4|8|16|32|64)$ ]]
+[[ $joint_node_reuse =~ ^(0|[1-9][0-9]*)$ ]]
 case $profile_mode in
     kernel) [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]] ;;
     range) [[ $profile_launches =~ ^[1-9][0-9]*$ ]] ;;
@@ -129,9 +133,11 @@ esac
 profile_warmups=${CUDA_LEAF_PROFILE_WARMUPS:-$profile_warmups}
 warmups=${CUDA_LEAF_TIMING_WARMUPS:-$warmups}
 launches=${CUDA_LEAF_TIMING_LAUNCHES:-$launches}
+ray_count=${CUDA_LEAF_PROFILE_RAYS:-$ray_count}
 [[ $profile_warmups =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $warmups =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $launches =~ ^[1-9][0-9]*$ ]]
+[[ $ray_count =~ ^[1-9][0-9]*$ ]]
 ncu_flags=(--cache-control none --clock-control base --csv --print-metric-name name --print-units base --metrics "$metric")
 profile_flags=(--warmup "$profile_warmups")
 case $profile_mode in
@@ -151,6 +157,7 @@ if [[ ! -r $reference/run.json ]]; then
     exit 1
 fi
 ray_input=full_reference
+if [[ -n ${CUDA_LEAF_PROFILE_RAYS:-} ]]; then ray_input=reference_prefix; fi
 case $mode in
     quick|layout-first) ray_input=reference_prefix ;;
     primary-quick|primary-full)
@@ -249,6 +256,7 @@ jq -n \
     --argjson vertex_windows "$vertex_windows" --argjson vertex_swap_passes "$vertex_swap_passes" \
     --argjson indexed_cost "$indexed_cost" \
     --argjson joint_node_kib "$joint_node_kib" \
+    --argjson joint_node_window "$joint_node_window" --argjson joint_node_reuse "$joint_node_reuse" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
@@ -264,7 +272,7 @@ jq -n \
       vertex_windows:$vertex_windows,
       vertex_swap_passes:$vertex_swap_passes,
       indexed_vertex_cost:$indexed_cost,
-      joint_node_persist_kib:$joint_node_kib,
+      joint_node_persist_kib:$joint_node_kib,joint_node_window_nodes:$joint_node_window,joint_node_reuse_groups:$joint_node_reuse,
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
@@ -373,7 +381,8 @@ PY
                 ;;
             sector_joint_persist_vertex)
                 search_input="$job/sector_cost_vertex.bvh"
-                options=(--passes 0 --pack-node-windows-kib "$joint_node_kib" --placement-reuse-groups "$placement_reuse")
+                options=(--passes 0 --pack-node-windows-kib "$joint_node_kib" --node-window-nodes "$joint_node_window"
+                         --placement-reuse-groups "$joint_node_reuse")
                 ;;
             sector_cold_persist)
                 ln -s "$job/sector_cold.bvh" "$edited_tree"

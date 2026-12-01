@@ -15,10 +15,11 @@ __device__ uint32_t nodeCharges(const RayVisits& sample, uint32_t node, uint32_t
     return countCharges(sample.keys, visits, reuseGroups, 32);
 }
 
-__global__ void rankNodeWindows(uint32_t count, RayVisits ranking, RayVisits selection, uint32_t reuseGroups,
-                                 NodeCharges* charges, uint64_t* windowRepeats) {
+__global__ void rankNodeWindows(uint32_t count, uint32_t windowNodes, RayVisits ranking, RayVisits selection,
+                                 uint32_t reuseGroups, NodeCharges* charges, uint64_t* windowRepeats) {
     __shared__ uint64_t repeats[kNodeWindow];
     const uint32_t lane = threadIdx.x;
+    const uint32_t windowLane = lane % windowNodes;
     const uint32_t node = blockIdx.x * kNodeWindow + lane;
     repeats[lane] = 0;
     if (node < count) {
@@ -27,11 +28,11 @@ __global__ void rankNodeWindows(uint32_t count, RayVisits ranking, RayVisits sel
         repeats[lane] = max(trained, 1u) - 1;
     }
     __syncthreads();
-    for (uint32_t stride = kNodeWindow / 2; stride > 0; stride /= 2) {
-        if (lane < stride) repeats[lane] += repeats[lane + stride];
+    for (uint32_t stride = windowNodes / 2; stride > 0; stride /= 2) {
+        if (windowLane < stride) repeats[lane] += repeats[lane + stride];
         __syncthreads();
     }
-    if (lane == 0) windowRepeats[blockIdx.x] = repeats[0];
+    if (windowLane == 0 && node < count) windowRepeats[node / windowNodes] = repeats[lane];
 }
 
 }  // namespace leaf_repartition

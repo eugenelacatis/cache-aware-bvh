@@ -105,7 +105,7 @@ if [[ $mode == layout-first ]]; then
     experiments=()
     if [[ $score_neighbors == true ]]; then experiments+=(sector_neighbors); fi
     if (( merge_passes > 0 )); then experiments+=(sector_merged); fi
-    if (( split_passes > 0 )); then experiments+=(sector_split); fi
+    if (( split_passes > 0 )); then experiments+=(sector_regroup sector_split); fi
     if (( placement_passes > 0 )); then experiments+=(sector_placed); fi
     if (( treelet_passes > 0 )); then experiments+=(sector_treelet); fi
     if [[ $hot_pack == true ]]; then experiments+=(sector_hot); fi
@@ -117,7 +117,7 @@ if [[ $mode == layout-first ]]; then
 elif [[ $layout_first == true ]]; then
     full_arm=${CUDA_LEAF_FULL_ARM:-sector_cold}
     case $full_arm in
-        sector_repartition|sector_cold) ;;
+        sector_repartition|sector_cold|sector_regroup) ;;
         sector_neighbors) [[ $score_neighbors == true ]] ;;
         sector_merged) (( merge_passes > 0 )) ;;
         sector_split) (( split_passes > 0 )) ;;
@@ -128,7 +128,8 @@ elif [[ $layout_first == true ]]; then
     esac
     arms=(msah msah_sector)
     case $full_arm in
-        sector_split|sector_placed|sector_treelet|sector_hot) arms+=(sector_cold) ;;
+        sector_split) arms+=(sector_cold sector_regroup) ;;
+        sector_regroup|sector_placed|sector_treelet|sector_hot) arms+=(sector_cold) ;;
     esac
     arms+=("$full_arm")
 fi
@@ -239,6 +240,7 @@ PY
     fi
     for variant in "${searches[@]}"; do
         groups=$reuse
+        search_input=$search_tree
         edited_tree="$job/$variant.bvh"
         ordered_tree="$job/${variant}_sector.bvh"
         options=("${search_flags[@]}")
@@ -249,7 +251,11 @@ PY
                 groups=0
                 options+=(--merge-passes "$merge_passes" --merge-boxes-per-triangle "$merge_boxes_per_triangle")
                 ;;
-            sector_split) groups=0; options+=(--split-passes "$split_passes") ;;
+            sector_split)
+                groups=0
+                search_input="$job/sector_cold.bvh"
+                options=(--passes 0 --split-passes "$split_passes")
+                ;;
             sector_placed)
                 groups=0
                 options+=("${placement_flags[@]}")
@@ -261,11 +267,16 @@ PY
             edited_tree="$job/$variant-unordered.bvh"
             ordered_tree="$job/$variant.bvh"
         fi
-        "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$edited_tree" --reuse-groups "$groups" "${options[@]}" \
-            | tee "$report/$variant.log"
-        if [[ $layout_first == true && $edited_tree == "$job/$variant.bvh" ]]; then continue; fi
+        if [[ $variant == sector_regroup ]]; then
+            edited_tree="$job/sector_cold.bvh"
+            ordered_tree="$job/$variant.bvh"
+        else
+            "$build/bvhrepartition" "$search_input" "$ranking" "$selection" "$edited_tree" --reuse-groups "$groups" "${options[@]}" \
+                | tee "$report/$variant.log"
+            if [[ $layout_first == true && $edited_tree == "$job/$variant.bvh" ]]; then continue; fi
+        fi
         if [[ $variant == sector_split ]] && cmp -s "$edited_tree" "$job/sector_cold.bvh"; then
-            ln -s "$job/sector_cold.bvh" "$ordered_tree"
+            ln -s "$job/sector_regroup.bvh" "$ordered_tree"
             continue
         fi
         "$trace_bin/tracedump" "$edited_tree" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"

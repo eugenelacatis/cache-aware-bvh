@@ -1,0 +1,30 @@
+
+variant=stock_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-camera-secondary/dragon/stock_msah4.bvh (msah4, width 4, 61168960 B) | 32768 camera rays (closest-hit): 0.112 ms +/- 0.001 ms (291.75 Mrays/s), 7507 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 322.211 ms (0.00 Mrays/s)
+56 hits; 228 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=sah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-camera-secondary/dragon/sah4.bvh (sah4, width 4, 70651168 B) | 32768 camera rays (closest-hit): 0.117 ms +/- 0.001 ms (281.03 Mrays/s), 7507 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 326.659 ms (0.00 Mrays/s)
+56 hits; 228 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=tuned_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-camera-secondary/dragon/tuned_msah4.bvh (msah4, width 4, 52763136 B) | 32768 camera rays (closest-hit): 0.101 ms +/- 0.001 ms (326.03 Mrays/s), 7507 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 320.861 ms (0.00 Mrays/s)
+56 hits; 228 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=matched_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-camera-secondary/dragon/matched_msah4.bvh (msah4, width 4, 49018496 B) | 32768 camera rays (closest-hit): 0.108 ms +/- 0.001 ms (302.96 Mrays/s), 7507 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 326.876 ms (0.00 Mrays/s)
+56 hits; 228 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=finalist
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-camera-secondary/dragon/finalist.bvh (mem4, width 4, 49018496 B) | 32768 camera rays (closest-hit): 0.110 ms +/- 0.001 ms (296.57 Mrays/s), 7507 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 321.724 ms (0.00 Mrays/s)
+56 hits; 228 of 256 rays match CPU traversal exactly; 0 mismatches

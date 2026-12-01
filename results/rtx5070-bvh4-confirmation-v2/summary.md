@@ -13,3 +13,7 @@ The joint target was not met. Comparisons below use the frozen tuned MSAH baseli
 The traffic gate requires at least 7% observed savings with a confidence interval supporting a reduction on Dragon and Sponza 2×2×1. The timing gate requires the upper confidence bound to stay at or below +1% on all five scenes.
 
 [All paired effects](confirmation.csv) · [Tuned versus stock MSAH](msah-ablation.csv) · [Per-variant measurements](workloads.csv) · [Traffic versus kernel time](traffic-vs-kernel-time.svg) · [Traffic versus working set](traffic-vs-working-set.svg)
+
+## Secondary camera-ray measurements
+
+The same frozen cache-aware finalist took 3.67% to 11.52% longer than tuned compact MSAH across the five camera workloads. DRAM reads fell by 0.06% on Dragon and 0.37% on Sponza 2×2×1. These are descriptive medians from three paired rounds with seed `105019`. [Camera comparisons](../rtx5070-bvh4-camera-secondary-report/camera.csv) · [Paired measurements](../rtx5070-bvh4-camera-secondary/matched.csv)

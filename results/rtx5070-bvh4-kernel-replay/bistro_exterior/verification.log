@@ -1,0 +1,66 @@
+
+variant=msah_sa_8
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_sa_8.bvh (msah4, width 4, 190183488 B) | 32768 bounce rays (closest-hit): 0.381 ms +/- 0.002 ms (85.95 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1058.196 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_fixed_compact
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_fixed_compact.bvh (msah4, width 4, 165645696 B) | 32768 bounce rays (closest-hit): 0.364 ms +/- 0.002 ms (90.07 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1051.545 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_fixed_compact_packed
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_fixed_compact_packed.bvh (msah4, width 4, 152757824 B) | 32768 bounce rays (closest-hit): 0.363 ms +/- 0.002 ms (90.29 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1043.601 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_fixed_compact_lazy
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_fixed_compact_lazy.bvh (msah4, width 4, 165645696 B) | 32768 bounce rays (closest-hit): 0.352 ms +/- 0.002 ms (93.02 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1048.015 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_fixed_compact_packed_lazy
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_fixed_compact_packed_lazy.bvh (msah4, width 4, 152757824 B) | 32768 bounce rays (closest-hit): 0.352 ms +/- 0.002 ms (93.04 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1042.182 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_fixed_compact_batch8_cache0_lazy
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_fixed_compact_batch8_cache0_lazy.bvh (msah4, width 4, 165645696 B) | 32768 bounce rays (closest-hit): 0.353 ms +/- 0.002 ms (92.74 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1056.205 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_fixed_compact_batch8_cache12_lazy
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_fixed_compact_batch8_cache12_lazy.bvh (msah4, width 4, 165645696 B) | 32768 bounce rays (closest-hit): 0.353 ms +/- 0.002 ms (92.75 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1041.950 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_fixed_compact_batch8_cache24_lazy
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_fixed_compact_batch8_cache24_lazy.bvh (msah4, width 4, 165645696 B) | 32768 bounce rays (closest-hit): 0.352 ms +/- 0.002 ms (93.02 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1050.074 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_fixed_compact_batch8_cache48_lazy
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_fixed_compact_batch8_cache48_lazy.bvh (msah4, width 4, 165645696 B) | 32768 bounce rays (closest-hit): 0.354 ms +/- 0.002 ms (92.60 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1041.858 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_sa_compact_nodes_0.01_packed_lazy
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/mem_sa_compact_nodes_0.01_packed_lazy.bvh (mem4, width 4, 152759680 B) | 32768 bounce rays (closest-hit): 0.365 ms +/- 0.003 ms (89.80 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1041.787 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_sa_compact_nodes_0.1_packed_lazy
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/mem_sa_compact_nodes_0.1_packed_lazy.bvh (mem4, width 4, 152758912 B) | 32768 bounce rays (closest-hit): 0.366 ms +/- 0.002 ms (89.42 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1049.438 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches

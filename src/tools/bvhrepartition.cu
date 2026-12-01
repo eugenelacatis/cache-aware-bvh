@@ -270,7 +270,8 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
 }
 
 bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
-                 uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, bool crossParents, bool scoreNeighbors) {
+                 uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, bool crossParents,
+                 bool scoreNeighbors, bool vertexCost) {
     const auto started = std::chrono::steady_clock::now();
     const auto& h = tree.header();
     const auto* diskNodes = tree.nodes<4>();
@@ -320,7 +321,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
     const auto blocks = static_cast<uint32_t>(pairs.size());
     auto rank = scoreNeighbors ? rankPairs<true> : rankPairs<false>;
     rank<<<blocks, kRankThreads>>>(deviceData(devicePairs), deviceData(compact), deviceData(nodes), deviceData(triangles),
-        training.view(), selection.view(), reuseGroups, minVisits, varyLeafCounts, deviceData(deviceNeighbors),
+        training.view(), selection.view(), reuseGroups, minVisits, varyLeafCounts, vertexCost, deviceData(deviceNeighbors),
         deviceData(accepted), deviceData(winners));
     CUDA_CHECK(cudaGetLastError());
     thrust::host_vector<unsigned long long> choices = winners;
@@ -338,7 +339,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         return (previous != UINT32_MAX && edited[previous]) || (next != UINT32_MAX && edited[next]);
     };
     std::vector<uint32_t> jobs;
-    uint64_t savedSectors = 0, savedTriangleTests = 0;
+    uint64_t savedSectors = 0, savedTriangleTests = 0, savedPayloadBytes = 0;
     uint32_t conflictsSkipped = 0;
     for (const auto choice : choices) {
         if (!choice) continue;
@@ -355,6 +356,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         jobs.push_back(job);
         savedSectors += move.savedSectors;
         savedTriangleTests += move.savedTests;
+        savedPayloadBytes += move.savedPayloadBytes;
     }
     uint32_t resized = 0;
     if (!jobs.empty()) {
@@ -367,13 +369,15 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         resized = writeEdits(tree, pairs, jobs, result);
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    std::printf("cross_parents=%u score_packed_neighbors=%u pairs=%zu ranking_visits=%zu selection_visits=%zu "
+    std::printf("cross_parents=%u score_packed_neighbors=%u vertex_payload_cost=%u pairs=%zu "
+                "ranking_visits=%zu selection_visits=%zu "
                 "ranking_boundary_visits=%zu selection_boundary_visits=%zu applied=%zu conflicts_skipped=%u "
                 "resized_pairs=%u reuse_groups=%u "
-                "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIu64 " seconds=%.3f\n",
-                crossParents, scoreNeighbors, pairs.size(), training.keys.size(), selection.keys.size(),
+                "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIu64 " "
+                "modeled_vertex_payload_bytes_saved=%" PRIu64 " seconds=%.3f\n",
+                crossParents, scoreNeighbors, vertexCost, pairs.size(), training.keys.size(), selection.keys.size(),
                 training.leafGroups.size(), selection.leafGroups.size(), jobs.size(), conflictsSkipped, resized, reuseGroups,
-                savedSectors, savedTriangleTests, seconds);
+                savedSectors, savedTriangleTests, savedPayloadBytes, seconds);
     return !jobs.empty();
 }
 
@@ -383,12 +387,12 @@ int main(int argc, char** argv) {
     if (argc < 5) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
-                             "[--vary-leaf-counts] [--score-packed-neighbors]\n", argv[0]);
+                             "[--vary-leaf-counts] [--score-packed-neighbors|--vertex-payload-cost]\n", argv[0]);
         return EXIT_FAILURE;
     }
     try {
         uint32_t reuseGroups = 64, minVisits = 8, passes = 1, crossParentPasses = 0;
-        bool varyLeafCounts = false, scoreNeighbors = false;
+        bool varyLeafCounts = false, scoreNeighbors = false, vertexCost = false;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--vary-leaf-counts") {
@@ -397,6 +401,10 @@ int main(int argc, char** argv) {
             }
             if (option == "--score-packed-neighbors") {
                 scoreNeighbors = true;
+                continue;
+            }
+            if (option == "--vertex-payload-cost") {
+                vertexCost = true;
                 continue;
             }
             if (++i >= argc) throw std::runtime_error("missing option value");
@@ -416,6 +424,9 @@ int main(int argc, char** argv) {
         if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
             throw std::runtime_error("packed neighbor scoring requires fixed leaf counts and --reuse-groups 0");
         }
+        if (scoreNeighbors && vertexCost) {
+            throw std::runtime_error("choose one of --score-packed-neighbors and --vertex-payload-cost");
+        }
         TreeFile tree;
         std::string error;
         RayHeader rankHeader, selectionHeader;
@@ -429,10 +440,12 @@ int main(int argc, char** argv) {
             throw std::runtime_error("expected distinct nonempty samples of the same ray kind within the score range");
         }
         for (uint32_t pass = 0; pass < passes; ++pass) {
-            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, false, scoreNeighbors)) break;
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, false,
+                             scoreNeighbors, vertexCost)) break;
         }
         for (uint32_t pass = 0; pass < crossParentPasses; ++pass) {
-            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, true, scoreNeighbors)) break;
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, true,
+                             scoreNeighbors, vertexCost)) break;
         }
         if (!validateTree(tree, error) || !writeTree(argv[4], tree, error)) throw std::runtime_error(error);
     } catch (const std::exception& error) {

@@ -15,6 +15,16 @@ constexpr uint32_t kDenseUnitsPerTriangle = sizeof(DenseTriangle) / leafOffsetUn
 // Distinct packed leaves are at least one triangle apart.
 HD inline uint32_t packedLeafIndex(uint32_t ref) { return refLeafSector(ref) / kDenseUnitsPerTriangle; }
 
+struct SectorRange {
+    uint32_t first, end;
+};
+
+HD inline SectorRange packedSectorRange(uint32_t ref) {
+    const uint64_t start = uint64_t(refLeafSector(ref)) * leafOffsetUnit<DenseTriangle>;
+    const uint64_t end = start + refLeafCount(ref) * sizeof(DenseTriangle);
+    return {static_cast<uint32_t>(start / kSectorBytes), static_cast<uint32_t>((end + kSectorBytes - 1) / kSectorBytes)};
+}
+
 struct BoundaryNeighbors {
     uint32_t previous = UINT32_MAX;
     uint32_t next = UINT32_MAX;
@@ -44,7 +54,7 @@ struct VisitProbe {
     uint64_t* keys;
     float* cutoffs;
     uint32_t ray;
-    const BoundaryNeighbors* neighbors;
+    const uint8_t* observedLeaves;
     uint32_t* leafCounts;
     const uint64_t* leafOffsets;
     uint64_t* leafGroups;
@@ -64,10 +74,9 @@ struct VisitProbe {
 
     HD void leaf(uint32_t ref) {
 #ifdef __CUDA_ARCH__
-        if (neighbors) {
+        if (observedLeaves) {
             const uint32_t index = packedLeafIndex(ref);
-            const BoundaryNeighbors boundary = neighbors[index];
-            if (boundary.previous == UINT32_MAX && boundary.next == UINT32_MAX) return;
+            if (!observedLeaves[index]) return;
             const uint32_t slot = atomicAdd(leafCounts + index, 1u);
             if (leafGroups) leafGroups[leafOffsets[index] + slot] = (uint64_t(index) << 32) | (ray / 32);
         }
@@ -95,7 +104,7 @@ struct Score {
 struct Move {
     uint32_t mask;
     uint32_t savedSectors;
-    uint32_t savedTests;
+    int32_t savedTests;
     uint32_t savedPayloadBytes;
 };
 
@@ -249,6 +258,93 @@ __device__ inline bool enoughVisits(const Pair& pair, const RayVisits& sample, u
            sample.offsets[pair.rightNode + 1] - sample.offsets[pair.rightNode] >= minVisits;
 }
 
+struct VisitRange {
+    uint64_t first, end;
+};
+
+__device__ uint32_t countCharges(const uint64_t* keys, VisitRange visits, uint32_t reuseGroups, uint32_t groupSize) {
+    uint32_t lastGroup = UINT32_MAX;
+    uint32_t charges = 0;
+    for (auto visit = visits.first; visit < visits.end; ++visit) {
+        const uint32_t group = static_cast<uint32_t>(keys[visit]) / groupSize;
+        charges += chargeSectors(group, reuseGroups, lastGroup, 1);
+    }
+    return charges;
+}
+
+__device__ uint32_t countUnionCharges(const uint64_t* keys, VisitRange a, VisitRange b, uint32_t reuseGroups) {
+    uint32_t lastGroup = UINT32_MAX;
+    uint32_t charges = 0;
+    while (a.first < a.end || b.first < b.end) {
+        const uint32_t left = a.first < a.end ? static_cast<uint32_t>(keys[a.first]) : UINT32_MAX;
+        const uint32_t right = b.first < b.end ? static_cast<uint32_t>(keys[b.first]) : UINT32_MAX;
+        const uint32_t group = min(left, right);
+        charges += chargeSectors(group, reuseGroups, lastGroup, 1);
+        a.first += left == group;
+        b.first += right == group;
+    }
+    return charges;
+}
+
+__device__ Move scoreMerge(uint32_t index, const CompactNode4& node, const RayVisits& sample,
+                           uint32_t reuseGroups, uint32_t boxesPerTriangle) {
+    VisitRange leafVisits[4];
+    SectorRange sectors[4];
+    uint32_t charges[4];
+    uint32_t beforeTests = 0, leafSectors = 0, triangles = 0, children = 0;
+    for (; children < 4 && !refIsEmpty(node.child[children]); ++children) {
+        const uint32_t ref = node.child[children];
+        const uint32_t leaf = packedLeafIndex(ref);
+        const uint32_t count = refLeafCount(ref);
+        const VisitRange visits{sample.leafOffsets[leaf], sample.leafOffsets[leaf + 1]};
+        leafVisits[children] = visits;
+        sectors[children] = packedSectorRange(ref);
+        charges[children] = countCharges(sample.leafGroups, visits, reuseGroups, 1);
+        beforeTests += count * static_cast<uint32_t>(visits.end - visits.first);
+        triangles += count;
+        leafSectors += charges[children] * (sectors[children].end - sectors[children].first);
+        // A sector spans at most two packed leaves. Charge their shared
+        // boundary once for the union of their observed ray groups.
+        for (uint32_t other = 0; other < children; ++other) {
+            const uint32_t start = max(sectors[other].first, sectors[children].first);
+            const uint32_t end = min(sectors[other].end, sectors[children].end);
+            if (end <= start) continue;
+            const uint32_t combined = countUnionCharges(sample.leafGroups, visits, leafVisits[other], reuseGroups);
+            leafSectors -= (end - start) * (charges[children] + charges[other] - combined);
+        }
+    }
+
+    const VisitRange nodeVisits{sample.offsets[index], sample.offsets[index + 1]};
+    const uint32_t visits = static_cast<uint32_t>(nodeVisits.end - nodeVisits.first);
+    // Inlining keeps the incoming box, so every visit to the old node tests
+    // the merged leaf. Bound the added triangle tests by the removed box tests.
+    const int32_t savedTests = static_cast<int32_t>(beforeTests) - static_cast<int32_t>(visits * triangles);
+    if (savedTests < -static_cast<int32_t>(visits * children / boxesPerTriangle)) return {};
+
+    const uint32_t nodeCharges = countCharges(sample.keys, nodeVisits, reuseGroups, 32);
+    const uint32_t mergedSectors = (triangles * sizeof(DenseTriangle) + kSectorBytes - 1) / kSectorBytes;
+    const uint32_t before = leafSectors + nodeCharges * (sizeof(CompactNode4) / kSectorBytes);
+    const uint32_t after = nodeCharges * mergedSectors;
+    return after < before ? Move{(1u << triangles) - 1, before - after, savedTests, 0} : Move{};
+}
+
+__global__ void rankMerges(const Pair* pairs, uint32_t count, const CompactNode4* nodes,
+                           RayVisits training, RayVisits selection, uint32_t reuseGroups, uint32_t minVisits,
+                           uint32_t boxesPerTriangle, Move* accepted, unsigned long long* winner) {
+    const uint32_t job = blockIdx.x * blockDim.x + threadIdx.x;
+    if (job >= count) return;
+    const Pair pair = pairs[job];
+    if (!enoughVisits(pair, training, minVisits) || !enoughVisits(pair, selection, minVisits)) return;
+    const uint32_t index = pair.leftNode;
+    const CompactNode4& node = nodes[index];
+    if (!scoreMerge(index, node, training, reuseGroups, boxesPerTriangle).mask) return;
+    const Move move = scoreMerge(index, node, selection, reuseGroups, boxesPerTriangle);
+    if (!move.mask) return;
+    accepted[job] = move;
+    // Each merge removes a distinct leaf-only node.
+    winner[pair.group] = UINT32_MAX - job;
+}
+
 __device__ inline bool better(const Move& a, const Move& b) {
     if (a.savedSectors != b.savedSectors) return a.savedSectors > b.savedSectors;
     if (a.savedPayloadBytes != b.savedPayloadBytes) return a.savedPayloadBytes > b.savedPayloadBytes;
@@ -389,7 +485,8 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
             projectBounds(fittedLeft, leftNode), projectBounds(fittedRight, rightNode), training, reuseGroups, neighbors);
         if (score.sectors <= baselineSectors && score.triangleTests <= baselineTests &&
             (score.sectors < baselineSectors || payloadBytes < baselinePayload)) {
-            const Move candidate{mask, baselineSectors - score.sectors, baselineTests - score.triangleTests,
+            const Move candidate{mask, baselineSectors - score.sectors,
+                                 static_cast<int32_t>(baselineTests - score.triangleTests),
                                  baselinePayload - payloadBytes};
             if (better(candidate, best)) best = candidate;
         }
@@ -420,7 +517,8 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
             projectBounds(fittedBounds(blockTriangles, all ^ best.mask), rightNode), selection, reuseGroups, neighbors);
         if (after.sectors <= before.sectors && after.triangleTests <= before.triangleTests && afterBytes <= beforeBytes &&
             (after.sectors < before.sectors || afterBytes < beforeBytes)) {
-            accepted[blockIdx.x] = {best.mask, before.sectors - after.sectors, before.triangleTests - after.triangleTests,
+            accepted[blockIdx.x] = {best.mask, before.sectors - after.sectors,
+                                   static_cast<int32_t>(before.triangleTests - after.triangleTests),
                                    beforeBytes - afterBytes};
             const auto priority = (static_cast<unsigned long long>(best.savedSectors) << 32) | (UINT32_MAX - blockIdx.x);
             // Every parent belongs to only one grandparent group, so the
@@ -459,6 +557,26 @@ __global__ void makeEdits(const Pair* pairs, const Move* accepted, const uint32_
         const uint32_t preceding = (1u << index) - 1;
         const uint32_t dest = goesLeft ? __popc(preceding & mask) : newLeftCount + __popc(preceding & rightMask);
         edit.triangles[dest] = original[index];
+    }
+}
+
+__global__ void makeMergedEdits(const Pair* pairs, const uint32_t* winners, const Node4* nodes,
+                               const unsigned char* triangles, LeafEdit* edits) {
+    const Node4& node = nodes[pairs[winners[blockIdx.x]].leftNode];
+    LeafEdit& edit = edits[blockIdx.x];
+    const uint32_t index = threadIdx.x;
+    uint32_t copied = 0;
+    for (uint32_t slot = 0; slot < 4 && !refIsEmpty(node.child[slot]); ++slot) {
+        const uint32_t ref = node.child[slot];
+        const uint32_t count = refLeafCount(ref);
+        if (index < count) edit.triangles[copied + index] = leafTriangles(triangles, ref)[index];
+        copied += count;
+    }
+    if (index == 0) {
+        edit.leftCount = copied;
+        edit.rightCount = 0;
+        edit.leftBounds = {};
+        edit.rightBounds = {};
     }
 }
 

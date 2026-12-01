@@ -14,13 +14,21 @@ mode=${4:-full}
 vary_counts=${CUDA_LEAF_VARY_COUNTS:-false}
 passes=${CUDA_LEAF_PASSES:-1}
 cross_passes=${CUDA_LEAF_CROSS_PASSES:-0}
+merge_passes=${CUDA_LEAF_MERGE_PASSES:-0}
+merge_boxes_per_triangle=${CUDA_LEAF_MERGE_BOXES_PER_TRIANGLE:-4}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
 if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; fi
 [[ $passes =~ ^[1-9][0-9]*$ ]]
 [[ $cross_passes =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $merge_passes =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $merge_boxes_per_triangle =~ ^[1-9][0-9]*$ ]]
 [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
+if (( merge_passes > 0 )) && [[ $layout_first != true ]]; then
+    printf 'CUDA_LEAF_MERGE_PASSES requires a layout-first or primary benchmark mode\n' >&2
+    exit 2
+fi
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
 case $vary_counts in
     true) search_flags+=(--vary-leaf-counts) ;;
@@ -78,11 +86,16 @@ esac
 if [[ $mode == layout-first ]]; then
     arms=(msah msah_sector sector_repartition sector_cold)
     if [[ $score_neighbors == true ]]; then arms=(msah msah_sector sector_cold sector_neighbors); fi
+    if (( merge_passes > 0 )); then
+        arms=(msah msah_sector sector_cold sector_merged)
+        if [[ $score_neighbors == true ]]; then arms+=(sector_neighbors); fi
+    fi
 elif [[ $layout_first == true ]]; then
     full_arm=${CUDA_LEAF_FULL_ARM:-sector_cold}
     case $full_arm in
         sector_repartition|sector_cold) ;;
         sector_neighbors) [[ $score_neighbors == true ]] ;;
+        sector_merged) (( merge_passes > 0 )) ;;
         *) printf 'Unknown layout-first arm %s\n' "$full_arm" >&2; exit 2 ;;
     esac
     arms=(msah msah_sector "$full_arm")
@@ -111,13 +124,16 @@ jq -n \
     --arg ray_input "$ray_input" \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
     --argjson profile_launches "$profile_launches" \
-    --argjson passes "$passes" --argjson cross_passes "$cross_passes" --arg arm "${full_arm:-}" \
+    --argjson passes "$passes" --argjson cross_passes "$cross_passes" --argjson merge_passes "$merge_passes" \
+    --argjson merge_boxes_per_triangle "$merge_boxes_per_triangle" \
+    --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,ray_input:$ray_input,timing_warmups:$warmups,timed_launches:$launches,
       profile_warmups:$profile_warmups,profile_launches:$profile_launches,
       vary_leaf_counts:$vary_counts,repartition_passes:$passes,
-      cross_parent_passes:$cross_passes,score_packed_neighbors:$score_neighbors,full_arm:$arm,
+      cross_parent_passes:$cross_passes,merge_passes:$merge_passes,merge_boxes_per_triangle:$merge_boxes_per_triangle,
+      score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"
@@ -180,24 +196,29 @@ PY
     searches=(repartition cold)
     if [[ $layout_first == true ]]; then
         search_tree=$sector_tree
-        searches=(sector_repartition sector_cold)
-        if [[ $score_neighbors == true ]]; then searches=(sector_cold sector_neighbors); fi
-        if [[ $mode != layout-first ]]; then searches=("$full_arm"); fi
+        searches=("${arms[@]:2}")
     fi
     for variant in "${searches[@]}"; do
         groups=$reuse
+        edited_tree="$job/$variant.bvh"
+        ordered_tree="$job/${variant}_sector.bvh"
         options=("${search_flags[@]}")
         case $variant in
             cold|sector_cold) groups=0 ;;
             sector_neighbors) groups=0; options+=(--score-packed-neighbors) ;;
+            sector_merged)
+                groups=0
+                options+=(--merge-passes "$merge_passes" --merge-boxes-per-triangle "$merge_boxes_per_triangle")
+                edited_tree="$job/$variant-unordered.bvh"
+                ordered_tree="$job/$variant.bvh"
+                ;;
         esac
-        "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$job/$variant.bvh" --reuse-groups "$groups" \
-            "${options[@]}" \
+        "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$edited_tree" --reuse-groups "$groups" "${options[@]}" \
             | tee "$report/$variant.log"
-        if [[ $layout_first == true ]]; then continue; fi
-        "$trace_bin/tracedump" "$job/$variant.bvh" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"
-        "$trace_bin/tracedump" "$job/$variant.bvh" "$selection" "$job/$variant-selection.trace" closest >>"$job/$variant-trace.log"
-        python3 "$layout" "$job/$variant.bvh" "$job/$variant-ranking.trace" "$job/${variant}_sector.bvh" \
+        if [[ $layout_first == true && $variant != sector_merged ]]; then continue; fi
+        "$trace_bin/tracedump" "$edited_tree" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"
+        "$trace_bin/tracedump" "$edited_tree" "$selection" "$job/$variant-selection.trace" closest >>"$job/$variant-trace.log"
+        python3 "$layout" "$edited_tree" "$job/$variant-ranking.trace" "$ordered_tree" \
             --selection-trace "$job/$variant-selection.trace" --tile-leaves 4096 >"$report/$variant-sector-score.json"
     done
 

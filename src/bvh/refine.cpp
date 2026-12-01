@@ -128,6 +128,11 @@ struct ReplayProbe {
         const uint32_t sector = firstSector(ref);
         return sectorCount[sector] ? double(missCount[sector]) / sectorCount[sector] : 1.0;
     }
+
+    double visits(uint32_t ref) const {
+        const uint32_t span = refIsLeaf(ref) ? modeledLeafSectors(refLeafCount(ref)) : nodeSectors;
+        return double(sectorCount[firstSector(ref)]) / span;
+    }
 };
 
 struct ReplayStack : LocalStack {
@@ -224,10 +229,15 @@ struct Edit {
     double score;
 };
 
-std::vector<Edit> shortlist(const TreeFile& tree, const ReplayProbe& training, uint32_t leafCap, uint32_t batchEdits) {
+std::vector<Edit> shortlist(const TreeFile& tree, const ReplayProbe& training, uint32_t leafCap,
+                            const RefineOptions& options) {
     const Node4* nodes = tree.nodes<4>();
+    const uint32_t batchEdits = options.batchEdits;
     const std::size_t limit = batchEdits == 1 ? 8 : 4 * batchEdits;
     std::vector<Edit> edits;
+    auto visits = [&](const Child& child) {
+        return options.observedRanking ? training.visits(child.ref) : double(child.p);
+    };
     auto add = [&](Edit edit) {
         const auto position = std::upper_bound(edits.begin(), edits.end(), edit.score,
                                                [](double score, const Edit& current) { return score > current.score; });
@@ -244,7 +254,9 @@ std::vector<Edit> shortlist(const TreeFile& tree, const ReplayProbe& training, u
         };
         for (std::size_t i = 0; i < outer.size(); ++i) {
             const Child& edge = outer[i];
-            const double missP = edge.p * training.missFraction(edge.ref);
+            const double edgeVisits = visits(edge);
+            const double missFraction = training.missFraction(edge.ref);
+            const double missP = edgeVisits * missFraction;
             if (refIsLeaf(edge.ref)) {
                 const uint32_t count = refLeafCount(edge.ref);
                 if (count > 1 && outer.size() < 4) {
@@ -258,7 +270,7 @@ std::vector<Edit> shortlist(const TreeFile& tree, const ReplayProbe& training, u
                     if (!refIsLeaf(sibling.ref)) continue;
                     const uint32_t otherCount = refLeafCount(sibling.ref);
                     if (count + otherCount > leafCap) continue;
-                    const double otherMissP = sibling.p * training.missFraction(sibling.ref);
+                    const double otherMissP = visits(sibling) * training.missFraction(sibling.ref);
                     const double before = missP * training.modeledLeafSectors(count) +
                                           otherMissP * training.modeledLeafSectors(otherCount);
                     const double after = std::max(missP, otherMissP) * training.modeledLeafSectors(count + otherCount);
@@ -270,18 +282,18 @@ std::vector<Edit> shortlist(const TreeFile& tree, const ReplayProbe& training, u
             const double nodeSectors = training.nodeSectors;
             if (outer.size() + inner.size() <= 5) consider({Action::Inline, parent, i, 0, nodeSectors * missP});
             if (outer.size() < 4 && inner.size() > 2) {
-                double totalP = 0.0;
-                for (const Child& child : inner) totalP += child.p;
+                double totalVisits = 0.0;
+                for (const Child& child : inner) totalVisits += visits(child);
                 for (std::size_t j = 0; j < inner.size(); ++j) {
-                    const double drop = std::max(0.0, double(edge.p) - (totalP - inner[j].p));
-                    consider({Action::Promote, parent, i, j, nodeSectors * drop * training.missFraction(edge.ref)});
+                    const double drop = std::max(0.0, edgeVisits - (totalVisits - visits(inner[j])));
+                    consider({Action::Promote, parent, i, j, nodeSectors * drop * missFraction});
                 }
             }
             if (outer.size() >= 3 && inner.size() < 4) {
                 for (std::size_t j = 0; j < outer.size(); ++j) {
                     if (j == i) continue;
-                    const double growth = std::max(0.0, double(outer[j].p) - edge.p);
-                    consider({Action::Demote, parent, i, j, -nodeSectors * growth * training.missFraction(edge.ref)});
+                    const double growth = std::max(0.0, visits(outer[j]) - edgeVisits);
+                    consider({Action::Demote, parent, i, j, -nodeSectors * growth * missFraction});
                 }
             }
         }
@@ -447,6 +459,10 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         error = "refinement batch size must be in 1..64";
         return false;
     }
+    if (options.observedRanking && !options.groupedReplay) {
+        error = "observed ranking requires grouped replay";
+        return false;
+    }
     const bool compact = options.compactReplay || options.groupedReplay;
     std::vector<Hit> referenceHits;
     if (compact || options.batchEdits > 1) {
@@ -476,6 +492,7 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
 
     RefineStats outcome;
     outcome.initialMisses = bestMisses;
+    outcome.bestMissesBeforeWorkGuard = bestMisses;
     for (int round = 0; round < 4; ++round) {
         ReplayProbe observed(tree, capacitySectors, true, compact, options.groupedReplay);
         if (!replay(tree, training, observed, compact, options.groupedReplay)) {
@@ -484,16 +501,30 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         }
         TreeFile best;
         uint32_t bestEditCount = 0;
-        const auto ranked = shortlist(tree, observed, leafCap, options.batchEdits);
+        const auto ranked = shortlist(tree, observed, leafCap, options);
         for (const auto& edits : candidates(tree, ranked, options.batchEdits)) {
+            ++outcome.candidates;
             TreeFile candidate = editedTree(tree, edits);
             std::string candidateError;
-            if (!validateTree(candidate, candidateError)) continue;
+            if (!validateTree(candidate, candidateError)) {
+                ++outcome.invalid;
+                continue;
+            }
             ReplayProbe cost(candidate, capacitySectors, false, compact, options.groupedReplay);
-            if (!replay(candidate, selection, cost, compact, options.groupedReplay, expected)) continue;
-            if (cost.misses >= bestMisses || cost.boxes > maxBoxes || cost.triangles > maxTriangles ||
-                cost.spills > maxSpills) continue;
-            if (options.groupedReplay && (cost.nodeVisits > maxNodeVisits || cost.peakStack > maxStack)) continue;
+            if (!replay(candidate, selection, cost, compact, options.groupedReplay, expected)) {
+                ++outcome.invalid;
+                continue;
+            }
+            outcome.bestMissesBeforeWorkGuard = std::min(outcome.bestMissesBeforeWorkGuard, cost.misses);
+            if (cost.misses >= bestMisses) {
+                ++outcome.noImprovement;
+                continue;
+            }
+            if (cost.boxes > maxBoxes || cost.triangles > maxTriangles || cost.spills > maxSpills ||
+                (options.groupedReplay && (cost.nodeVisits > maxNodeVisits || cost.peakStack > maxStack))) {
+                ++outcome.excessiveWork;
+                continue;
+            }
             bestMisses = cost.misses;
             bestEditCount = static_cast<uint32_t>(edits.size());
             best = std::move(candidate);

@@ -8,7 +8,8 @@
 int main(int argc, char** argv) {
     if (argc < 7) {
         std::fprintf(stderr, "usage: %s <tree.bvh> <train.rays> <replay.rays> <out.bvh> <cache MiB> <leaf cap>"
-                             " [--compact-replay | --grouped-replay] [--batch-edits <1..64>]\n", argv[0]);
+                             " [--compact-replay | --grouped-replay] [--observed-ranking] [--batch-edits <1..64>]\n",
+                     argv[0]);
         return EXIT_FAILURE;
     }
 
@@ -25,6 +26,8 @@ int main(int argc, char** argv) {
             options.compactReplay = true;
         } else if (flag == "--grouped-replay") {
             options.groupedReplay = true;
+        } else if (flag == "--observed-ranking") {
+            options.observedRanking = true;
         } else if (flag == "--batch-edits" && i + 1 < argc) {
             const char* value = argv[++i];
             const auto batchEdits = std::strtoul(value, &end, 10);
@@ -66,5 +69,8 @@ int main(int argc, char** argv) {
     if (options.groupedReplay) {
         std::printf("grouped replay: rounds=%u edits=%u selection_misses=%" PRIu64 "->%" PRIu64 "\n",
                     stats.rounds, stats.edits, stats.initialMisses, stats.finalMisses);
+        std::printf("candidates=%u invalid=%u no_miss_improvement=%u excessive_work=%u"
+                    " best_misses_before_work_guard=%" PRIu64 "\n", stats.candidates, stats.invalid,
+                    stats.noImprovement, stats.excessiveWork, stats.bestMissesBeforeWorkGuard);
     }
 }

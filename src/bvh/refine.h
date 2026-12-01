@@ -10,13 +10,19 @@ struct RefineOptions {
     uint32_t batchEdits = 1;
     // Replay compact breadth-first nodes and the GPU's grouped 40-byte triangles.
     bool groupedReplay = false;
+    bool observedRanking = false;
 };
 
 struct RefineStats {
     uint64_t initialMisses = 0;
     uint64_t finalMisses = 0;
+    uint64_t bestMissesBeforeWorkGuard = 0;
     uint32_t rounds = 0;
     uint32_t edits = 0;
+    uint32_t candidates = 0;
+    uint32_t invalid = 0;
+    uint32_t noImprovement = 0;
+    uint32_t excessiveWork = 0;
 };
 
 // Refines a 4-wide build with a bounded local search. The two ray samples

@@ -59,7 +59,7 @@ The raw measured discount nearly eliminated the modeled node charge on T8, where
 
 `scripts/bvh4_configs/grouped-layout-refine.json` starts both local searches from the exact saved grouped breadth-first MSAH tree. `bvhrefine --grouped-replay` models its compact nodes and shares the GPU's 40-byte triangle packer for sector addresses. Use `--refine-ray-count 131072` with independent ranking and selection seeds `104741` and `104743`. Keep the unedited tree and a zero-capacity search as controls for the 24 MiB search. Hold hits, node visits, box and triangle tests, and stack work to the starting tree's limits. The replay models a sequential fully associative cache. Advance on GPU measurements against both controls.
 
-The [grouped-layout calibration](../results/rtx5070-bvh4-selection-grouped-layout-refine/summary.md) found no accepted edits at 24 MiB. The T8 selection traces fit entirely in the modeled cache after warmup. Bistro began with 610,498 modeled misses, and its cold and finite-cache searches both returned the saved starting tree.
+The [grouped-layout calibration](../results/rtx5070-bvh4-selection-grouped-layout-refine/summary.md) found no accepted edits at 24 MiB. The T8 selection traces fit entirely in the modeled cache after warmup. Bistro began with 610,498 modeled misses, and its cold and finite-cache searches both returned the saved starting tree. Ranking by observed access counts and raising the batch limit to 64 yielded at most 0.03% fewer modeled misses before the work guard on the same Bistro sample.
 
 ## Original proposal and schedule
 

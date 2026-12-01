@@ -29,12 +29,9 @@ fi
 
 OUT_DIR="${ROOT_DIR}/results/${GPU_TAG}"
 WORK_DIR="${BUILD_DIR}/bench_work"
-mkdir -p "${OUT_DIR}" "${WORK_DIR}"
-
 TREE_CSV="${OUT_DIR}/tree_metrics.csv"
 TIMING_CSV="${OUT_DIR}/gpu_timing.csv"
 NCU_CSV="${OUT_DIR}/ncu_metrics.csv"
-rm -f "${TREE_CSV}" "${TIMING_CSV}" "${NCU_CSV}"
 
 for bin in bvhbuild raygen tracedump bvhtrace bruteforce; do
     if [[ ! -x "${BUILD_DIR}/${bin}" ]]; then
@@ -44,12 +41,23 @@ for bin in bvhbuild raygen tracedump bvhtrace bruteforce; do
 done
 
 HAS_NCU=0
+NCU_FAILURES=0
 if [[ "${RUN_NCU}" == "1" ]] && command -v ncu >/dev/null 2>&1; then
+    if ! NCU_AVAILABLE="$(ncu --query-metrics --devices 0 --query-metrics-mode all)" \
+        || ! NCU_METRICS="$(python3 "${ROOT_DIR}/scripts/ncu_metrics.py" select <<< "${NCU_AVAILABLE}")"; then
+        printf '%s\n' "${NCU_AVAILABLE}" | awk '/==ERROR==/' >&2
+        echo "error: could not select Nsight Compute metrics for CUDA device 0" >&2
+        exit 1
+    fi
+    unset NCU_AVAILABLE
+    echo "Nsight Compute counters: ${NCU_METRICS}"
     HAS_NCU=1
 else
     echo "note: skipping ncu profiling (RUN_NCU=${RUN_NCU}, ncu in PATH=$(command -v ncu || echo no))"
 fi
 
+mkdir -p "${OUT_DIR}" "${WORK_DIR}"
+rm -f "${TREE_CSV}" "${TIMING_CSV}" "${NCU_CSV}"
 echo "scene,tree_tag,ray_kind,mode,metric_name,metric_unit,metric_value" > "${NCU_CSV}"
 
 profile_one() {
@@ -66,17 +74,19 @@ profile_one() {
         --scene "${scene}" --csv "${TIMING_CSV}"
 
     if [[ "${HAS_NCU}" == "1" ]]; then
-        ncu --cache-control none --clock-control base \
+        local raw_profile profile_rows
+        if raw_profile="$(ncu --cache-control none --clock-control base \
             -k regex:bvhTraceKernel --launch-skip 1 --launch-count 1 \
-            --csv --metrics dram__bytes_read.sum,dram__sectors_read.sum,lts__t_sector_hit_rate.pct,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct \
-            "${BUILD_DIR}/bvhtrace" "${tree_bvh}" "${ray_file}" --mode "${mode}" --warmup 1 --iters 1 \
-            | awk -F',' -v sc="${scene}" -v tt="${tree_tag}" -v rk="${ray_kind}" -v md="${mode}" '
-                /^"[0-9]+"/ {
-                    gsub(/"/, "", $0);
-                    # Standard ncu --csv columns end with Metric Name, Metric Unit, Metric Value
-                    n = NF;
-                    printf "%s,%s,%s,%s,%s,%s,%s\n", sc, tt, rk, md, $(n-2), $(n-1), $n;
-                }' >> "${NCU_CSV}" || echo "warning: ncu failed on ${scene}/${tree_tag} (check NVIDIA profiling permissions)" >&2
+            --csv --print-metric-name name --print-units base --metrics "${NCU_METRICS}" \
+            "${BUILD_DIR}/bvhtrace" "${tree_bvh}" "${ray_file}" --mode "${mode}" --warmup 1 --iters 1)" \
+            && profile_rows="$(python3 "${ROOT_DIR}/scripts/ncu_metrics.py" format \
+                "${scene}" "${tree_tag}" "${ray_kind}" "${mode}" "${NCU_METRICS}" <<< "${raw_profile}")"; then
+            printf '%s\n' "${profile_rows}" >> "${NCU_CSV}"
+        else
+            printf '%s\n' "${raw_profile}" >&2
+            echo "warning: Nsight Compute failed on ${scene}/${tree_tag}/${ray_kind}/${mode}" >&2
+            NCU_FAILURES=$((NCU_FAILURES + 1))
+        fi
     fi
 }
 
@@ -163,4 +173,8 @@ if [[ -f "${ROOT_DIR}/meshes/sponza.obj" ]]; then
     run_scene "sponza_large" "${ROOT_DIR}/meshes/sponza.obj" "--grid ${LARGE_GRID:-3,3,2}" "--interior"
 fi
 
+if (( NCU_FAILURES > 0 )); then
+    echo "error: ${NCU_FAILURES} Nsight Compute captures failed. Partial results are in ${OUT_DIR}/" >&2
+    exit 1
+fi
 echo "Done. CSV results written to ${OUT_DIR}/"

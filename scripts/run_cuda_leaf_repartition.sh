@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if (( $# < 2 || $# > 4 )); then
-    printf 'Usage: %s BUILD_DIR OUTPUT_DIR [REUSE_GROUPS] [quick|layout-first|full]\n' "$0" >&2
+    printf 'Usage: %s BUILD_DIR OUTPUT_DIR [REUSE_GROUPS] [quick|layout-first|layout-first-full|full]\n' "$0" >&2
     exit 2
 fi
 
@@ -11,6 +11,13 @@ build=$(realpath "$1")
 out=$(realpath -m "$2")
 reuse=${3:-64}
 mode=${4:-full}
+vary_counts=${CUDA_LEAF_VARY_COUNTS:-false}
+search_flags=()
+case $vary_counts in
+    true) search_flags+=(--vary-leaf-counts) ;;
+    false) ;;
+    *) printf 'CUDA_LEAF_VARY_COUNTS must be true or false\n' >&2; exit 2 ;;
+esac
 [[ $reuse =~ ^[1-9][0-9]*$ ]]
 cd "$(dirname "$0")/.."
 reference=results/rtx5070-bvh4-leaf-sector-4096
@@ -26,11 +33,14 @@ case $mode in
         scenes=(bistro_exterior)
         rounds=3 warmups=4 launches=8 ray_count=262144 profile_warmups=4
         ;;
+    layout-first-full) scenes=(bistro_exterior) ;;
     full) ;;
     *) printf 'Unknown benchmark mode %s\n' "$mode" >&2; exit 2 ;;
 esac
 if [[ $mode == layout-first ]]; then
     arms=(msah msah_sector sector_repartition sector_cold)
+elif [[ $mode == layout-first-full ]]; then
+    arms=(msah msah_sector sector_cold)
 fi
 source_work=$(jq -r .work_dir "$reference/run.json")
 work="$build/matched-work/$(basename "$out")"
@@ -52,11 +62,11 @@ jq -n \
     --arg work_dir "$work" --arg source "$reference" --arg reuse_groups "$reuse" \
     --arg repartitioner "$(digest "$build/bvhrepartition")" --arg trace_binary "$(digest "$trace_bin/bvhtrace")" \
     --arg layout_tool "$(digest "$layout")" --arg layout_optimizer "$(digest tools/leaf_sector_order.py)" \
-    --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" \
+    --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" --argjson vary_counts "$vary_counts" \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,timing_warmups:$warmups,timed_launches:$launches,
-      profile_warmups:$profile_warmups,
+      profile_warmups:$profile_warmups,vary_leaf_counts:$vary_counts,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"
@@ -81,7 +91,7 @@ for scene_index in "${!scenes[@]}"; do
     check_digest "$tree" "$(jq -r .trees_sha256.msah_grouped_bfs "$input")"
     check_digest "$sector_tree" "$(jq -r .trees_sha256.mem_grouped_sector4096 "$input")"
     check_digest "$trace_bin/tracedump" "$(jq -r .leaf_order_inputs.mem_grouped_sector4096.tracedump_sha256 "$input")"
-    if [[ $mode != full ]]; then
+    if (( ray_count != 1000000 )); then
         rays="$job/quick.rays"
         "$trace_bin/raygen" "$(jq -r .base_tree "$input")" "$rays" "$ray_count" "$(jq -r .profile_seed "$input")" \
             --kind bounce >"$job/raygen.log"
@@ -91,16 +101,18 @@ for scene_index in "${!scenes[@]}"; do
 
     search_tree=$tree
     searches=(repartition cold)
-    if [[ $mode == layout-first ]]; then
+    if [[ $mode == layout-first* ]]; then
         search_tree=$sector_tree
         searches=(sector_repartition sector_cold)
+        if [[ $mode == layout-first-full ]]; then searches=(sector_cold); fi
     fi
     for variant in "${searches[@]}"; do
         groups=$reuse
         if [[ $variant == cold || $variant == sector_cold ]]; then groups=0; fi
         "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$job/$variant.bvh" --reuse-groups "$groups" \
+            "${search_flags[@]}" \
             | tee "$report/$variant.log"
-        if [[ $mode == layout-first ]]; then continue; fi
+        if [[ $mode == layout-first* ]]; then continue; fi
         "$trace_bin/tracedump" "$job/$variant.bvh" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"
         "$trace_bin/tracedump" "$job/$variant.bvh" "$selection" "$job/$variant-selection.trace" closest >>"$job/$variant-trace.log"
         python3 "$layout" "$job/$variant.bvh" "$job/$variant-ranking.trace" "$job/${variant}_sector.bvh" \

@@ -30,6 +30,7 @@ vertex_swap_passes=${CUDA_LEAF_VERTEX_SWAP_PASSES:-0}
 indexed_cost=${CUDA_LEAF_INDEXED_COST:-false}
 joint_node_kib=${CUDA_LEAF_JOINT_NODE_KIB:-0}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
+profile_mode=${CUDA_LEAF_PROFILE_MODE:-kernel}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
 if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; fi
@@ -44,7 +45,11 @@ if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; f
 [[ $placement_tile =~ ^[1-9][0-9]*$ ]]
 [[ $persist_kib =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $joint_node_kib =~ ^(0|[1-9][0-9]*)$ ]]
-[[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
+case $profile_mode in
+    kernel) [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]] ;;
+    range) [[ $profile_launches =~ ^[1-9][0-9]*$ ]] ;;
+    *) printf 'CUDA_LEAF_PROFILE_MODE must be kernel or range\n' >&2; exit 2 ;;
+esac
 if (( merge_passes > 0 || split_passes > 0 || placement_passes > 0 || treelet_passes > 0 || persist_kib > 0 )) && [[ $layout_first != true ]]; then
     printf 'Merge, split, placement, persistence, and treelet arms require a layout-first or primary benchmark mode\n' >&2
     exit 2
@@ -90,7 +95,7 @@ cd "$(dirname "$0")/.."
 reference=${CUDA_LEAF_REFERENCE:-results/rtx5070-bvh4-leaf-sector-4096}
 trace_bin=build/bvh4-spill-refine
 tracer="$trace_bin/bvhtrace"
-if (( persist_kib > 0 )); then tracer="$build/bvhtrace"; fi
+if [[ $persist_kib != 0 || $profile_mode == range ]]; then tracer="$build/bvhtrace"; fi
 if [[ -n $vertex_tracer ]]; then
     [[ $vertex_window_kib =~ ^[1-9][0-9]*$ ]]
     vertex_tracer=$(realpath "$vertex_tracer")
@@ -127,6 +132,20 @@ launches=${CUDA_LEAF_TIMING_LAUNCHES:-$launches}
 [[ $profile_warmups =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $warmups =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $launches =~ ^[1-9][0-9]*$ ]]
+ncu_flags=(--cache-control none --clock-control base --csv --print-metric-name name --print-units base --metrics "$metric")
+profile_flags=(--warmup "$profile_warmups")
+case $profile_mode in
+    kernel)
+        ncu_flags+=(-k regex:bvhTraceKernel --launch-skip "$profile_warmups" --launch-count "$profile_launches")
+        profile_flags+=(--iters "$profile_launches")
+        profile_rows=$profile_launches
+        ;;
+    range)
+        ncu_flags+=(--replay-mode app-range --launch-count 1)
+        profile_flags+=(--profile-range "$profile_launches" --iters 1)
+        profile_rows=1
+        ;;
+esac
 if [[ ! -r $reference/run.json ]]; then
     printf 'Missing benchmark archive %s/run.json. Set CUDA_LEAF_REFERENCE to a prepared local run.\n' "$reference" >&2
     exit 1
@@ -218,7 +237,7 @@ jq -n \
     --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" --argjson vary_counts "$vary_counts" \
     --arg ray_input "$ray_input" \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
-    --argjson profile_launches "$profile_launches" \
+    --arg profile_mode "$profile_mode" --argjson profile_launches "$profile_launches" \
     --argjson passes "$passes" --argjson cross_passes "$cross_passes" --argjson merge_passes "$merge_passes" \
     --argjson treelet_passes "$treelet_passes" --argjson split_passes "$split_passes" \
     --argjson merge_boxes_per_triangle "$merge_boxes_per_triangle" \
@@ -234,7 +253,7 @@ jq -n \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,ray_input:$ray_input,timing_warmups:$warmups,timed_launches:$launches,
-      profile_warmups:$profile_warmups,profile_launches:$profile_launches,
+      profile_mode:$profile_mode,profile_warmups:$profile_warmups,profile_launches:$profile_launches,
       vary_leaf_counts:$vary_counts,repartition_passes:$passes,
       cross_parent_passes:$cross_passes,merge_passes:$merge_passes,merge_boxes_per_triangle:$merge_boxes_per_triangle,
       treelet_passes:$treelet_passes,split_passes:$split_passes,
@@ -252,7 +271,9 @@ jq -n \
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"
 
 printf 'scene,round,variant,dram_read_bytes,mean_ms,tree_bytes,boxes_per_ray,tris_tested_per_ray,timing_order,profile_order\n' >"$out/matched.csv"
-if (( profile_launches > 1 )); then
+if [[ $profile_mode == range ]]; then
+    printf 'scene,round,variant,launches,total_dram_read_bytes\n' >"$out/profile-ranges.csv"
+elif (( profile_launches > 1 )); then
     printf 'scene,round,variant,launch,dram_read_bytes\n' >"$out/profile-launches.csv"
 fi
 if [[ $mode == primary-* ]]; then cp "$reference/run.json" "$out/reference.json"; fi
@@ -430,21 +451,23 @@ PY
         for (( i=0; i<${#arms[@]}; ++i )); do
             arm=${arms[(scene_index + 2*round + ${#arms[@]} - i) % ${#arms[@]}]}
             trace_flags_for "$arm"
-            ncu --cache-control none --clock-control base -k regex:bvhTraceKernel \
-                --launch-skip "$profile_warmups" --launch-count "$profile_launches" \
-                --csv --print-metric-name name --print-units base --metrics "$metric" \
-                "$tracer" "$job/$arm.bvh" "$rays" "${trace_flags[@]}" \
-                --warmup "$profile_warmups" --iters "$profile_launches" \
+            ncu "${ncu_flags[@]}" "$tracer" "$job/$arm.bvh" "$rays" "${trace_flags[@]}" "${profile_flags[@]}" \
                 >"$job/$arm-ncu-$round.log" 2>&1
-            samples=$(awk -F '","' -v metric="$metric" -v expected="$profile_launches" '$13 == metric && $14 == "byte" {
-                result = $15; gsub(/[",]/, "", result)
+            samples=$(awk -F '","' -v metric="$metric" -v expected="$profile_rows" \
+                'NF >= 3 && $(NF-2) == metric && $(NF-1) == "byte" {
+                result = $NF; gsub(/[",]/, "", result)
                 if (result !~ /^[0-9]+$/ || result <= 0) exit 1
                 count++
                 print result
             } END { if (count != expected) exit 1 }' "$job/$arm-ncu-$round.log")
-            bytes[$arm]=$(sort -n <<<"$samples" | sed -n "$(((profile_launches + 1) / 2))p")
-            if (( profile_launches > 1 )); then
-                awk -v prefix="$scene,$round,$arm" '{print prefix "," NR "," $1}' <<<"$samples" >>"$out/profile-launches.csv"
+            if [[ $profile_mode == range ]]; then
+                bytes[$arm]=$((samples / profile_launches))
+                printf '%s,%d,%s,%d,%s\n' "$scene" "$round" "$arm" "$profile_launches" "$samples" >>"$out/profile-ranges.csv"
+            else
+                bytes[$arm]=$(sort -n <<<"$samples" | sed -n "$(((profile_launches + 1) / 2))p")
+                if (( profile_launches > 1 )); then
+                    awk -v prefix="$scene,$round,$arm" '{print prefix "," NR "," $1}' <<<"$samples" >>"$out/profile-launches.csv"
+                fi
             fi
             printf '%s,%s,%s,%s,%s,%s,%s\n' "$scene" "$round" "$arm" "${bytes[$arm]}" "${times[$arm]}" \
                 "${order[$arm]}" "$((i + 1))" >>"$out/matched.csv"

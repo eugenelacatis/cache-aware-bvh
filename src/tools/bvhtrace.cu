@@ -15,6 +15,8 @@
 #include <type_traits>
 #include <vector>
 
+#include <cuda_profiler_api.h>
+
 #include "bvh_io.h"
 #include "compact_node.h"
 #include "cuda_check.h"
@@ -86,6 +88,7 @@ void printUsage(const char* prog) {
                  "  --mode closest|all    Traversal mode (default: closest)\n"
                  "  --warmup <N>          Warm-up kernel launches before timing (default: 1)\n"
                  "  --iters <N>           Timed kernel launches (default: 5)\n"
+                 "  --profile-range <N>   Capture N consecutive launches after warm-up in one CUDA profiling range\n"
                  "  --stats               Run a separate pass to measure boxesVisited and trianglesTested\n"
                  "  --verify              Compare GPU hits against CPU traversal\n"
                  "  --compact-nodes       Upload quantized 64-byte 4-wide nodes (experimental)\n"
@@ -176,6 +179,7 @@ int main(int argc, char** argv) {
     bool allHit = false;
     int warmup = 1;
     int iters = 5;
+    uint32_t profileLaunches = 0;
     bool collectStats = false;
     bool verifyHits = false;
     bool compactNodes = false;
@@ -210,6 +214,14 @@ int main(int argc, char** argv) {
             warmup = std::max(0, std::atoi(needVal("--warmup")));
         } else if (arg == "--iters") {
             iters = std::max(1, std::atoi(needVal("--iters")));
+        } else if (arg == "--profile-range") {
+            const char* value = needVal("--profile-range");
+            const char* end = value + std::strlen(value);
+            const auto [last, error] = std::from_chars(value, end, profileLaunches);
+            if (error != std::errc{} || last != end || profileLaunches == 0) {
+                std::fprintf(stderr, "--profile-range expects a positive launch count\n");
+                return EXIT_FAILURE;
+            }
         } else if (arg == "--stats") {
             collectStats = true;
         } else if (arg == "--verify") {
@@ -409,6 +421,16 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaGetLastError());
     }
     CUDA_CHECK(cudaDeviceSynchronize());
+
+    if (profileLaunches) {
+        CUDA_CHECK(cudaProfilerStart());
+        for (uint32_t i = 0; i < profileLaunches; ++i) {
+            trace();
+            CUDA_CHECK(cudaGetLastError());
+        }
+        CUDA_CHECK(cudaStreamSynchronize(traceStream));
+        CUDA_CHECK(cudaProfilerStop());
+    }
 
     cudaEvent_t evStart, evStop;
     CUDA_CHECK(cudaEventCreate(&evStart));

@@ -1,6 +1,7 @@
 // CPU tests for the file formats, reader, traversal, ray generator, and trace dump.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -649,6 +650,111 @@ static void testGroupedTrianglePacking() {
     }
 }
 
+static void testVertexDictionaryTraversal() {
+    const Triangle triangles[] = {
+        {{0, 0, 0}, {2, 0, 0}, {0, 2, 0}, 11, {}},
+        {{0, 0, 0}, {0, 2, 0}, {-2, 0, 0}, 70, {}},
+        {{0, 0, 0}, {-2, 0, 0}, {0, -2, 0}, 413, {}},
+        {{4, 0, -1}, {6, 0, -1}, {4, 2, -1}, 9001, {}},
+    };
+    const Box scene{{-2, -2, -1}, {6, 2, 0}};
+    Node4 root{};
+    root.box[0] = {{-2, -2, 0}, {2, 2, 0}};
+    root.box[1] = {{4, 0, -1}, {6, 2, -1}};
+    root.child[0] = makeLeafRef(0, 3);
+    root.child[1] = makeLeafRef(leafSectors(3), 1);
+    root.child[2] = root.child[3] = kEmptyRef;
+    std::vector<unsigned char> source((leafSectors(3) + leafSectors(1)) * kSectorBytes);
+    std::memcpy(source.data(), triangles, 3 * sizeof(Triangle));
+    std::memcpy(source.data() + leafSectors(3) * kSectorBytes, triangles + 3, sizeof(Triangle));
+
+    std::vector<Node4> denseNodes{root}, mixedNodes{root};
+    std::vector<unsigned char> dense, mixed;
+    if (!packTriangleLeaves<DenseTriangle>(denseNodes, source.data(), source.size(), dense, true) ||
+        packVertexDictionaryLeaves(mixedNodes, source.data(), source.size(), &mixed) != VertexPackingResult::Dictionary) {
+        CHECK(false, "could not pack vertex reuse fixture");
+        return;
+    }
+    CHECK(mixed.size() < dense.size(), "shared vertices should shrink the triangle section");
+    CHECK((refLeafSector(mixedNodes[0].child[0]) & kVertexDictionaryFlag) != 0 &&
+          (refLeafSector(mixedNodes[0].child[1]) & kVertexDictionaryFlag) == 0,
+          "shared and singleton leaves should use different encodings");
+
+    std::vector<Node4> layoutNodes{root};
+    std::vector<PackedLeafBlock> blocks;
+    const auto layout = packVertexDictionaryLeaves(layoutNodes, source.data(), source.size(), nullptr, &blocks);
+    CHECK(layout == VertexPackingResult::Dictionary && blocks.size() == 2 &&
+              std::memcmp(layoutNodes[0].child, mixedNodes[0].child, sizeof(root.child)) == 0,
+          "address-only packing must match the uploaded leaf references");
+    for (std::size_t i = 0; i < std::min<std::size_t>(blocks.size(), 2); ++i) {
+        CHECK(blocks[i].offset == vertexLeafByteOffset(mixedNodes[0].child[i]) &&
+                  uint64_t(blocks[i].offset) + blocks[i].bytes <= mixed.size(),
+              "packed block metadata must describe the uploaded payload");
+    }
+
+    CompactNode4 denseRoot{}, mixedRoot{};
+    if (!encodeNode(denseNodes[0], denseRoot) || !encodeNode(mixedNodes[0], mixedRoot)) {
+        CHECK(false, "could not encode compact vertex reuse fixture");
+        return;
+    }
+    const float origins[][2] = {{0.5f, 0.5f}, {-0.5f, 0.5f}, {-0.5f, -0.5f}, {4.5f, 0.5f}, {0.5f, -0.5f}};
+    const uint32_t expectedIds[] = {11, 70, 413, 9001, UINT32_MAX};
+    for (std::size_t i = 0; i < sizeof(expectedIds) / sizeof(expectedIds[0]); ++i) {
+        const Ray ray{{origins[i][0], origins[i][1], 3.75f}, 0, {0, 0, -1}, 10};
+        NoProbe probe;
+        LocalStack denseStack, mixedStack;
+        const Hit expected = traverseWithStack<4, false, DenseTriangle>(&denseRoot, dense.data(), scene, ray,
+                                                                       probe, denseStack);
+        const Hit actual = traverseWithStack<4, false, VertexDictionaryTriangle>(&mixedRoot, mixed.data(), scene, ray,
+                                                                                 probe, mixedStack);
+        CHECK(expected.triId == expectedIds[i], "ray %zu must exercise the expected dense triangle", i);
+        CHECK(actual.triId == expected.triId && std::memcmp(&actual.t, &expected.t, sizeof(float)) == 0,
+              "mixed layout changed the hit for ray %zu", i);
+    }
+
+    root.box[0] = root.box[1];
+    root.child[0] = root.child[1];
+    root.child[1] = kEmptyRef;
+    std::vector<Node4> singletonNodes{root};
+    CHECK(packVertexDictionaryLeaves(singletonNodes, source.data(), source.size(), &mixed) ==
+              VertexPackingResult::ExistingLayout && singletonNodes[0].child[0] == root.child[0],
+          "a singleton must keep its original reference for dense fallback");
+
+    // The last unique triangle uses dictionary indices 33, 34, and 35.
+    std::array<Triangle, kMaxLeafTris> wide{};
+    for (uint32_t i = 0; i < 12; ++i) {
+        const float x = 3.0f * i;
+        wide[i] = {{x, 0, 0}, {x + 1, 0, 0}, {x, 1, 0}, 100 + i, {}};
+    }
+    for (uint32_t i = 12; i < wide.size(); ++i) wide[i] = wide[0];
+    source.resize(leafSectors(kMaxLeafTris) * kSectorBytes);
+    std::memcpy(source.data(), wide.data(), wide.size() * sizeof(Triangle));
+    singletonNodes[0].child[0] = makeLeafRef(0, kMaxLeafTris);
+    if (packVertexDictionaryLeaves(singletonNodes, source.data(), source.size(), &mixed) != VertexPackingResult::Dictionary) {
+        CHECK(false, "could not pack a leaf with more than 32 distinct vertices");
+        return;
+    }
+    const Ray wideRay{{33.25f, 0.25f, 1}, 0, {0, 0, -1}, 10};
+    Hit wideHit{wideRay.tmax, UINT32_MAX};
+    intersectVertexDictionary(mixed.data(), singletonNodes[0].child[0], kMaxLeafTris, wideRay, wideHit);
+    CHECK(wideHit.triId == 111 && wideHit.t == 1.0f, "packed indices must retain all six bits");
+
+    const Triangle degenerateFirst[] = {
+        {{0, 0, 0}, {0, 0, 0}, {2, 0, 0}, 10, {}}, triangles[0], triangles[1],
+    };
+    source.resize(leafSectors(3) * kSectorBytes);
+    std::memcpy(source.data(), degenerateFirst, sizeof(degenerateFirst));
+    singletonNodes[0].child[0] = makeLeafRef(0, 3);
+    if (packVertexDictionaryLeaves(singletonNodes, source.data(), source.size(), &mixed) != VertexPackingResult::Dictionary) {
+        CHECK(false, "could not pack a degenerate first triangle");
+        return;
+    }
+    const Ray ray{{0.5f, 0.5f, 1}, 0, {0, 0, -1}, 10};
+    Hit hit{ray.tmax, UINT32_MAX};
+    intersectVertexDictionary(mixed.data(), singletonNodes[0].child[0], 3, ray, hit);
+    CHECK(hit.triId == 11 && hit.t == 1.0f, "later indices must account for a repeated first vertex");
+}
+
 static void testSectorReplay() {
     SectorCache cache(4, 2);
     CHECK(!cache.touch(0) && !cache.touch(1), "initial sectors must miss");
@@ -972,6 +1078,7 @@ int main(int argc, char** argv) {
     testShortStack<4>(tris, rays);
     testCompactNodes();
     testGroupedTrianglePacking();
+    testVertexDictionaryTraversal();
     testSectorReplay();
     testRayGroupReuse();
     testReferenceCollapseEnumeration();

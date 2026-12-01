@@ -8,6 +8,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
+#include <type_traits>
 
 #include "bvh_format.h"
 #include "hd.h"
@@ -128,6 +129,26 @@ HD inline bool intersectTriangle(const Record& tri, const Ray& r, float tmin, fl
 template <class Record = Triangle>
 HD inline const Record* leafTriangles(const unsigned char* triSection, uint32_t ref) {
     return reinterpret_cast<const Record*>(triSection + uint64_t(refLeafSector(ref)) * leafOffsetUnit<Record>);
+}
+
+HD inline void intersectVertexDictionary(const unsigned char* triSection, uint32_t ref, uint32_t triangleCount,
+                                         const Ray& ray, Hit& hit) {
+    const auto* ids = reinterpret_cast<const uint32_t*>(triSection + vertexLeafByteOffset(ref));
+    const uint32_t* indexWords = ids + triangleCount;
+    const auto* vertices = reinterpret_cast<const float*>(indexWords + (triangleCount - 1));
+    constexpr uint32_t firstIndices = (1u << kVertexIndexBits) | (2u << (2 * kVertexIndexBits));
+    for (uint32_t i = 0; i < triangleCount; ++i) {
+        const uint32_t indices = i == 0 ? firstIndices : indexWords[i - 1];
+        const float* v0 = vertices + 3 * (indices & kVertexIndexMask);
+        const float* v1 = vertices + 3 * ((indices >> kVertexIndexBits) & kVertexIndexMask);
+        const float* v2 = vertices + 3 * ((indices >> (2 * kVertexIndexBits)) & kVertexIndexMask);
+        const PackedTriangle tri{{v0[0], v0[1], v0[2]}, {v1[0], v1[1], v1[2]}, {v2[0], v2[1], v2[2]}, 0};
+        float t;
+        if (intersectTriangle(tri, ray, ray.tmin, hit.t, t)) {
+            hit.t = t;
+            hit.triId = ids[i];
+        }
+    }
 }
 
 // Hooks the traversal calls on every fetch. A probe can count work or record
@@ -251,8 +272,15 @@ HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSecti
 
         if (refIsLeaf(ref)) {
             probe.leaf(ref);
-            const auto* tris = leafTriangles<Record>(triSection, ref);
-            uint32_t n = refLeafCount(ref);
+            const uint32_t n = refLeafCount(ref);
+            if constexpr (std::is_same_v<Record, VertexDictionaryTriangle>) {
+                if (refLeafSector(ref) & kVertexDictionaryFlag) {
+                    intersectVertexDictionary(triSection, ref, n, ray, hit);
+                    continue;
+                }
+            }
+            using RawRecord = std::conditional_t<std::is_same_v<Record, VertexDictionaryTriangle>, DenseTriangle, Record>;
+            const auto* tris = leafTriangles<RawRecord>(triSection, ref);
             for (uint32_t i = 0; i < n; ++i) {
                 float t;
                 if (intersectTriangle(tris[i], ray, ray.tmin, hit.t, t)) {

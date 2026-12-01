@@ -92,6 +92,7 @@ void printUsage(const char* prog) {
                  "  --packed-triangles    Upload 40-byte triangles for a 4-wide tree (experimental)\n"
                  "  --dense-triangles     Allow adjacent 40-byte leaf records to share sectors (experimental)\n"
                  "  --grouped-dense-triangles  Group 40-byte leaves in sector-aligned windows (experimental)\n"
+                 "  --vertex-reuse        Reuse exact vertices within grouped leaves (experimental)\n"
                  "  --persist-leaf-kib <N>  Prefer the first N KiB of grouped leaves in L2 (experimental)\n"
                  "  --lazy-stack          Initialize spill slots only when pushed (experimental)\n"
                  "  --scene <label>       Scene label written to CSV (default: tree filename)\n"
@@ -180,6 +181,7 @@ int main(int argc, char** argv) {
     bool packedTriangles = false;
     bool denseTriangles = false;
     bool groupedDenseTriangles = false;
+    bool vertexReuse = false;
     uint32_t persistLeafKiB = 0;
     bool lazyStack = false;
     std::string sceneLabel = treePath;
@@ -219,6 +221,8 @@ int main(int argc, char** argv) {
             denseTriangles = true;
         } else if (arg == "--grouped-dense-triangles") {
             groupedDenseTriangles = true;
+        } else if (arg == "--vertex-reuse") {
+            vertexReuse = true;
         } else if (arg == "--persist-leaf-kib") {
             const char* value = needVal("--persist-leaf-kib");
             const char* end = value + std::strlen(value);
@@ -246,6 +250,10 @@ int main(int argc, char** argv) {
     }
     if (persistLeafKiB && !groupedDenseTriangles) {
         std::fprintf(stderr, "--persist-leaf-kib requires --grouped-dense-triangles\n");
+        return EXIT_FAILURE;
+    }
+    if (vertexReuse && !(compactNodes && groupedDenseTriangles && lazyStack)) {
+        std::fprintf(stderr, "--vertex-reuse requires --compact-nodes, --grouped-dense-triangles, and --lazy-stack\n");
         return EXIT_FAILURE;
     }
     denseTriangles = denseTriangles || groupedDenseTriangles;
@@ -284,6 +292,7 @@ int main(int argc, char** argv) {
     Hit* dHits = nullptr;
     TreeHeader deviceHeader = h;
     std::size_t deviceBytes = tree.bytes.size();
+    bool dictionaryPacked = false;
     if (compactNodes || repackLeaves) {
         const Node4* sourceNodes = tree.nodes<4>();
         const unsigned char* triangleData = tree.triSection();
@@ -292,10 +301,18 @@ int main(int argc, char** argv) {
         std::vector<unsigned char> packedLeaves;
         if (repackLeaves) {
             remappedNodes.assign(sourceNodes, sourceNodes + h.nodeCount);
-            const bool packed = denseTriangles
+            const auto layout = vertexReuse
+                ? packVertexDictionaryLeaves(remappedNodes, triangleData, triangleBytes, &packedLeaves)
+                : VertexPackingResult::ExistingLayout;
+            if (layout == VertexPackingResult::Invalid) {
+                std::fprintf(stderr, "invalid source triangle leaf for vertex reuse\n");
+                return EXIT_FAILURE;
+            }
+            dictionaryPacked = layout == VertexPackingResult::Dictionary;
+            const bool packed = dictionaryPacked || (denseTriangles
                 ? packTriangleLeaves<DenseTriangle>(remappedNodes, triangleData, triangleBytes,
                                                     packedLeaves, groupedDenseTriangles)
-                : packTriangleLeaves(remappedNodes, triangleData, triangleBytes, packedLeaves);
+                : packTriangleLeaves(remappedNodes, triangleData, triangleBytes, packedLeaves));
             if (!packed) {
                 std::fprintf(stderr, "triangle leaf offsets exceed the selected layout's reference range\n");
                 return EXIT_FAILURE;
@@ -360,7 +377,10 @@ int main(int argc, char** argv) {
     }
 
     auto trace = [&] {
-        if (denseTriangles && compactNodes)
+        if (dictionaryPacked)
+            launchTrace<4, CompactNode4, VertexDictionaryTriangle>(
+                dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
+        else if (denseTriangles && compactNodes)
             launchTrace<4, CompactNode4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
         else if (denseTriangles)
             launchTrace<4, Node4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
@@ -410,7 +430,10 @@ int main(int argc, char** argv) {
     if (collectStats) {
         RayStats* dStats = nullptr;
         CUDA_CHECK(cudaMalloc(&dStats, rays.size() * sizeof(RayStats)));
-        if (denseTriangles && compactNodes)
+        if (dictionaryPacked)
+            launchCount<4, CompactNode4, VertexDictionaryTriangle>(
+                dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
+        else if (denseTriangles && compactNodes)
             launchCount<4, CompactNode4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack, traceStream);
         else if (denseTriangles)
             launchCount<4, Node4, DenseTriangle>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, lazyStack, traceStream);

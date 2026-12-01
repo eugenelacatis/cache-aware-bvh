@@ -17,4 +17,17 @@ build/
 *.ppm
 *.ncu-rep
 *.nsys-rep
+
+# Local logs and duplicate timing captures from the BVH4 study.
+# Keep paired CSVs, input manifests, and verification records available for Git.
+/results/rtx5070-bvh4-*/**/nsight.csv.log
+/results/rtx5070-bvh4-*/**/diagnostics.log
+/results/rtx5070-bvh4-*/**/timing.csv
+/results/rtx5070-bvh4-*/**/clocks.csv
+/results/rtx5070-bvh4-*/**/phase_times.csv
+/results/scratch/
+
+# Python test and interpreter caches
 __pycache__/
+.pytest_cache/
+*.py[cod]

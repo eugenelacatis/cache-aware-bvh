@@ -1,0 +1,364 @@
+"""Build and profile matched 4-wide MSAH and cache-aware BVHs."""
+
+import argparse
+import csv
+import hashlib
+import json
+import random
+import struct
+import subprocess
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from shutil import copyfile
+from pathlib import Path
+
+from ncu_metrics import ALIASES, DRAM_METRICS, OTHER_METRICS, format_metrics, select_metrics
+
+
+TAUS = ("0.1", "0.03", "0.01", "0.003", "0.001", "0.0003")
+FIELDS = (
+    "scene", "round", "variant", "objective", "p_source", "leaf_cap", "tau",
+    "seed", "rays", "dram_read_bytes", "mean_ms", "boxes_per_ray", "tris_tested_per_ray", "tree_bytes",
+)
+DIAGNOSTIC_METRICS = (*OTHER_METRICS,
+                      "l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum",
+                      "l1tex__t_sectors_pipe_lsu_mem_local_op_st.sum",
+                      "sm__warps_active.avg.pct_of_peak_sustained_active")
+VALIDATOR = Path(__file__).resolve().parents[1] / "tools" / "validate_bvh4_study.py"
+REORDER = VALIDATOR.with_name("reorder_bvh4.py")
+
+
+@dataclass(frozen=True)
+class Variant:
+    name: str
+    objective: str
+    source: str
+    cap: int
+    tau: str = ""
+    reuse_mib: int = 0
+    triangle_cost: float = 0.0
+    compact_cost: bool = False
+    compact_gpu: bool = False
+    refine_mib: int | None = None
+    box_cost: float = 0.0
+    node_reuse_only: bool = False
+    packed_gpu: bool = False
+    breadth_first: bool = False
+    lazy_stack: bool = False
+    compact_refine: bool = False
+    batch_edits: int = 1
+
+    def traversal_flags(self):
+        return [flag for enabled, flag in ((self.compact_gpu, "--compact-nodes"),
+                                            (self.packed_gpu, "--packed-triangles"),
+                                            (self.lazy_stack, "--lazy-stack")) if enabled]
+
+
+def run(*command):
+    result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if result.returncode or "==ERROR==" in result.stdout:
+        raise RuntimeError(f"{command[0]} failed ({result.returncode})\n{result.stdout}")
+    return result.stdout
+
+
+def digest(path):
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+@contextmanager
+def sample_clocks(report, enabled):
+    if not enabled:
+        yield
+        return
+    with (report / "clocks.csv").open("w") as output:
+        command = ("nvidia-smi", "--id=0", "--format=csv", "--loop-ms=250",
+                   "--query-gpu=timestamp,clocks.sm,clocks.mem,temperature.gpu,utilization.gpu")
+        process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            yield
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def variants(caps, taus, compact):
+    for cap in caps:
+        for source in ("sa", "measured"):
+            yield Variant(f"msah4_{source}_{cap}", "msah4", source, cap,
+                          compact_cost=compact, compact_gpu=compact)
+            for tau in taus:
+                yield Variant(f"mem4_{source}_{cap}_{tau}", "mem4", source, cap, tau,
+                              compact_cost=compact, compact_gpu=compact)
+
+
+def prepare(args, source, work, report):
+    work.mkdir()
+    base = source
+    preparation_start = time.perf_counter()
+    if source.suffix == ".obj":
+        base = work / "sah2.bvh"
+        run(args.bin / "bvhbuild", source, base, "--kind", "sah2")
+    train = work / "train.rays"
+    trace = work / "train.trace"
+    rays = work / "calibration.rays"
+    run(args.bin / "raygen", base, train, "32768", str(args.training_seed), "--kind", "bounce")
+    run(args.bin / "tracedump", base, train, trace, "closest")
+    camera = ["--interior"] if work.name in args.camera_interior else []
+    run(args.bin / "raygen", base, rays, str(args.rays), str(args.seed), "--kind", args.ray_kind, *camera)
+    replay = work / "replay.rays"
+    if any(variant.refine_mib is not None for variant in args.variants):
+        run(args.bin / "raygen", base, replay, "32768", "104743", "--kind", "bounce")
+    preparation_time = time.perf_counter() - preparation_start
+    build_time = {}
+    for variant in args.variants:
+        started = time.perf_counter()
+        flags = ["--p-trace", trace] if variant.source == "measured" else []
+        if variant.tau:
+            flags.extend(("--tau", variant.tau))
+        if variant.reuse_mib:
+            flags.extend(("--reuse-cache-mib", str(variant.reuse_mib)))
+        if variant.triangle_cost:
+            flags.extend(("--triangle-test-cost", str(variant.triangle_cost)))
+        if variant.box_cost:
+            flags.extend(("--box-test-cost", str(variant.box_cost)))
+        if variant.node_reuse_only:
+            flags.append("--node-reuse-only")
+        if variant.compact_cost:
+            flags.append("--compact-node-cost")
+        tree = work / f"{variant.name}.bvh"
+        ordered_input = work / f"{variant.name}.unordered.bvh" if variant.breadth_first else tree
+        start = ordered_input if variant.refine_mib is None else work / f"{variant.name}.start.bvh"
+        run(args.bin / "bvhbuild", base, start, "--kind", variant.objective,
+            "--max-leaf", str(variant.cap), "--scene", work.name, "--stats-csv", work / "trees.csv", *flags)
+        if variant.refine_mib is not None:
+            replay_flags = ["--compact-replay"] if variant.compact_refine else []
+            if variant.batch_edits != 1:
+                replay_flags.extend(("--batch-edits", str(variant.batch_edits)))
+            run(args.bin / "bvhrefine", start, train, replay, ordered_input, str(variant.refine_mib),
+                str(variant.cap), *replay_flags)
+        if variant.breadth_first:
+            run("python3", REORDER, ordered_input, tree)
+        build_time[variant.name] = time.perf_counter() - started
+    copyfile(work / "trees.csv", report / "trees.csv")
+    (report / "inputs.json").write_text(json.dumps({
+        "base_tree": str(base.resolve()), "base_sha256": digest(base),
+        "input_sha256": digest(source),
+        "training_rays_sha256": digest(train), "profile_rays_sha256": digest(rays),
+        "training_seed": args.training_seed, "profile_seed": args.seed,
+        "profile_ray_kind": args.ray_kind,
+        "preparation_seconds": preparation_time, "build_seconds": build_time,
+        "trees_sha256": {variant.name: digest(work / f"{variant.name}.bvh") for variant in args.variants},
+    }, indent=2) + "\n")
+    if args.verify:
+        verify_rays = work / "verify.rays"
+        run(args.bin / "raygen", base, verify_rays, "32768", str(args.seed + 1), "--kind", args.ray_kind, *camera)
+        contents = verify_rays.read_bytes()
+        records = sorted((contents[i:i + 32] for i in range(32, len(contents), 32)),
+                         key=lambda record: struct.unpack_from("<fff", record))
+        count = 256
+        header = bytearray(contents[:32])
+        struct.pack_into("<I", header, 12, count)
+        sample = (records[(2 * i + 1) * len(records) // (2 * count)] for i in range(count))
+        (work / "bruteforce.rays").write_bytes(header + b"".join(sample))
+    return rays
+
+
+def profile(args, work, report, rays, metrics, measurements):
+    rng = random.Random(args.seed)
+    timing_csv = report / "timing.csv"
+    eligible = list(args.variants)
+    if args.verify:
+        eligible.clear()
+        with (report / "verification.log").open("w") as handle:
+            for variant in args.variants:
+                tree = work / f"{variant.name}.bvh"
+                encoding = variant.traversal_flags()
+                handle.write(f"\nvariant={variant.name}\n")
+                try:
+                    handle.write(run(args.bin / "bvhtrace", tree, work / "verify.rays", "--verify", *encoding))
+                    handle.write(run(args.bin / "bruteforce", tree, work / "bruteforce.rays"))
+                except RuntimeError as error:
+                    handle.write(str(error) + "\n")
+                    print(f"{work.name}: excluded {variant.name}; see verification.log", flush=True)
+                else:
+                    eligible.append(variant)
+        if not eligible:
+            raise RuntimeError(f"no verified variants for {work.name}")
+        if any(variant.name == "finalist" for variant in args.variants) and len(eligible) != len(args.variants):
+            raise RuntimeError(f"frozen confirmation failed verification for {work.name}; see verification.log")
+    for round_index in range(1, args.rounds + 1):
+        timing_order = rng.sample(eligible, len(eligible))
+        timings = {}
+        for variant in timing_order:
+            tree = work / f"{variant.name}.bvh"
+            encoding = variant.traversal_flags()
+            started = time.time_ns()
+            run(args.bin / "bvhtrace", tree, rays, "--mode", "closest",
+                "--warmup", "5", "--iters", "20", "--stats", "--scene", work.name,
+                "--csv", timing_csv, *encoding)
+            record_phase(report, args.record_clocks, round_index, variant.name, "timing", started)
+        with timing_csv.open(newline="") as handle:
+            for row in csv.DictReader(handle):
+                timings[Path(row["tree_path"]).stem] = row
+        for variant in rng.sample(eligible, len(eligible)):
+            tree = work / f"{variant.name}.bvh"
+            dram_bytes = ""
+            if round_index <= args.profile_rounds:
+                started = time.time_ns()
+                output = capture(args, variant, tree, rays, metrics[:1])
+                record_phase(report, args.record_clocks, round_index, variant.name, "profile", started)
+                with (report / "nsight.csv.log").open("a") as handle:
+                    handle.write(f"\nround={round_index} variant={variant.name}\n{output}")
+                rows = format_metrics(output.splitlines(), (), metrics[:1])
+                canonical, _, value = rows[0]
+                dram_bytes = int(float(value)) * (32 if canonical == DRAM_METRICS[1] else 1)
+            timing = timings[variant.name]
+            measurements.writerow((work.name, round_index, variant.name, variant.objective, variant.source,
+                                   variant.cap, variant.tau,
+                                   args.seed, args.rays, dram_bytes, timing["mean_ms"],
+                                   timing["boxes_per_ray"], timing["tris_tested_per_ray"],
+                                   timing["tree_bytes"]))
+        print(f"{work.name}: completed round {round_index}/{args.rounds}", flush=True)
+    if len(metrics) > 1:
+        with (report / "diagnostics.csv").open("w", newline="") as health, (report / "diagnostics.log").open("w") as log:
+            writer = csv.writer(health)
+            writer.writerow(("variant", "metric", "unit", "value"))
+            for variant in eligible:
+                log.write(f"\nvariant={variant.name}\n")
+                try:
+                    tree = work / f"{variant.name}.bvh"
+                    capture_text = capture(args, variant, tree, rays, metrics[1:])
+                    log.write(capture_text)
+                    rows = format_metrics(capture_text.splitlines(), (), metrics[1:])
+                    writer.writerows((variant.name, *row) for row in rows)
+                except (RuntimeError, ValueError) as error:
+                    log.write(f"diagnostic capture failed: {error}\n")
+
+
+def capture(args, variant, tree, rays, metrics):
+    return run("ncu", "--cache-control", "none", "--clock-control", "base",
+               "-k", "regex:bvhTraceKernel", "--launch-skip", "1", "--launch-count", "1",
+               "--csv", "--print-metric-name", "name", "--print-units", "base",
+               "--metrics", ",".join(metrics), args.bin / "bvhtrace", tree, rays, "--mode", "closest",
+               "--warmup", "1", "--iters", "1", *variant.traversal_flags())
+
+
+def record_phase(report, enabled, round_index, variant, phase, started):
+    if enabled:
+        path = report / "phase_times.csv"
+        new_file = not path.exists()
+        with path.open("a", newline="") as handle:
+            writer = csv.writer(handle)
+            if new_file:
+                writer.writerow(("round", "variant", "phase", "start_unix_ns", "end_unix_ns"))
+            writer.writerow((round_index, variant, phase, started, time.time_ns()))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin", type=Path, default=Path("build"))
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--work-dir", type=Path, help="directory for generated BVHs, rays, and traces")
+    parser.add_argument("--scene", action="append", required=True, metavar="NAME=SAH2_OR_OBJ")
+    parser.add_argument("--leaf-cap", nargs="+", type=int, choices=(4, 8), default=(4, 8))
+    parser.add_argument("--tau", nargs="+", choices=TAUS, default=TAUS)
+    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--profile-rounds", type=int)
+    parser.add_argument("--rays", type=int, default=1_000_000)
+    parser.add_argument("--training-seed", type=int, default=104729)
+    parser.add_argument("--seed", type=int, default=104759)
+    parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--compact", action="store_true", help="rebuild and profile for 64-byte GPU nodes")
+    parser.add_argument("--verify", action="store_true", help="check each variant on 32,768 rays before timing")
+    parser.add_argument("--diagnostics", action="store_true", help="capture supported cache, stall, and local-memory metrics")
+    parser.add_argument("--record-clocks", action="store_true", help="sample GPU clocks during the measured passes")
+    parser.add_argument("--ray-kind", choices=("bounce", "camera"), default="bounce")
+    parser.add_argument("--camera-interior", action="append", default=[], metavar="SCENE",
+                        help="place this scene's camera inside its bounds")
+    parser.add_argument("--configurations", type=Path, help="JSON variant list or a prior run.json manifest")
+    args = parser.parse_args()
+    if args.rounds < 1 or args.rays < 1 or args.seed == args.training_seed:
+        parser.error("use positive rounds and ray count, and different training and profiling seeds")
+    if args.profile_rounds is None:
+        args.profile_rounds = args.rounds
+    if not 1 <= args.profile_rounds <= args.rounds:
+        parser.error("profile rounds must be between one and the number of timing rounds")
+    args.variants = list(variants(args.leaf_cap, args.tau, args.compact))
+    if args.configurations:
+        manifest = json.loads(args.configurations.read_text())
+        configurations = manifest["variants"] if isinstance(manifest, dict) else manifest
+        args.variants = [Variant(**payload) for payload in configurations]
+        names = {variant.name for variant in args.variants}
+        if not names or len(names) != len(args.variants) or any(not name or Path(name).name != name for name in names):
+            parser.error("configuration names must be unique, nonempty file stems")
+        for variant in args.variants:
+            if variant.refine_mib is None and (variant.compact_refine or variant.batch_edits != 1):
+                parser.error("replay options require a refinement capacity")
+            if variant.compact_refine and (not variant.compact_gpu or variant.packed_gpu):
+                parser.error("compact replay requires compact GPU nodes with the original triangle layout")
+            if variant.refine_mib is not None and variant.compact_cost and not variant.compact_refine:
+                parser.error("FP32 replay requires a full-precision starting build")
+    confirmation_run = any(variant.name == "finalist" for variant in args.variants)
+    args.record_clocks = args.record_clocks or confirmation_run
+    scenes = {}
+    for entry in args.scene:
+        name, separator, path = entry.partition("=")
+        if not separator or not name or Path(name).name != name or name in (".", "..") or name in scenes:
+            parser.error(f"expected a unique NAME=SAH2_OR_OBJ: {entry}")
+        scenes[name] = Path(path)
+    if args.camera_interior and (args.ray_kind != "camera" or any(name not in scenes for name in args.camera_interior)):
+        parser.error("interior cameras require --ray-kind camera and a matching --scene name")
+    work_dir = args.work_dir or args.bin / "matched-work" / args.output.name
+    args.output.mkdir(parents=True)
+    work_dir.mkdir(parents=True)
+    if args.prepare_only:
+        for name, source in scenes.items():
+            report = args.output / name
+            report.mkdir()
+            prepare(args, source, work_dir / name, report)
+        return
+    gpu = run("nvidia-smi", "--query-gpu=name,driver_version,clocks.sm,clocks.mem", "--format=csv")
+    if "RTX 5070," not in gpu:
+        parser.error(f"expected an RTX 5070, got {gpu.strip()}")
+    available = run("ncu", "--query-metrics", "--devices", "0", "--query-metrics-mode", "all")
+    available_lines = available.splitlines()
+    metric = select_metrics(available_lines)[0]
+    supported = {parts[0] for line in available_lines if (parts := line.split())}
+    metrics = (metric, *(item for item in DIAGNOSTIC_METRICS if args.diagnostics and item in supported))
+    (args.output / "run.json").write_text(json.dumps({
+        "gpu": gpu.strip(), "metric": metric, "normalized_metric": ALIASES.get(metric, metric),
+        "profiling_metrics": metrics, "ray_kind": args.ray_kind, "record_clocks": args.record_clocks,
+        "revision": run("git", "rev-parse", "HEAD").strip(),
+        "bvhtrace_sha256": digest(args.bin / "bvhtrace"),
+        "bvhbuild_sha256": digest(args.bin / "bvhbuild"),
+        "variants": [vars(variant) for variant in args.variants],
+        "binary_dir": str(args.bin.resolve()), "work_dir": str(work_dir.resolve()),
+        "bvhrefine_sha256": digest(args.bin / "bvhrefine") if any(
+            variant.refine_mib is not None for variant in args.variants) else None,
+    }, indent=2) + "\n")
+    with (args.output / "matched.csv").open("w", newline="", buffering=1) as handle:
+        measurements = csv.writer(handle)
+        measurements.writerow(FIELDS)
+        for name, source in scenes.items():
+            work = work_dir / name
+            report = args.output / name
+            report.mkdir()
+            rays = prepare(args, source, work, report)
+            print(f"{name}: prepared {len(args.variants)} builds", flush=True)
+            if confirmation_run:
+                base = work / "sah2.bvh" if source.suffix == ".obj" else source
+                trees = [work / f"{variant.name}.bvh" for variant in args.variants]
+                (report / "geometry-validation.log").write_text(run("python3", VALIDATOR, base, *trees))
+            with sample_clocks(report, args.record_clocks):
+                profile(args, work, report, rays, metrics, measurements)
+
+
+if __name__ == "__main__":
+    main()

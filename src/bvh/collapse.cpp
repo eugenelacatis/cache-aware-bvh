@@ -110,7 +110,9 @@ struct CostModel {
     }
 
     double expectedMissVisits(const BNode& node) const {
-        return opts.reuse ? node.p * node.missFraction : std::min(node.p, opts.tau);
+        if (!opts.reuse) return std::min(node.p, opts.tau);
+        const double miss = node.missFraction;
+        return node.p * (miss + (1.0 - opts.reuseWeight) * (1.0 - miss));
     }
 
     double nodeCost(const BNode& node, int children) const {
@@ -672,6 +674,11 @@ bool collapseToWide4(const TreeFile& binaryTree, const CollapseOptions& opts, Tr
     if (opts.reuse && (opts.kind != TreeKind::MemoryAware || opts.reuse->nodeMissFraction.size() != bh.nodeCount ||
                        opts.reuse->leafMissFraction.size() != bh.triSectorCount)) {
         error = "cache reuse must describe the binary input of a memory-aware collapse";
+        return false;
+    }
+    if (!std::isfinite(opts.reuseWeight) || opts.reuseWeight < 0.0 || opts.reuseWeight > 1.0 ||
+        (opts.reuseWeight != 1.0 && (!opts.reuse || opts.cacheLeaves))) {
+        error = "a bounded reuse weight must be in [0, 1] and requires node-only measured reuse";
         return false;
     }
     if (opts.kind == TreeKind::MemoryAware && (!std::isfinite(opts.tau) || opts.tau < 0.0)) {

@@ -55,6 +55,8 @@ The [matched node-order comparison](../results/rtx5070-bvh4-selection-grouped-no
 
 In the [measured-reuse calibration](../results/rtx5070-bvh4-selection-surface-area-reuse/summary.md), both measured-reuse settings missed the timing limit. The saved node-only threshold at τ = 0.1 met the interim calibration screen against equivalently optimized MSAH. Confirm that unchanged rule on all five evaluation workloads with fresh seeds `105269`, `105277`, and `105319` and the standard seven profiling and nine timing rounds.
 
+The raw measured discount nearly eliminated the modeled node charge on T8, where the trace fits in cache. `scripts/bvh4_configs/bounded-surface-area-reuse.json` keeps the same 24 MiB reuse sample and applies 12.5% or 25% of the measured internal-node discount. Use the saved MSAH and threshold controls from the measured-reuse calibration. The bounded node charge is at least 87.5% or 75% of the MSAH charge, respectively. Leave leaf pricing and traversal settings as in the matched comparison.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

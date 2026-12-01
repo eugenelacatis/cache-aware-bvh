@@ -27,6 +27,7 @@ void printUsage(const char* prog) {
                  "  --p-trace <sah2.trace>        Measure P(n) from a 2-wide trace file\n"
                  "  --reuse-trace <sah2.trace>    Measure reuse while retaining the input probabilities\n"
                  "  --reuse-cache-mib <N>         Cost mem4 using LRU replay of the provided trace\n"
+                 "  --reuse-weight <0..1>        Fraction of the measured node-only cache discount (default: 1)\n"
                  "  --triangle-test-cost <N>    Add N sector-equivalents per expected triangle test\n"
                  "  --box-test-cost <N>         Add N sector-equivalents per expected child box test\n"
                  "  --node-reuse-only          Charge full expected leaf traffic under mem4\n"
@@ -121,6 +122,7 @@ int main(int argc, char** argv) {
     std::string pTracePath;
     std::string reuseTracePath;
     uint32_t reuseSectors = 0;
+    double reuseWeight = 1.0;
     double triangleTestCost = 0.0;
     double boxTestCost = 0.0;
     bool nodeReuseOnly = false;
@@ -176,6 +178,14 @@ int main(int argc, char** argv) {
                 return EXIT_FAILURE;
             }
             reuseSectors = static_cast<uint32_t>(mib) * sectorsPerMiB;
+        } else if (arg == "--reuse-weight") {
+            char* end = nullptr;
+            const char* value = needVal("--reuse-weight");
+            reuseWeight = std::strtod(value, &end);
+            if (end == value || *end || !std::isfinite(reuseWeight) || reuseWeight < 0.0 || reuseWeight > 1.0) {
+                std::fprintf(stderr, "--reuse-weight requires a finite value in [0, 1]\n");
+                return EXIT_FAILURE;
+            }
         } else if (arg == "--triangle-test-cost" || arg == "--box-test-cost") {
             char* end = nullptr;
             const char* value = needVal(arg.c_str());
@@ -234,6 +244,10 @@ int main(int argc, char** argv) {
     }
     if (nodeReuseOnly && targetKind != TreeKind::MemoryAware) {
         std::fprintf(stderr, "--node-reuse-only requires --kind mem4\n");
+        return EXIT_FAILURE;
+    }
+    if (reuseWeight != 1.0 && (!reuseSectors || !nodeReuseOnly)) {
+        std::fprintf(stderr, "--reuse-weight requires --reuse-cache-mib and --node-reuse-only\n");
         return EXIT_FAILURE;
     }
     if (!hasEvalTau) evalTau = tau;
@@ -303,6 +317,7 @@ int main(int argc, char** argv) {
         opts.boxTestCost = boxTestCost;
         opts.cacheLeaves = !nodeReuseOnly;
         opts.packedTriangleCost = packedTriangleCost;
+        opts.reuseWeight = reuseWeight;
         if (reuseSectors) opts.reuse = &reuse;
         if (compactNodeCost) opts.nodeSectors = sizeof(CompactNode4) / kSectorBytes;
         if (!collapseToWide4(binaryTree, opts, finalTree, error)) {

@@ -28,6 +28,7 @@ struct CollapseOptions {
     double boxTestCost = 0.0;               // Additional child-box work cost in sector-equivalents
     bool cacheLeaves = true;               // Set false to apply the cache discount only to internal nodes
     bool packedTriangleCost = false;       // Model aligned or grouped 40-byte triangles in MSAH and mem4
+    double reuseWeight = 1.0;              // Fraction of the measured node-only cache discount to apply
 };
 
 bool measureReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,

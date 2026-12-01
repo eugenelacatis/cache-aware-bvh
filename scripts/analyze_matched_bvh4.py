@@ -139,7 +139,7 @@ def select(directories, output, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
              "grouped_dense_gpu", "packed_triangle_cost", "breadth_first", "lazy_stack", "compact_refine")), label,
     ))
     chosen = configurations[finalist]
-    matched = replace(chosen, name="matched_msah4", objective="msah4", tau="", reuse_mib=0,
+    matched = replace(chosen, name="matched_msah4", objective="msah4", tau="", reuse_mib=0, reuse_weight=1.0,
                       refine_mib=None if chosen.refine_mib is None else 0, node_reuse_only=False)
     frozen = [Variant("stock_msah4", "msah4", "sa", 8), Variant("sah4", "sah4", "sa", 8),
               replace(configurations[tuned], name="tuned_msah4"), matched, replace(chosen, name="finalist")]

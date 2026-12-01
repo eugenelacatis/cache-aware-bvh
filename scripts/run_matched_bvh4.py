@@ -54,6 +54,7 @@ class Variant:
     lazy_stack: bool = False
     compact_refine: bool = False
     batch_edits: int = 1
+    reuse_weight: float = 1.0
 
     def traversal_flags(self):
         return [flag for enabled, flag in ((self.compact_gpu, "--compact-nodes"),
@@ -226,6 +227,9 @@ def reuse_trees(args, base, base_sha, work, report):
         if variant.uses_sa_reuse():
             training_inputs.update(saved_reuse)
     if missing:
+        if (matching_reuse and all(key in inputs for key in REUSE_SAMPLE_FIELDS) and
+                any(variant.uses_sa_reuse() for variant in missing)):
+            training_inputs.update(saved_reuse)
         new_times, new_inputs = build_trees(args, base, work, missing, pinned_inputs=training_inputs)
         build_time.update(new_times)
         training_inputs.update(new_inputs)
@@ -289,6 +293,8 @@ def build_trees(args, base, work, variants, pinned_inputs=None):
             flags.extend(("--reuse-cache-mib", str(variant.reuse_mib)))
             if variant.uses_sa_reuse():
                 flags.extend(("--reuse-trace", reuse_trace))
+            if variant.reuse_weight != 1.0:
+                flags.extend(("--reuse-weight", str(variant.reuse_weight)))
         if variant.triangle_cost:
             flags.extend(("--triangle-test-cost", str(variant.triangle_cost)))
         if variant.box_cost:
@@ -497,6 +503,10 @@ def main():
         if not names or len(names) != len(args.variants) or any(not name or Path(name).name != name for name in names):
             parser.error("configuration names must be unique, nonempty file stems")
         for variant in args.variants:
+            if not isinstance(variant.reuse_weight, (int, float)) or not 0 <= variant.reuse_weight <= 1:
+                parser.error(f"{variant.name}: reuse_weight must be a number between 0 and 1")
+            if variant.reuse_weight != 1.0 and (variant.reuse_mib <= 0 or not variant.node_reuse_only):
+                parser.error(f"{variant.name}: changing reuse_weight requires reuse_mib and node_reuse_only")
             triangle_layouts = (variant.packed_gpu, variant.dense_gpu, variant.grouped_dense_gpu)
             if sum(triangle_layouts) > 1:
                 parser.error("choose at most one packed triangle layout")

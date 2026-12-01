@@ -503,9 +503,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
     thrust::host_vector<unsigned long long> choices = winners;
     const thrust::host_vector<Move> selected = accepted;
     std::vector<uint8_t> edited(neighbors.size());
-    if (scoreNeighbors) {
-        // Adjacent edits would change each other's observed sector visits.
-        // Prefer the higher-ranked edit and leave its neighbors in place.
+    if (scoreNeighbors || splitting) {
         const auto end = std::partition(choices.begin(), choices.end(), [](auto choice) { return choice != 0; });
         std::sort(choices.begin(), end, std::greater<>{});
         choices.erase(end, choices.end());
@@ -515,13 +513,13 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         return (previous != UINT32_MAX && edited[previous]) || (next != UINT32_MAX && edited[next]);
     };
     std::vector<uint32_t> jobs;
-    uint64_t savedSectors = 0, savedPayloadBytes = 0;
-    int64_t savedTriangleTests = 0;
     uint32_t conflictsSkipped = 0;
     for (const auto choice : choices) {
         if (!choice) continue;
         const uint32_t job = UINT32_MAX - static_cast<uint32_t>(choice);
         if (scoreNeighbors) {
+            // Adjacent edits would change each other's observed sector visits.
+            // Prefer the higher-ranked edit and leave its neighbors in place.
             const Pair& pair = pairs[job];
             if (conflicts(pair.leftPackedLeaf) || conflicts(pair.rightPackedLeaf)) {
                 ++conflictsSkipped;
@@ -529,11 +527,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
             }
             edited[pair.leftPackedLeaf] = edited[pair.rightPackedLeaf] = 1;
         }
-        const auto& move = selected[job];
         jobs.push_back(job);
-        savedSectors += move.savedSectors;
-        savedTriangleTests += move.savedTests;
-        savedPayloadBytes += move.savedPayloadBytes;
     }
     uint32_t resized = 0;
     if (!jobs.empty()) {
@@ -550,26 +544,35 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         CUDA_CHECK(cudaGetLastError());
         const thrust::host_vector<LeafEdit> result = edits;
         if (splitting) {
-            TreeFile staged = tree;
-            resized = writeEdits(staged, pairs, jobs, result, pass);
             const ReplayWork before = replaySplitWork(h.sceneBox, compact, devicePacked, selection);
-            const ReplayWork after = replaySplitWork(staged, selection);
-            const bool keep = after.spills <= before.spills && after.triangles < before.triangles &&
-                              after.boxes + after.triangles <= before.boxes + before.triangles;
-            std::printf("split_replay=%s jobs=%zu boxes=%llu->%llu triangles=%llu->%llu spills=%llu->%llu\n",
-                        keep ? "accepted" : "rejected", jobs.size(), before.boxes, after.boxes,
-                        before.triangles, after.triangles, before.spills, after.spills);
-            if (keep) {
-                tree = std::move(staged);
-            } else {
-                jobs.clear();
-                resized = 0;
-                savedSectors = 0;
-                savedTriangleTests = 0;
+            while (!jobs.empty()) {
+                TreeFile staged = tree;
+                const uint32_t stagedResized = writeEdits(staged, pairs, jobs, result, pass);
+                const ReplayWork after = replaySplitWork(staged, selection);
+                const bool keep = after.spills <= before.spills && after.triangles < before.triangles &&
+                                  after.boxes + after.triangles <= before.boxes + before.triangles;
+                std::printf("split_replay=%s jobs=%zu boxes=%llu->%llu triangles=%llu->%llu spills=%llu->%llu\n",
+                            keep ? "accepted" : "rejected", jobs.size(), before.boxes, after.boxes,
+                            before.triangles, after.triangles, before.spills, after.spills);
+                if (keep) {
+                    resized = stagedResized;
+                    tree = std::move(staged);
+                    break;
+                }
+                // Retry the highest-ranked half of a rejected batch without reranking on selection rays.
+                jobs.resize(jobs.size() / 2);
             }
         } else {
             resized = writeEdits(tree, pairs, jobs, result, pass);
         }
+    }
+    uint64_t savedSectors = 0, savedPayloadBytes = 0;
+    int64_t savedTriangleTests = 0;
+    for (const uint32_t job : jobs) {
+        const auto& move = selected[job];
+        savedSectors += move.savedSectors;
+        savedTriangleTests += move.savedTests;
+        savedPayloadBytes += move.savedPayloadBytes;
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     std::printf("cross_parents=%u merge=%u split=%u score_packed_neighbors=%u vertex_payload_cost=%u pairs=%zu "

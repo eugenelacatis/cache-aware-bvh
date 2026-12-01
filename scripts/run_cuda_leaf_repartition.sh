@@ -264,6 +264,10 @@ PY
         "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$edited_tree" --reuse-groups "$groups" "${options[@]}" \
             | tee "$report/$variant.log"
         if [[ $layout_first == true && $edited_tree == "$job/$variant.bvh" ]]; then continue; fi
+        if [[ $variant == sector_split ]] && cmp -s "$edited_tree" "$job/sector_cold.bvh"; then
+            ln -s "$job/sector_cold.bvh" "$ordered_tree"
+            continue
+        fi
         "$trace_bin/tracedump" "$edited_tree" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"
         "$trace_bin/tracedump" "$edited_tree" "$selection" "$job/$variant-selection.trace" closest >>"$job/$variant-trace.log"
         python3 "$layout" "$edited_tree" "$job/$variant-ranking.trace" "$ordered_tree" \

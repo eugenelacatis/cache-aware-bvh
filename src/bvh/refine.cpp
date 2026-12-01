@@ -4,33 +4,83 @@
 #include <cmath>
 #include <cstring>
 #include <optional>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "compact_node.h"
+#include "packed_triangles.h"
 #include "sector_cache.h"
 #include "traverse.h"
 
 namespace {
 
+struct GroupedReplayLayout {
+    std::vector<uint32_t> nodeOrder;
+    std::unordered_map<uint32_t, uint32_t> leafByteOffsets;
+    uint32_t triangleSectors = 0;
+};
+
+std::optional<GroupedReplayLayout> groupedReplayLayout(const TreeFile& tree) {
+    const auto& header = tree.header();
+    const Node4* original = tree.nodes<4>();
+    std::vector<Node4> remapped(original, original + header.nodeCount);
+    std::vector<unsigned char> packed;
+    if (!packTriangleLeaves<DenseTriangle>(remapped, tree.triSection(), tree.bytes.size() - header.triOffset,
+                                           packed, true)) return std::nullopt;
+
+    GroupedReplayLayout layout;
+    const std::size_t triangleSectors = (packed.size() + kSectorBytes - 1) / kSectorBytes;
+    const uint64_t nodeSectors = uint64_t(header.nodeCount) * (sizeof(CompactNode4) / kSectorBytes);
+    if (nodeSectors + triangleSectors > UINT32_MAX) return std::nullopt;
+    layout.triangleSectors = static_cast<uint32_t>(triangleSectors);
+    for (uint32_t i = 0; i < header.nodeCount; ++i) {
+        for (int slot = 0; slot < 4; ++slot) {
+            const uint32_t ref = original[i].child[slot];
+            if (refIsLeaf(ref) && !refIsEmpty(ref)) {
+                const auto offset = refLeafSector(remapped[i].child[slot]) * leafOffsetUnit<DenseTriangle>;
+                layout.leafByteOffsets.emplace(ref, static_cast<uint32_t>(offset));
+            }
+        }
+    }
+    layout.nodeOrder.resize(header.nodeCount);
+    std::vector<uint32_t> queue{0};
+    queue.reserve(header.nodeCount);
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+        const uint32_t node = queue[i];
+        layout.nodeOrder[node] = static_cast<uint32_t>(i);
+        for (uint32_t ref : original[node].child) {
+            if (!refIsLeaf(ref)) queue.push_back(ref);
+        }
+    }
+    return layout;
+}
+
 struct ReplayProbe {
+    std::optional<GroupedReplayLayout> grouped;
     uint32_t nodeStart;
     uint32_t nodeSectors;
     uint32_t triStart;
+    uint32_t sectorLimit;
     SectorCache cache;
     std::vector<uint32_t> missCount;
     std::vector<uint32_t> sectorCount;
     uint64_t misses = 0;
+    uint64_t nodeVisits = 0;
     uint64_t boxes = 0;
     uint64_t triangles = 0;
     uint64_t spills = 0;
+    int peakStack = 0;
 
-    ReplayProbe(const TreeHeader& h, uint32_t capacity, bool collectReuse, bool compact)
-        : nodeStart(compact ? 0 : uint32_t(h.nodeOffset / kSectorBytes)),
-          nodeSectors(compact ? sizeof(CompactNode4) / kSectorBytes : h.nodeBytes / kSectorBytes),
+    ReplayProbe(const TreeFile& tree, uint32_t capacity, bool collectReuse, bool compact, bool groupedReplay)
+        : grouped(groupedReplay ? groupedReplayLayout(tree) : std::nullopt),
+          nodeStart(compact ? 0 : uint32_t(tree.header().nodeOffset / kSectorBytes)),
+          nodeSectors(compact ? sizeof(CompactNode4) / kSectorBytes : tree.header().nodeBytes / kSectorBytes),
           // Compact GPU uploads start nodes at byte zero and put triangles directly after them.
-          triStart(compact ? h.nodeCount * nodeSectors : uint32_t(h.triOffset / kSectorBytes)),
-          cache(triStart + h.triSectorCount, capacity),
-          missCount(collectReuse ? triStart + h.triSectorCount : 0),
+          triStart(compact ? tree.header().nodeCount * nodeSectors : uint32_t(tree.header().triOffset / kSectorBytes)),
+          sectorLimit(groupedReplay && !grouped ? 0 :
+                      triStart + (grouped ? grouped->triangleSectors : tree.header().triSectorCount)),
+          cache(sectorLimit, capacity),
+          missCount(collectReuse ? sectorLimit : 0),
           sectorCount(missCount.size()) {}
 
     void block(uint32_t first, uint32_t count) {
@@ -44,19 +94,34 @@ struct ReplayProbe {
     }
 
     uint32_t firstSector(uint32_t ref) const {
-        if (refIsLeaf(ref)) return triStart + refLeafSector(ref);
-        return nodeStart + refNode(ref) * nodeSectors;
+        if (refIsLeaf(ref)) {
+            const uint32_t first = grouped ? grouped->leafByteOffsets.at(ref) / kSectorBytes : refLeafSector(ref);
+            return triStart + first;
+        }
+        const uint32_t index = grouped ? grouped->nodeOrder[refNode(ref)] : refNode(ref);
+        return nodeStart + index * nodeSectors;
     }
 
     void node(uint32_t index, int children) {
         block(firstSector(index), nodeSectors);
+        ++nodeVisits;
         boxes += children;
     }
 
     void leaf(uint32_t ref) {
         const uint32_t count = refLeafCount(ref);
-        block(firstSector(ref), leafSectors(count));
+        if (grouped) {
+            const uint32_t offset = grouped->leafByteOffsets.at(ref);
+            const uint32_t span = offset % kSectorBytes + count * sizeof(DenseTriangle);
+            block(triStart + offset / kSectorBytes, (span + kSectorBytes - 1) / kSectorBytes);
+        } else {
+            block(firstSector(ref), leafSectors(count));
+        }
         triangles += count;
+    }
+
+    uint32_t modeledLeafSectors(uint32_t count) const {
+        return grouped ? (count * sizeof(DenseTriangle) + kSectorBytes - 1) / kSectorBytes : leafSectors(count);
     }
 
     double missFraction(uint32_t ref) const {
@@ -67,9 +132,11 @@ struct ReplayProbe {
 
 struct ReplayStack : LocalStack {
     uint64_t spills = 0;
+    int peak = 0;
     void push(uint32_t ref, float entry) {
         spills += sp >= kShortStack;
         LocalStack::push(ref, entry);
+        peak = std::max(peak, sp);
     }
 };
 
@@ -90,18 +157,21 @@ bool replayNodes(const TreeFile& tree, const Node* nodes, const std::vector<Ray>
             }
         }
         if (pass == 0) {
-            probe.misses = probe.boxes = probe.triangles = 0;
+            probe.misses = probe.nodeVisits = probe.boxes = probe.triangles = 0;
             std::fill(probe.missCount.begin(), probe.missCount.end(), 0);
             std::fill(probe.sectorCount.begin(), probe.sectorCount.end(), 0);
             stack.spills = 0;
+            stack.peak = 0;
         }
     }
     probe.spills = stack.spills;
+    probe.peakStack = stack.peak;
     return true;
 }
 
-bool replay(const TreeFile& tree, const std::vector<Ray>& rays, ReplayProbe& probe, bool compact,
+bool replay(const TreeFile& tree, const std::vector<Ray>& rays, ReplayProbe& probe, bool compact, bool grouped,
             const std::vector<Hit>* expected = nullptr) {
+    if (grouped && !probe.grouped) return false;
     if (!compact) return replayNodes(tree, tree.nodes<4>(), rays, probe, expected);
     std::vector<CompactNode4> encoded(tree.header().nodeCount);
     for (std::size_t i = 0; i < encoded.size(); ++i) {
@@ -179,8 +249,8 @@ std::vector<Edit> shortlist(const TreeFile& tree, const ReplayProbe& training, u
                 const uint32_t count = refLeafCount(edge.ref);
                 if (count > 1 && outer.size() < 4) {
                     const uint32_t left = count / 2;
-                    const double before = leafSectors(count);
-                    const double after = 0.5 * (leafSectors(left) + leafSectors(count - left));
+                    const double before = training.modeledLeafSectors(count);
+                    const double after = 0.5 * (training.modeledLeafSectors(left) + training.modeledLeafSectors(count - left));
                     consider({Action::Split, parent, i, 0, missP * (before - after)});
                 }
                 for (std::size_t j = i + 1; j < outer.size(); ++j) {
@@ -189,8 +259,9 @@ std::vector<Edit> shortlist(const TreeFile& tree, const ReplayProbe& training, u
                     const uint32_t otherCount = refLeafCount(sibling.ref);
                     if (count + otherCount > leafCap) continue;
                     const double otherMissP = sibling.p * training.missFraction(sibling.ref);
-                    const double before = missP * leafSectors(count) + otherMissP * leafSectors(otherCount);
-                    const double after = std::max(missP, otherMissP) * leafSectors(count + otherCount);
+                    const double before = missP * training.modeledLeafSectors(count) +
+                                          otherMissP * training.modeledLeafSectors(otherCount);
+                    const double after = std::max(missP, otherMissP) * training.modeledLeafSectors(count + otherCount);
                     consider({Action::Merge, parent, i, j, before - after});
                 }
                 continue;
@@ -365,7 +436,8 @@ TreeFile editedTree(const TreeFile& tree, const std::vector<Edit>& edits) {
 }  // namespace
 
 bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::vector<Ray>& selection,
-                 uint32_t capacitySectors, uint32_t leafCap, std::string& error, const RefineOptions& options) {
+                 uint32_t capacitySectors, uint32_t leafCap, std::string& error, const RefineOptions& options,
+                 RefineStats* stats) {
     if (!validateTree(tree, error)) return false;
     if (tree.header().width != 4 || training.empty() || selection.empty() || leafCap == 0 || leafCap > kMaxLeafTris) {
         error = "topology refinement needs a 4-wide tree, two ray samples, and a leaf cap in 1..15";
@@ -375,8 +447,9 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         error = "refinement batch size must be in 1..64";
         return false;
     }
+    const bool compact = options.compactReplay || options.groupedReplay;
     std::vector<Hit> referenceHits;
-    if (options.compactReplay || options.batchEdits > 1) {
+    if (compact || options.batchEdits > 1) {
         referenceHits.reserve(selection.size());
         NoProbe probe;
         for (const Ray& ray : selection) {
@@ -385,41 +458,53 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         }
     }
     const auto* expected = referenceHits.empty() ? nullptr : &referenceHits;
-    uint64_t bestMisses, maxBoxes, maxTriangles, maxSpills;
+    uint64_t bestMisses, maxNodeVisits, maxBoxes, maxTriangles, maxSpills;
+    int maxStack;
     {
-        ReplayProbe original(tree.header(), capacitySectors, false, options.compactReplay);
-        if (!replay(tree, selection, original, options.compactReplay, expected)) {
-            error = "compact replay could not encode the original tree or match its full-precision hits";
+        ReplayProbe original(tree, capacitySectors, false, compact, options.groupedReplay);
+        if (!replay(tree, selection, original, compact, options.groupedReplay, expected)) {
+            error = "replay could not encode the original tree or match its full-precision hits";
             return false;
         }
         bestMisses = original.misses;
+        maxNodeVisits = original.nodeVisits;
         maxBoxes = original.boxes;
         maxTriangles = original.triangles;
         maxSpills = original.spills;
+        maxStack = original.peakStack;
     }
 
+    RefineStats outcome;
+    outcome.initialMisses = bestMisses;
     for (int round = 0; round < 4; ++round) {
-        ReplayProbe observed(tree.header(), capacitySectors, true, options.compactReplay);
-        if (!replay(tree, training, observed, options.compactReplay)) {
-            error = "compact replay could not encode the selected tree";
+        ReplayProbe observed(tree, capacitySectors, true, compact, options.groupedReplay);
+        if (!replay(tree, training, observed, compact, options.groupedReplay)) {
+            error = "replay could not encode the selected tree";
             return false;
         }
         TreeFile best;
+        uint32_t bestEditCount = 0;
         const auto ranked = shortlist(tree, observed, leafCap, options.batchEdits);
         for (const auto& edits : candidates(tree, ranked, options.batchEdits)) {
             TreeFile candidate = editedTree(tree, edits);
             std::string candidateError;
             if (!validateTree(candidate, candidateError)) continue;
-            ReplayProbe cost(candidate.header(), capacitySectors, false, options.compactReplay);
-            if (!replay(candidate, selection, cost, options.compactReplay, expected)) continue;
+            ReplayProbe cost(candidate, capacitySectors, false, compact, options.groupedReplay);
+            if (!replay(candidate, selection, cost, compact, options.groupedReplay, expected)) continue;
             if (cost.misses >= bestMisses || cost.boxes > maxBoxes || cost.triangles > maxTriangles ||
                 cost.spills > maxSpills) continue;
+            if (options.groupedReplay && (cost.nodeVisits > maxNodeVisits || cost.peakStack > maxStack)) continue;
             bestMisses = cost.misses;
+            bestEditCount = static_cast<uint32_t>(edits.size());
             best = std::move(candidate);
         }
         if (best.bytes.empty()) break;
         tree = std::move(best);
+        ++outcome.rounds;
+        outcome.edits += bestEditCount;
     }
+    outcome.finalMisses = bestMisses;
+    if (stats) *stats = outcome;
     error.clear();
     return true;
 }

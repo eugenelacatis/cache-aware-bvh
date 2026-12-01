@@ -1,3 +1,4 @@
+#include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
@@ -7,7 +8,7 @@
 int main(int argc, char** argv) {
     if (argc < 7) {
         std::fprintf(stderr, "usage: %s <tree.bvh> <train.rays> <replay.rays> <out.bvh> <cache MiB> <leaf cap>"
-                             " [--compact-replay] [--batch-edits <1..64>]\n", argv[0]);
+                             " [--compact-replay | --grouped-replay] [--batch-edits <1..64>]\n", argv[0]);
         return EXIT_FAILURE;
     }
 
@@ -22,6 +23,8 @@ int main(int argc, char** argv) {
         const std::string_view flag = argv[i];
         if (flag == "--compact-replay") {
             options.compactReplay = true;
+        } else if (flag == "--grouped-replay") {
+            options.groupedReplay = true;
         } else if (flag == "--batch-edits" && i + 1 < argc) {
             const char* value = argv[++i];
             const auto batchEdits = std::strtoul(value, &end, 10);
@@ -34,6 +37,10 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "unknown refinement flag or missing value: %s\n", argv[i]);
             return EXIT_FAILURE;
         }
+    }
+    if (options.compactReplay && options.groupedReplay) {
+        std::fprintf(stderr, "choose one replay layout\n");
+        return EXIT_FAILURE;
     }
 
     TreeFile tree;
@@ -50,9 +57,14 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     const uint32_t capacity = static_cast<uint32_t>(cacheMiB) * sectorsPerMiB;
-    if (!refineWide4(tree, training, replay, capacity, static_cast<uint32_t>(leafCap), error, options) ||
+    RefineStats stats;
+    if (!refineWide4(tree, training, replay, capacity, static_cast<uint32_t>(leafCap), error, options, &stats) ||
         !writeTree(argv[4], tree, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return EXIT_FAILURE;
+    }
+    if (options.groupedReplay) {
+        std::printf("grouped replay: rounds=%u edits=%u selection_misses=%" PRIu64 "->%" PRIu64 "\n",
+                    stats.rounds, stats.edits, stats.initialMisses, stats.finalMisses);
     }
 }

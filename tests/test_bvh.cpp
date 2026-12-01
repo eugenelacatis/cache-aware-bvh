@@ -744,6 +744,35 @@ static void testReplayRefinementCoverage() {
     }
 }
 
+static void testGroupedReplaySharedSectors() {
+    const Box scene{{-1, -1, 0}, {13, 1, 0}};
+    Node4 root{};
+    std::vector<unsigned char> triangles(8 * kSectorBytes, 0);
+    std::vector<Ray> rays;
+    for (uint32_t id = 0; id < 4; ++id) {
+        const float x = 4.0f * id;
+        root.box[id] = {{x - 1, -1, 0}, {x + 1, 1, 0}};
+        root.child[id] = makeLeafRef(2 * id, 1);
+        root.p[id] = 0.25f;
+        const Triangle triangle{{x - 1, -1, 0}, {x + 1, -1, 0}, {x, 1, 0}, id, {}};
+        std::memcpy(triangles.data() + id * 2 * kSectorBytes, &triangle, sizeof(Triangle));
+        rays.push_back({{x, 0, -1}, 0, {0, 0, 1}, 2});
+    }
+    const auto input = makeTree<4>({root}, triangles, 4, scene, TreeKind::MsahCostCollapse, PSource::SurfaceArea, 0);
+    RefineOptions options;
+    options.groupedReplay = true;
+    for (const uint32_t capacity : {0u, 7u}) {
+        auto tree = input;
+        std::string error;
+        RefineStats stats;
+        CHECK(refineWide4(tree, rays, rays, capacity, 1, error, options, &stats), "%s", error.c_str());
+        CHECK(tree.bytes == input.bytes, "single-triangle leaves and a full root permit no edits");
+        // The root takes two sectors and each ray touches two leaf sectors. All
+        // four grouped leaves share five sectors, so seven sectors hold the tree.
+        CHECK(stats.initialMisses == (capacity ? 0 : 16), "incorrect grouped sector miss count");
+    }
+}
+
 static void testT8StrictGap() {
     std::vector<Triangle> t8Tris = makeT8Scene(16, 20, 42);
     std::string error;
@@ -847,6 +876,7 @@ int main(int argc, char** argv) {
     testSectorReplay();
     testReferenceCollapseEnumeration();
     testReplayRefinementCoverage();
+    testGroupedReplaySharedSectors();
     std::printf("T8 constructive strict gap\n");
     testT8StrictGap();
     std::printf("validator\n");

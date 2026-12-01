@@ -19,6 +19,8 @@ from ncu_metrics import ALIASES, DRAM_METRICS, OTHER_METRICS, format_metrics, se
 
 TAUS = ("0.1", "0.03", "0.01", "0.003", "0.001", "0.0003")
 TRAINING_RAY_COUNT = 32768
+REFINE_RANKING_SEED = 104741
+REFINE_SELECTION_SEED = 104743
 REUSE_SAMPLE_FIELDS = ("reuse_seed", "reuse_ray_count", "reuse_rays_sha256", "reuse_trace_sha256")
 FIELDS = (
     "scene", "round", "variant", "objective", "p_source", "leaf_cap", "tau",
@@ -55,6 +57,7 @@ class Variant:
     compact_refine: bool = False
     batch_edits: int = 1
     reuse_weight: float = 1.0
+    grouped_refine: bool = False
 
     def traversal_flags(self):
         return [flag for enabled, flag in ((self.compact_gpu, "--compact-nodes"),
@@ -69,6 +72,10 @@ class Variant:
 
     def uses_sa_reuse(self):
         return self.source == "sa" and self.reuse_mib > 0
+
+    def refinement_start_settings(self):
+        return replace(self.build_settings(), refine_mib=None, compact_refine=False,
+                       grouped_refine=False, batch_edits=1)
 
 
 def run(*command):
@@ -161,6 +168,11 @@ def configured_variants(path):
     return result
 
 
+def grouped_refine_sample_settings(args):
+    return {role: {"seed": seed, "ray_count": args.refine_ray_count}
+            for role, seed in (("ranking", REFINE_RANKING_SEED), ("selection", REFINE_SELECTION_SEED))}
+
+
 def reuse_trees(args, base, base_sha, work, report):
     manifest = json.loads((args.reuse_trees / "run.json").read_text())
     previous = [Variant(**item) for item in manifest["variants"]]
@@ -183,12 +195,19 @@ def reuse_trees(args, base, base_sha, work, report):
     reuse_seed, reuse_count = reuse_sample_settings(args)
     matching_reuse = (len(saved_reuse) == len(REUSE_SAMPLE_FIELDS) and
                       (saved_reuse["reuse_seed"], saved_reuse["reuse_ray_count"]) == (reuse_seed, reuse_count))
+    refine_samples = inputs.get("grouped_refine_samples", {})
+    refine_starts = inputs.get("grouped_refine_starts", {})
+    matching_refine = all(refine_samples.get(role, {}).get(key) == value
+                          for role, settings in grouped_refine_sample_settings(args).items()
+                          for key, value in settings.items())
     sources = {}
     for variant in previous:
         sources.setdefault(variant.build_settings(), variant.name)
     reused = {}
     build_time = {}
     missing = []
+    shared_starts = {}
+    saved_starts = {}
     stats = {}
     verified = set()
     with (source_report / "trees.csv").open(newline="") as handle:
@@ -205,10 +224,23 @@ def reuse_trees(args, base, base_sha, work, report):
             if not args.build_missing_trees:
                 raise ValueError(f"saved reuse inputs differ for {variant.name}")
             name = None
+        if name is not None and variant.grouped_refine and (not matching_refine or name not in refine_starts):
+            if not args.build_missing_trees:
+                raise ValueError(f"saved grouped refinement inputs differ for {variant.name}")
+            name = None
         if name is None:
             if not args.build_missing_trees:
                 raise ValueError(f"no saved tree matches the build settings for {variant.name}")
             missing.append(variant)
+            if variant.grouped_refine:
+                anchor = sources.get(variant.refinement_start_settings())
+                if anchor is not None:
+                    tree = source_work / f"{anchor}.bvh"
+                    if anchor not in verified and digest(tree) != inputs["trees_sha256"][anchor]:
+                        raise ValueError(f"saved refinement starting tree checksum changed: {tree}")
+                    verified.add(anchor)
+                    shared_starts[variant.name] = tree.resolve()
+                    stats[variant.name] = rows[anchor]
             continue
         tree = source_work / f"{name}.bvh"
         if name not in verified and digest(tree) != inputs["trees_sha256"][name]:
@@ -226,18 +258,27 @@ def reuse_trees(args, base, base_sha, work, report):
         stats[variant.name] = rows[name]
         if variant.uses_sa_reuse():
             training_inputs.update(saved_reuse)
+        if variant.grouped_refine:
+            training_inputs["grouped_refine_samples"] = refine_samples
+            saved_starts[variant.name] = refine_starts[name]
     if missing:
         if (matching_reuse and all(key in inputs for key in REUSE_SAMPLE_FIELDS) and
                 any(variant.uses_sa_reuse() for variant in missing)):
             training_inputs.update(saved_reuse)
-        new_times, new_inputs = build_trees(args, base, work, missing, pinned_inputs=training_inputs)
+        new_times, new_inputs = build_trees(args, base, work, missing, pinned_inputs=training_inputs,
+                                           shared_starts=shared_starts)
         build_time.update(new_times)
+        saved_starts.update(new_inputs.pop("grouped_refine_starts", {}))
         training_inputs.update(new_inputs)
-        with (work / "trees.csv").open(newline="") as handle:
-            reader = csv.reader(handle)
-            if next(reader) != header:
-                raise ValueError(f"scene {work.name} uses different tree statistics columns from the saved run")
-            stats.update(zip((variant.name for variant in missing), reader, strict=True))
+        built = [variant.name for variant in missing if variant.name not in shared_starts]
+        if built:
+            with (work / "trees.csv").open(newline="") as handle:
+                reader = csv.reader(handle)
+                if next(reader) != header:
+                    raise ValueError(f"scene {work.name} uses different tree statistics columns from the saved run")
+                stats.update(zip(built, reader, strict=True))
+    if saved_starts:
+        training_inputs["grouped_refine_starts"] = saved_starts
     with (report / "trees.csv").open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(header)
@@ -251,8 +292,9 @@ def reuse_sample_settings(args):
     return args.reuse_seed, args.reuse_ray_count
 
 
-def build_trees(args, base, work, variants, pinned_inputs=None):
+def build_trees(args, base, work, variants, pinned_inputs=None, shared_starts=None):
     pinned_inputs = pinned_inputs or {}
+    shared_starts = shared_starts or {}
     train = work / "train.rays"
     trace = work / "train.trace"
     run(args.bin / "raygen", base, train, str(TRAINING_RAY_COUNT), str(args.training_seed), "--kind", "bounce")
@@ -277,12 +319,23 @@ def build_trees(args, base, work, variants, pinned_inputs=None):
             raise ValueError(f"scene {work.name} generated unexpected cache reuse ray inputs")
         training_inputs.update(reuse_seed=seed, reuse_ray_count=count,
                                reuse_rays_sha256=reuse_rays_sha, reuse_trace_sha256=reuse_trace_sha)
+    grouped_rays = {}
+    grouped_starts = {}
+    if any(variant.grouped_refine for variant in variants):
+        samples = grouped_refine_sample_settings(args)
+        for role, settings in samples.items():
+            ray_file = work / f"refine-{role}.rays"
+            run(args.bin / "raygen", base, ray_file, str(settings["ray_count"]), str(settings["seed"]),
+                "--kind", "bounce")
+            settings["sha256"] = digest(ray_file)
+            grouped_rays[role] = ray_file
+        training_inputs["grouped_refine_samples"] = samples
     for key, value in training_inputs.items():
         if value != pinned_inputs.get(key, value):
             raise ValueError(f"scene {work.name} {key} differs from the saved run")
     replay = work / "replay.rays"
-    if any(variant.refine_mib is not None for variant in variants):
-        run(args.bin / "raygen", base, replay, "32768", "104743", "--kind", "bounce")
+    if any(variant.refine_mib is not None and not variant.grouped_refine for variant in variants):
+        run(args.bin / "raygen", base, replay, str(TRAINING_RAY_COUNT), str(REFINE_SELECTION_SEED), "--kind", "bounce")
     build_time = {}
     for variant in variants:
         started = time.perf_counter()
@@ -308,17 +361,32 @@ def build_trees(args, base, work, variants, pinned_inputs=None):
         tree = work / f"{variant.name}.bvh"
         ordered_input = work / f"{variant.name}.unordered.bvh" if variant.breadth_first else tree
         start = ordered_input if variant.refine_mib is None else work / f"{variant.name}.start.bvh"
-        run(args.bin / "bvhbuild", base, start, "--kind", variant.objective,
-            "--max-leaf", str(variant.cap), "--scene", work.name, "--stats-csv", work / "trees.csv", *flags)
+        if variant.name in shared_starts:
+            start = shared_starts[variant.name]
+        else:
+            collapse = work / f"{variant.name}.start.unordered.bvh" if variant.grouped_refine else start
+            run(args.bin / "bvhbuild", base, collapse, "--kind", variant.objective,
+                "--max-leaf", str(variant.cap), "--scene", work.name, "--stats-csv", work / "trees.csv", *flags)
+            if variant.grouped_refine:
+                run("python3", REORDER, collapse, start)
         if variant.refine_mib is not None:
+            ranking_rays, selection_rays = train, replay
             replay_flags = ["--compact-replay"] if variant.compact_refine else []
+            if variant.grouped_refine:
+                replay_flags.append("--grouped-replay")
+                ranking_rays, selection_rays = grouped_rays["ranking"], grouped_rays["selection"]
+                grouped_starts[variant.name] = {"path": str(start.resolve()), "sha256": digest(start)}
             if variant.batch_edits != 1:
                 replay_flags.extend(("--batch-edits", str(variant.batch_edits)))
-            run(args.bin / "bvhrefine", start, train, replay, ordered_input, str(variant.refine_mib),
-                str(variant.cap), *replay_flags)
+            output = run(args.bin / "bvhrefine", start, ranking_rays, selection_rays, ordered_input,
+                         str(variant.refine_mib), str(variant.cap), *replay_flags)
+            if variant.grouped_refine:
+                (work / f"{variant.name}.refine.log").write_text(output)
         if variant.breadth_first:
             run("python3", REORDER, ordered_input, tree)
         build_time[variant.name] = time.perf_counter() - started
+    if grouped_starts:
+        training_inputs["grouped_refine_starts"] = grouped_starts
     return build_time, training_inputs
 
 
@@ -338,6 +406,12 @@ def prepare(args, source, work, report):
     else:
         build_time, training_inputs = build_trees(args, base, work, args.variants)
         copyfile(work / "trees.csv", report / "trees.csv")
+    refinement_logs = [(variant.name, work / f"{variant.name}.refine.log") for variant in args.variants]
+    refinement_logs = [(name, path) for name, path in refinement_logs if path.is_file()]
+    if refinement_logs:
+        with (report / "refinement.log").open("w") as log:
+            for name, path in refinement_logs:
+                log.write(f"\nvariant={name}\n{path.read_text()}")
     preparation_time = time.perf_counter() - preparation_start - sum(build_time.values())
     (report / "inputs.json").write_text(json.dumps({
         "base_tree": str(base.resolve()), "base_sha256": base_sha,
@@ -471,6 +545,8 @@ def main():
                         help="generate this many separate bounce rays for surface-area reuse builds")
     parser.add_argument("--reuse-seed", type=int, default=104747,
                         help="seed for separate surface-area reuse rays (default: 104747)")
+    parser.add_argument("--refine-ray-count", type=int, default=TRAINING_RAY_COUNT,
+                        help="ray count for each independent grouped refinement sample")
     parser.add_argument("--seed", type=int, default=104759)
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--compact", action="store_true", help="rebuild and profile for 64-byte GPU nodes")
@@ -492,6 +568,8 @@ def main():
     if args.reuse_ray_count is not None and (not 0 < args.reuse_ray_count < 2**32 or
                                             not 0 <= args.reuse_seed < 2**64 or args.reuse_seed == args.seed):
         parser.error("use a positive reuse ray count, a valid reuse seed, and different reuse and profiling seeds")
+    if not 0 < args.refine_ray_count < 2**32:
+        parser.error("use a positive refinement ray count")
     if args.profile_rounds is None:
         args.profile_rounds = args.rounds
     if not 1 <= args.profile_rounds <= args.rounds:
@@ -512,12 +590,21 @@ def main():
                 parser.error("choose at most one packed triangle layout")
             if variant.packed_triangle_cost and not (variant.packed_gpu or variant.grouped_dense_gpu):
                 parser.error("packed leaf cost requires aligned packed or grouped dense GPU triangles")
-            if variant.refine_mib is None and (variant.compact_refine or variant.batch_edits != 1):
+            if variant.refine_mib is None and (variant.compact_refine or variant.grouped_refine or
+                                               variant.batch_edits != 1):
                 parser.error("replay options require a refinement capacity")
             if variant.compact_refine and (not variant.compact_gpu or any(triangle_layouts)):
                 parser.error("compact replay requires compact GPU nodes with the original triangle layout")
-            if variant.refine_mib is not None and variant.compact_cost and not variant.compact_refine:
+            if variant.grouped_refine and not (variant.compact_gpu and variant.grouped_dense_gpu and
+                                               variant.breadth_first and variant.lazy_stack):
+                parser.error("grouped replay requires compact nodes, grouped triangles, breadth-first order, and a lazy stack")
+            if variant.refine_mib is not None and variant.compact_cost and not (variant.compact_refine or
+                                                                               variant.grouped_refine):
                 parser.error("FP32 replay requires a full-precision starting build")
+    if any(variant.grouped_refine for variant in args.variants):
+        refine_seeds = {REFINE_RANKING_SEED, REFINE_SELECTION_SEED}
+        if args.seed in refine_seeds or (args.verify and args.seed + 1 in refine_seeds):
+            parser.error("grouped refinement requires samples independent of profiling and verification rays")
     confirmation_run = any(variant.name == "finalist" for variant in args.variants)
     args.record_clocks = args.record_clocks or confirmation_run
     scenes = {}

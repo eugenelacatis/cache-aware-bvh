@@ -57,6 +57,8 @@ In the [measured-reuse calibration](../results/rtx5070-bvh4-selection-surface-ar
 
 The raw measured discount nearly eliminated the modeled node charge on T8, where the trace fits in cache. The [bounded-reuse calibration](../results/rtx5070-bvh4-selection-bounded-reuse/summary.md) kept the same 24 MiB reuse sample and applied 12.5% or 25% of the measured discount with full leaf pricing and identical traversal settings. The smaller discount limited worst calibration slowdown to 0.72%, with a 0.71% increase in Bistro DRAM reads.
 
+`scripts/bvh4_configs/grouped-layout-refine.json` starts both local searches from the exact saved grouped breadth-first MSAH tree. `bvhrefine --grouped-replay` models its compact nodes and shares the GPU's 40-byte triangle packer for sector addresses. Use `--refine-ray-count 131072` with independent ranking and selection seeds `104741` and `104743`. Keep the unedited tree and a zero-capacity search as controls for the 24 MiB search. Hold hits, node visits, box and triangle tests, and stack work to the starting tree's limits. The replay models a sequential fully associative cache. Advance on GPU measurements against both controls.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

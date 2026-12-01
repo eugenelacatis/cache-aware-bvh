@@ -46,6 +46,10 @@ def matched_run_metadata(directories):
             raise ValueError(f"runs differ in {key}; compare captures from the same build and metric")
     if any("NVIDIA GeForce RTX 5070," not in manifest["gpu"] for manifest in manifests):
         raise ValueError("all runs must use the RTX 5070")
+    grouped = [manifest.get("bvhrefine_sha256") for manifest in manifests
+               if any(variant.get("grouped_refine") for variant in manifest.get("variants", ()))]
+    if grouped and (not grouped[0] or len(set(grouped)) != 1):
+        raise ValueError("grouped refinement runs must use the same recorded bvhrefine binary")
     return manifests
 
 
@@ -62,6 +66,8 @@ def select(directories, output, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
     scene_inputs = {}
     equivalent_samples = defaultdict(list)
     fingerprints = {}
+    tree_shas = {}
+    refine_inputs = {}
     for directory, manifest in zip(directories, matched_run_metadata(directories)):
         registered = {item["name"]: Variant(**item) for item in manifest.get("variants", ())}
         rows = load_rows(directory)
@@ -101,6 +107,12 @@ def select(directories, output, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
                            tuple(variant.traversal_flags()))
                     if fingerprints.setdefault((label, scene), key) != key:
                         raise ValueError(f"configuration {label} builds different inputs for {scene}")
+                    tree_shas[label, scene] = inputs["trees_sha256"][label]
+                    if variant.grouped_refine:
+                        provenance = (inputs["grouped_refine_starts"][label]["sha256"],
+                                      inputs["grouped_refine_samples"])
+                        if refine_inputs.setdefault((label, scene), provenance) != provenance:
+                            raise ValueError(f"grouped refinement inputs changed for {label} on {scene}")
                     equivalent_samples[key].extend(pair)
 
     estimates = {key: tuple(statistics.median(column) for column in zip(*pairs))
@@ -126,23 +138,53 @@ def select(directories, output, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
     if not controls:
         raise ValueError("no valid calibration baseline")
     tuned = min(controls, key=lambda label: (score(label)[1:], label))
-    candidates = [label for label in completed if cache_aware(configurations[label])]
+    grouped_study = any(variant.grouped_refine for variant in configurations.values())
+    candidates = [label for label in completed if cache_aware(configurations[label])
+                  and (not grouped_study or configurations[label].grouped_refine)]
     if not candidates:
         raise ValueError("no complete cache-aware candidate")
-    eligible = [label for label in candidates if score(label, tuned)[0] <= 1.01]
-    bistro_limit = completed[tuned]["bistro_exterior"][0] * (1 - traffic_target_pct / 100)
-    target_eligible = [label for label in eligible if completed[label]["bistro_exterior"][0] <= bistro_limit]
+    grouped_controls = {}
+    for label in candidates:
+        chosen = configurations[label]
+        if not chosen.grouped_refine:
+            continue
+        cold_settings = replace(chosen, refine_mib=0).build_settings()
+        cold = next((control for control in completed if configurations[control].build_settings() == cold_settings
+                     and configurations[control].traversal_flags() == chosen.traversal_flags()), None)
+        start = next((control for control in completed
+                      if configurations[control].build_settings() == chosen.refinement_start_settings()
+                      and configurations[control].traversal_flags() == chosen.traversal_flags()), None)
+        if cold is None or start is None:
+            continue
+        for scene in CALIBRATION:
+            if (refine_inputs[label, scene] != refine_inputs[cold, scene] or
+                    refine_inputs[label, scene][0] != tree_shas[start, scene]):
+                raise ValueError(f"grouped refinement arms did not share the pinned start and samples on {scene}")
+        grouped_controls[label] = (start, cold)
+
+    def required_controls(label):
+        return (tuned, *grouped_controls.get(label, ()))
+
+    eligible = [label for label in candidates
+                if (not configurations[label].grouped_refine or label in grouped_controls)
+                and all(score(label, control)[0] <= 1.01 for control in required_controls(label))]
+    target_eligible = [label for label in eligible if all(
+        completed[label]["bistro_exterior"][0] <= completed[control]["bistro_exterior"][0] *
+        (1 - traffic_target_pct / 100) for control in required_controls(label))]
     finalist = min(target_eligible or eligible or candidates, key=lambda label: (
         score(label, tuned)[1:] if eligible else score(label, tuned),
         sum(bool(getattr(configurations[label], name)) for name in
             ("reuse_mib", "triangle_cost", "compact_gpu", "refine_mib", "box_cost", "node_reuse_only", "packed_gpu", "dense_gpu",
-             "grouped_dense_gpu", "packed_triangle_cost", "breadth_first", "lazy_stack", "compact_refine")), label,
+             "grouped_dense_gpu", "packed_triangle_cost", "breadth_first", "lazy_stack", "compact_refine",
+             "grouped_refine")), label,
     ))
     chosen = configurations[finalist]
     matched = replace(chosen, name="matched_msah4", objective="msah4", tau="", reuse_mib=0, reuse_weight=1.0,
                       refine_mib=None if chosen.refine_mib is None else 0, node_reuse_only=False)
+    # The grouped confirmation keeps both the original starting tree and the cold-search control.
+    frozen_tuned = grouped_controls[finalist][0] if finalist in grouped_controls else tuned
     frozen = [Variant("stock_msah4", "msah4", "sa", 8), Variant("sah4", "sah4", "sa", 8),
-              replace(configurations[tuned], name="tuned_msah4"), matched, replace(chosen, name="finalist")]
+              replace(configurations[frozen_tuned], name="tuned_msah4"), matched, replace(chosen, name="finalist")]
     output.mkdir(parents=True)
     (output / "confirmation.json").write_text(json.dumps([vars(variant) for variant in frozen], indent=2) + "\n")
     with (output / "calibration.csv").open("w", newline="") as handle:
@@ -166,6 +208,8 @@ def select(directories, output, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
         "bistro_dram_change_pct": 100 * (bistro_ratio - 1),
         "traffic_target_pct": traffic_target_pct,
         "passes_screen": bool(target_eligible),
+        **({"grouped_refine_controls": grouped_controls[finalist], "frozen_tuned_msah4": frozen_tuned}
+           if finalist in grouped_controls else {}),
     }, indent=2) + "\n")
     print(f"Tuned MSAH: {tuned}; finalist: {finalist}; calibration speed gate: {'pass' if eligible else 'miss'}")
 
@@ -298,8 +342,15 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=IN
     configurations = [[Variant(**item) for item in manifest["variants"]] for manifest in manifests]
     if any(items != configurations[0] for items in configurations[1:]):
         raise ValueError("confirmation seeds use different frozen configurations")
+    by_name = {variant.name: variant for variant in configurations[0]}
+    finalist = by_name["finalist"]
+    grouped = finalist.grouped_refine
+    if grouped and (by_name["tuned_msah4"].build_settings() != finalist.refinement_start_settings() or
+                    by_name["matched_msah4"].build_settings() != replace(finalist, refine_mib=0).build_settings() or
+                    any(by_name[role].traversal_flags() != finalist.traversal_flags()
+                        for role in ("tuned_msah4", "matched_msah4"))):
+        raise ValueError("grouped confirmation requires the unedited start and exact cold-search control")
     if representation_ablation:
-        by_name = {variant.name: variant for variant in configurations[0]}
         baseline = by_name["tuned_msah4"]
         expected_flags = {
             "stock_msah4": [],
@@ -324,6 +375,12 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=IN
             raise ValueError(f"confirmation is missing a held-out seed for {scene}")
         if len({item["profile_rays_sha256"] for item in inputs}) != len(seeds):
             raise ValueError(f"confirmation reused evaluation rays for {scene}")
+        if grouped:
+            for item in inputs:
+                if item["grouped_refine_samples"] != inputs[0]["grouped_refine_samples"] or any(
+                        item["grouped_refine_starts"][role]["sha256"] != item["trees_sha256"]["tuned_msah4"]
+                        for role in ("matched_msah4", "finalist")):
+                    raise ValueError(f"confirmation changed grouped refinement samples or starting tree for {scene}")
         for item in inputs[1:]:
             for key in ("base_sha256", "training_rays_sha256", "trees_sha256"):
                 if item[key] != inputs[0][key]:
@@ -350,9 +407,10 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=IN
                     estimate = paired_effect(lookup, scene, "finalist", baseline, metric, rounds, seeds)
                     results[scene, baseline, metric] = estimate
                     writer.writerow((scene, baseline, metric, *estimate))
-    traffic = all(results[scene, "tuned_msah4", METRICS[0]][0] <= -traffic_target_pct and
-                  results[scene, "tuned_msah4", METRICS[0]][2] < 0 for scene in PRIMARY)
-    speed = all(results[scene, "tuned_msah4", METRICS[1]][2] <= 1 for scene in EVALUATION)
+    gate_baselines = ("tuned_msah4", "matched_msah4") if grouped else ("tuned_msah4",)
+    traffic = all(results[scene, baseline, METRICS[0]][0] <= -traffic_target_pct and
+                  results[scene, baseline, METRICS[0]][2] < 0 for scene in PRIMARY for baseline in gate_baselines)
+    speed = all(results[scene, baseline, METRICS[1]][2] <= 1 for scene in EVALUATION for baseline in gate_baselines)
     with (output / "msah-ablation.csv").open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(("scene", "same_serialized_tree", "metric", "tuned_vs_stock_pct", "low_95_pct", "high_95_pct"))
@@ -384,12 +442,16 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=IN
         "traffic_target_pct": traffic_target_pct,
         "confirmation_seeds": seeds,
         "comparison": "representation_vs_fixed_compact_msah" if representation_ablation else "cache_aware_vs_tuned_msah",
+        **({"grouped_refine_gate_baselines": gate_baselines} if grouped else {}),
     }, indent=2) + "\n")
     with (output / "summary.md").open("w") as handle:
         handle.write("# RTX 5070 confirmation\n\n")
         if representation_ablation:
             handle.write("This ablation measures aligned 40-byte triangles and lazy stack initialization against "
                          "the fixed compact MSAH baseline. All MSAH variants used byte-identical BVH files.\n\n")
+        if grouped:
+            handle.write("The traffic and timing gates apply against both the unedited MSAH starting tree "
+                         "and the same search at zero cache capacity.\n\n")
         handle.write(f"The joint target {'passed' if traffic and speed else 'was not met'}. "
                      "Comparisons below use the frozen tuned MSAH baseline. Negative changes are reductions.\n\n")
         handle.write("| Scene | DRAM read change (95% CI) | Kernel-time change (95% CI) |\n"

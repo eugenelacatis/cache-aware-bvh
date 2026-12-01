@@ -27,6 +27,7 @@ struct CollapseOptions {
     const ReuseProfile* reuse = nullptr;    // Optional sequential binary-trace replay proxy for MemoryAware
     double boxTestCost = 0.0;               // Additional child-box work cost in sector-equivalents
     bool cacheLeaves = true;               // Set false to apply the cache discount only to internal nodes
+    bool packedTriangleCost = false;       // Model aligned or grouped 40-byte triangles in MSAH and mem4
 };
 
 bool measureReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,

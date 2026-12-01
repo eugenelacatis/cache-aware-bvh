@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from run_matched_bvh4 import Variant, run
+from run_matched_bvh4 import Variant, digest as digest_tree, run, traversal_digest
 
 
 CALIBRATION = ("t8_small", "t8_large", "bistro_exterior")
@@ -75,6 +75,7 @@ def select(directories, output):
         stock = "msah4_sa_8" if "msah4_sa_8" in variant_names else "msah_sa_8"
         for scene in scenes:
             inputs = scene_metadata(directory, scene)
+            tree_dir = Path(manifest["work_dir"]) / scene if "work_dir" in manifest else None
             identity = tuple(inputs[key] for key in
                              ("base_sha256", "training_rays_sha256", "profile_rays_sha256"))
             if scene_inputs.setdefault(scene, identity) != identity:
@@ -88,10 +89,15 @@ def select(directories, output):
                         break
                     pair.append(tuple(float(measured[m]) / float(baseline[m]) for m in METRICS))
                 if len(pair) == 3:
-                    # A refinement can emit the same tree as its starting point.
-                    # Pool repetitions of identical GPU inputs before ranking.
                     variant = configurations[label]
-                    key = (scene, inputs["trees_sha256"][label], tuple(variant.traversal_flags()))
+                    measured_hash = inputs.get("traversal_sha256", {}).get(label)
+                    tree = tree_dir / f"{label}.bvh" if tree_dir is not None else None
+                    if not measured_hash and tree is not None and tree.is_file():
+                        if inputs["trees_sha256"][label] != digest_tree(tree):
+                            raise ValueError(f"file checksum differs from the calibration manifest: {tree}")
+                        measured_hash = traversal_digest(tree)
+                    key = (scene, measured_hash or "file:" + inputs["trees_sha256"][label],
+                           tuple(variant.traversal_flags()))
                     if fingerprints.setdefault((label, scene), key) != key:
                         raise ValueError(f"configuration {label} builds different inputs for {scene}")
                     equivalent_samples[key].extend(pair)
@@ -127,7 +133,7 @@ def select(directories, output):
         score(label, tuned)[1:] if eligible else score(label, tuned),
         sum(bool(getattr(configurations[label], name)) for name in
             ("reuse_mib", "triangle_cost", "compact_gpu", "refine_mib", "box_cost", "node_reuse_only", "packed_gpu", "dense_gpu",
-             "grouped_dense_gpu", "breadth_first", "lazy_stack", "compact_refine")), label,
+             "grouped_dense_gpu", "packed_triangle_cost", "breadth_first", "lazy_stack", "compact_refine")), label,
     ))
     chosen = configurations[finalist]
     matched = replace(chosen, name="matched_msah4", objective="msah4", tau="", reuse_mib=0,

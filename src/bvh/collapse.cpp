@@ -7,6 +7,7 @@
 #include <limits>
 #include <vector>
 
+#include "packed_triangles.h"
 #include "sector_cache.h"
 
 namespace {
@@ -103,6 +104,11 @@ void extractBinaryTree(const TreeFile& tree, const ReuseProfile* reuse, std::vec
 struct CostModel {
     const CollapseOptions& opts;
 
+    uint64_t modeledLeafSectors(uint32_t triangleCount) const {
+        if (!opts.packedTriangleCost) return leafSectors(triangleCount);
+        return (sizeof(PackedTriangle) * triangleCount + kSectorBytes - 1) / kSectorBytes;
+    }
+
     double expectedMissVisits(const BNode& node) const {
         return opts.reuse ? node.p * node.missFraction : std::min(node.p, opts.tau);
     }
@@ -121,7 +127,7 @@ struct CostModel {
     }
 
     double leafCost(const BNode& node) const {
-        const uint64_t sec = leafSectors(node.triCount);
+        const uint64_t sec = modeledLeafSectors(node.triCount);
         const double tests = node.triCount * node.p;
         const double work = opts.triangleTestCost * tests;
         switch (opts.kind) {
@@ -188,7 +194,7 @@ bool solveUnconstrained(const std::vector<BNode>& bnodes, uint32_t maxLeafTris, 
             if (canLeaf) {
                 DpEntry leaf{};
                 leaf.cost = model.leafCost(b);
-                leaf.sectors = leafSectors(b.triCount);
+                leaf.sectors = model.modeledLeafSectors(b.triCount);
                 leaf.height4 = 0;
                 leaf.makeNodeK = 0;
                 best = leaf;
@@ -215,7 +221,7 @@ bool solveUnconstrained(const std::vector<BNode>& bnodes, uint32_t maxLeafTris, 
     if (rootCanLeaf) {
         DpEntry single{};
         single.cost = model.nodeCost(root, 1) + model.leafCost(root);
-        single.sectors = model.opts.nodeSectors + leafSectors(root.triCount);
+        single.sectors = model.opts.nodeSectors + model.modeledLeafSectors(root.triCount);
         single.height4 = 1;
         bestRoot = single;
         chosenK = 1;
@@ -339,7 +345,7 @@ bool solveAndEmitBounded(const std::vector<BNode>& bnodes, const std::vector<Tri
                 if (canLeaf) {
                     DpEntry leaf{};
                     leaf.cost = model.leafCost(b);
-                    leaf.sectors = leafSectors(b.triCount);
+                    leaf.sectors = model.modeledLeafSectors(b.triCount);
                     leaf.height4 = 0;
                     leaf.makeNodeK = 0;
                     best = leaf;
@@ -368,7 +374,7 @@ bool solveAndEmitBounded(const std::vector<BNode>& bnodes, const std::vector<Tri
     if (rootCanLeaf) {
         DpEntry single{};
         single.cost = model.nodeCost(root, 1) + model.leafCost(root);
-        single.sectors = model.opts.nodeSectors + leafSectors(root.triCount);
+        single.sectors = model.opts.nodeSectors + model.modeledLeafSectors(root.triCount);
         single.height4 = 1;
         bestRoot = single;
         rootK = 1;
@@ -649,6 +655,10 @@ bool collapseToWide4(const TreeFile& binaryTree, const CollapseOptions& opts, Tr
     }
     if (opts.nodeSectors == 0) {
         error = "nodeSectors must be positive";
+        return false;
+    }
+    if (opts.packedTriangleCost && opts.kind == TreeKind::SahCollapse) {
+        error = "packed triangle costs require an MSAH or memory-aware collapse";
         return false;
     }
     if (!std::isfinite(opts.triangleTestCost) || opts.triangleTestCost < 0.0) {

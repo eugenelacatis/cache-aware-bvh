@@ -23,6 +23,7 @@ void printUsage(const char* prog) {
                  "  --eval-tau <float>            Tau used when printing/logging E_mem (default: --tau or 0.01)\n"
                  "  --max-leaf <1..15>            Max triangles in a collapsed 4-wide leaf (default: 8)\n"
                  "  --compact-node-cost          Cost 4-wide nodes as 64 bytes for compact GPU traversal\n"
+                 "  --packed-triangle-cost       Cost leaves as aligned 40-byte triangles (msah4 or mem4)\n"
                  "  --p-trace <sah2.trace>        Measure P(n) from a 2-wide trace file\n"
                  "  --reuse-cache-mib <N>        Cost mem4 using LRU replay of --p-trace at this capacity\n"
                  "  --triangle-test-cost <N>    Add N sector-equivalents per expected triangle test\n"
@@ -115,6 +116,7 @@ int main(int argc, char** argv) {
     double evalTau = 0.01;
     uint32_t maxLeaf = 8;
     bool compactNodeCost = false;
+    bool packedTriangleCost = false;
     std::string pTracePath;
     uint32_t reuseSectors = 0;
     double triangleTestCost = 0.0;
@@ -157,6 +159,8 @@ int main(int argc, char** argv) {
             maxLeaf = static_cast<uint32_t>(std::strtoul(needVal("--max-leaf"), nullptr, 10));
         } else if (arg == "--compact-node-cost") {
             compactNodeCost = true;
+        } else if (arg == "--packed-triangle-cost") {
+            packedTriangleCost = true;
         } else if (arg == "--p-trace") {
             pTracePath = needVal("--p-trace");
         } else if (arg == "--reuse-cache-mib") {
@@ -204,6 +208,10 @@ int main(int argc, char** argv) {
     }
     if (compactNodeCost && targetKind == TreeKind::BinarySah) {
         std::fprintf(stderr, "--compact-node-cost requires a 4-wide collapse\n");
+        return EXIT_FAILURE;
+    }
+    if (packedTriangleCost && targetKind != TreeKind::MsahCostCollapse && targetKind != TreeKind::MemoryAware) {
+        std::fprintf(stderr, "--packed-triangle-cost requires --kind msah4 or mem4\n");
         return EXIT_FAILURE;
     }
     if (reuseSectors && (targetKind != TreeKind::MemoryAware || pTracePath.empty())) {
@@ -285,6 +293,7 @@ int main(int argc, char** argv) {
         opts.triangleTestCost = triangleTestCost;
         opts.boxTestCost = boxTestCost;
         opts.cacheLeaves = !nodeReuseOnly;
+        opts.packedTriangleCost = packedTriangleCost;
         if (reuseSectors) opts.reuse = &reuse;
         if (compactNodeCost) opts.nodeSectors = sizeof(CompactNode4) / kSectorBytes;
         if (!collapseToWide4(binaryTree, opts, finalTree, error)) {

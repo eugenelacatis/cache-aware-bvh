@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import mmap
 import random
 import struct
 import subprocess
@@ -44,6 +45,7 @@ class Variant:
     box_cost: float = 0.0
     node_reuse_only: bool = False
     packed_gpu: bool = False
+    packed_triangle_cost: bool = False
     dense_gpu: bool = False
     grouped_dense_gpu: bool = False
     breadth_first: bool = False
@@ -69,6 +71,31 @@ def run(*command):
 def digest(path):
     with path.open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def traversal_digest(path):
+    """Hash traversal data, skipping the build objective, threshold, and node probabilities."""
+    import numpy as np
+
+    fingerprint = hashlib.sha256(b"BVH traversal data\0")
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        if len(data) < 128 or data[:8] != b"CABVHTRE":
+            raise ValueError(f"invalid BVH header: {path}")
+        width, node_bytes, node_count = struct.unpack_from("<III", data, 12)
+        node_offset, tri_offset = struct.unpack_from("<QQ", data, 32)
+        if (width not in (2, 4) or node_bytes != width * 32 or
+                node_offset + node_count * node_bytes > tri_offset or tri_offset > len(data)):
+            raise ValueError(f"invalid BVH node or triangle section: {path}")
+        fingerprint.update(data[12:72])  # Structure sizes, section offsets, and scene bounds.
+        for first in range(0, node_count, 16384):
+            count = min(16384, node_count - first)
+            bounds_and_refs = np.ndarray((count, width * 28), dtype=np.uint8, buffer=data,
+                                         offset=node_offset + first * node_bytes, strides=(node_bytes, 1))
+            fingerprint.update(bounds_and_refs.tobytes())
+            del bounds_and_refs
+        with memoryview(data)[tri_offset:] as triangles:
+            fingerprint.update(triangles)
+    return fingerprint.hexdigest()
 
 
 @contextmanager
@@ -136,6 +163,8 @@ def prepare(args, source, work, report):
             flags.append("--node-reuse-only")
         if variant.compact_cost:
             flags.append("--compact-node-cost")
+        if variant.packed_triangle_cost:
+            flags.append("--packed-triangle-cost")
         tree = work / f"{variant.name}.bvh"
         ordered_input = work / f"{variant.name}.unordered.bvh" if variant.breadth_first else tree
         start = ordered_input if variant.refine_mib is None else work / f"{variant.name}.start.bvh"
@@ -159,6 +188,7 @@ def prepare(args, source, work, report):
         "profile_ray_kind": args.ray_kind,
         "preparation_seconds": preparation_time, "build_seconds": build_time,
         "trees_sha256": {variant.name: digest(work / f"{variant.name}.bvh") for variant in args.variants},
+        "traversal_sha256": {variant.name: traversal_digest(work / f"{variant.name}.bvh") for variant in args.variants},
     }, indent=2) + "\n")
     if args.verify:
         verify_rays = work / "verify.rays"
@@ -306,6 +336,8 @@ def main():
             triangle_layouts = (variant.packed_gpu, variant.dense_gpu, variant.grouped_dense_gpu)
             if sum(triangle_layouts) > 1:
                 parser.error("choose at most one packed triangle layout")
+            if variant.packed_triangle_cost and not (variant.packed_gpu or variant.grouped_dense_gpu):
+                parser.error("packed leaf cost requires aligned packed or grouped dense GPU triangles")
             if variant.refine_mib is None and (variant.compact_refine or variant.batch_edits != 1):
                 parser.error("replay options require a refinement capacity")
             if variant.compact_refine and (not variant.compact_gpu or any(triangle_layouts)):

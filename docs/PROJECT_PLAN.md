@@ -41,6 +41,8 @@ If the first finalist misses, compare the cache-aware and MSAH compact builds wi
 
 `bvhtrace --dense-triangles` uses 8-byte device-only offsets so adjacent 40-byte triangle blocks can share sectors. `--grouped-dense-triangles` groups compatible leaf sizes in 64-leaf windows and preserves each leaf's aligned sector count. Compare both against aligned packing on the same topology before attributing any gain to the cache-aware builder.
 
+Use `bvhbuild --packed-triangle-cost` in both builders when comparing topologies for the aligned or grouped 40-byte layout. This prices the GPU leaf sector count while retaining the standard disk format. The study records both the file SHA and a traversal-data SHA so metadata changes do not create independent calibration entries for GPU-identical trees.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

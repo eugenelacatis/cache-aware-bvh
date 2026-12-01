@@ -108,7 +108,9 @@ elif [[ $layout_first == true ]]; then
         sector_placed) (( placement_passes > 0 )) ;;
         *) printf 'Unknown layout-first arm %s\n' "$full_arm" >&2; exit 2 ;;
     esac
-    arms=(msah msah_sector "$full_arm")
+    arms=(msah msah_sector)
+    if [[ $full_arm == sector_placed ]]; then arms+=(sector_cold); fi
+    arms+=("$full_arm")
 fi
 source_work=$(jq -r .work_dir "$reference/run.json")
 work="$build/matched-work/$(basename "$out")"

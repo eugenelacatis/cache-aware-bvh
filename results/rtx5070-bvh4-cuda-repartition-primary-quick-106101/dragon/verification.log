@@ -1,0 +1,18 @@
+
+msah
+NVIDIA GeForce RTX 5070 | /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-quick-106101/dragon/msah.bvh (msah4, width 4, 43859072 B) | 32768 bounce rays (closest-hit): 0.219 ms +/- 0.002 ms (149.72 Mrays/s), 13784 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 314.879 ms (0.00 Mrays/s)
+103 hits; 214 of 256 rays match CPU traversal exactly; 0 mismatches
+
+msah_sector
+NVIDIA GeForce RTX 5070 | /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-quick-106101/dragon/msah_sector.bvh (msah4, width 4, 43859072 B) | 32768 bounce rays (closest-hit): 0.220 ms +/- 0.002 ms (149.14 Mrays/s), 13784 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 314.602 ms (0.00 Mrays/s)
+103 hits; 214 of 256 rays match CPU traversal exactly; 0 mismatches
+
+sector_cold
+NVIDIA GeForce RTX 5070 | /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-quick-106101/dragon/sector_cold.bvh (msah4, width 4, 43859072 B) | 32768 bounce rays (closest-hit): 0.221 ms +/- 0.002 ms (148.41 Mrays/s), 13784 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 314.638 ms (0.00 Mrays/s)
+103 hits; 214 of 256 rays match CPU traversal exactly; 0 mismatches

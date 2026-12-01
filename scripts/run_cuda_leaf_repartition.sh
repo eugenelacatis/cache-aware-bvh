@@ -20,11 +20,11 @@ flags=(--compact-nodes --grouped-dense-triangles --lazy-stack)
 scenes=(t8_small t8_large bistro_exterior)
 arms=(msah msah_sector repartition repartition_sector cold_sector)
 metric=dram__bytes_op_read.sum
-rounds=3 warmups=5 launches=20 ray_count=1000000
+rounds=3 warmups=5 launches=20 ray_count=1000000 profile_warmups=1
 case $mode in
     quick)
-        scenes=(t8_small bistro_exterior)
-        rounds=2 warmups=2 launches=8 ray_count=65536
+        scenes=(bistro_exterior)
+        rounds=3 warmups=4 launches=8 ray_count=262144 profile_warmups=4
         ;;
     full) ;;
     *) printf 'Expected quick or full, found %s\n' "$mode" >&2; exit 2 ;;
@@ -50,9 +50,10 @@ jq -n \
     --arg repartitioner "$(digest "$build/bvhrepartition")" --arg trace_binary "$(digest "$trace_bin/bvhtrace")" \
     --arg layout_tool "$(digest "$layout")" --arg layout_optimizer "$(digest tools/leaf_sector_order.py)" \
     --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" \
-    --argjson warmups "$warmups" --argjson launches "$launches" \
+    --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,timing_warmups:$warmups,timed_launches:$launches,
+      profile_warmups:$profile_warmups,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"
@@ -117,9 +118,11 @@ for scene_index in "${!scenes[@]}"; do
         done
         for (( i=0; i<${#arms[@]}; ++i )); do
             arm=${arms[(scene_index + 2*round + ${#arms[@]} - i) % ${#arms[@]}]}
-            ncu --cache-control none --clock-control base -k regex:bvhTraceKernel --launch-skip 1 --launch-count 1 \
+            ncu --cache-control none --clock-control base -k regex:bvhTraceKernel \
+                --launch-skip "$profile_warmups" --launch-count 1 \
                 --csv --print-metric-name name --print-units base --metrics "$metric" \
-                "$trace_bin/bvhtrace" "$job/$arm.bvh" "$rays" "${flags[@]}" --warmup 1 --iters 1 >"$job/$arm-ncu-$round.log"
+                "$trace_bin/bvhtrace" "$job/$arm.bvh" "$rays" "${flags[@]}" --warmup "$profile_warmups" --iters 1 \
+                >"$job/$arm-ncu-$round.log"
             bytes[$arm]=$(awk -F '","' -v metric="$metric" '$13 == metric && $14 == "byte" {
                 result = $15; gsub(/[",]/, "", result); count++
             } END { if (count != 1 || result !~ /^[0-9]+$/ || result <= 0) exit 1; print result }' "$job/$arm-ncu-$round.log")

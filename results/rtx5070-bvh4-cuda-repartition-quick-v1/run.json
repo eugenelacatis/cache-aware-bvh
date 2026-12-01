@@ -1,0 +1,22 @@
+{
+  "revision": "f557499d91874a0d8371b06f3fedb10980b495cb",
+  "gpu": "NVIDIA GeForce RTX 5070, 615.71.09",
+  "metric": "dram__bytes_op_read.sum",
+  "work_dir": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition/matched-work/rtx5070-bvh4-cuda-repartition-quick-v1",
+  "reference": "results/rtx5070-bvh4-leaf-sector-4096",
+  "rounds": 2,
+  "mode": "quick",
+  "profile_rays": 65536,
+  "timing_warmups": 2,
+  "timed_launches": 8,
+  "reuse_groups": 64,
+  "bvhrepartition_sha256": "ad48c924acfbd81528f4c057fc24323dce0964f8b5dc10913907ef59e13cd9fa",
+  "bvhtrace_sha256": "634443f1417db16d7b3fb64a85ba3d7605817bb9dcac50c6b43caef427321f20",
+  "layout_tool_sha256": "505afb04d66dde29b535ee9175e35628e42b8aff580fb107d12744631070b184",
+  "layout_optimizer_sha256": "21580179b3c3d01dad9d82fa124157838af198606bf2f3bfacde2e91a1dbe65d",
+  "traversal_flags": [
+    "--compact-nodes",
+    "--grouped-dense-triangles",
+    "--lazy-stack"
+  ]
+}

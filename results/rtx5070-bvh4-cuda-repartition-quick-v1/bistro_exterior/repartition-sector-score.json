@@ -1,0 +1,22 @@
+{
+  "leaf_count": 1076373,
+  "slots_changed_from_frequency": 42799,
+  "ranking": {
+    "ray_count": 131072,
+    "independent_leaf_requests": 3951604,
+    "shared_requests": {
+      "spatial": 39962,
+      "frequency": 42628,
+      "optimized": 102527
+    }
+  },
+  "selection": {
+    "ray_count": 131072,
+    "independent_leaf_requests": 3962542,
+    "shared_requests": {
+      "spatial": 40063,
+      "frequency": 39327,
+      "optimized": 73545
+    }
+  }
+}

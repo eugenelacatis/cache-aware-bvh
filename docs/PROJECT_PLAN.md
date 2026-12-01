@@ -87,6 +87,8 @@ The [spill-aware subtree replay](../results/rtx5070-bvh4-spill-preflight/summary
 
 `scripts/bvh4_configs/grouped-leaf-sector-4096.json` starts from the saved frequency order and scores the actual shared 32-byte sectors formed by each 64-leaf packing window. Within a 4,096-leaf tile, exchange leaves with the same triangle-count residue when the swap increases the number of 32-ray groups that access both leaves sharing a sector. The candidate preserves the logical BVH, the existing grouped allocation, and the traversal settings. Record the same score on independent rays before measuring the candidate against the pinned frequency, spatial, and co-access controls on the RTX 5070.
 
+The [shared-sector calibration](../results/rtx5070-bvh4-leaf-sector-4096/summary.md) measured 1.66% fewer Bistro DRAM reads and 0.37% faster kernels versus spatial order. The direct comparison with frequency order saved 0.67% of Bistro DRAM reads. The candidate met the three calibration timing limits and fell short of the traffic target. Continue with 4-wide topology changes in the C++ builder using the existing CUDA traversal.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

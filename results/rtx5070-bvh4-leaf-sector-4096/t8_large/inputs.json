@@ -1,0 +1,108 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/t8_large_sah2.bvh",
+  "base_sha256": "23fb081f6a5b39aa51ff6e006e13392206a397fda00f9c57486c7bd7e409a718",
+  "input_sha256": "23fb081f6a5b39aa51ff6e006e13392206a397fda00f9c57486c7bd7e409a718",
+  "profile_rays_sha256": "4f3883800e97f88ed122c40a1b144a3f104df682f0d3898cb1ede3bf6dfd5a79",
+  "training_seed": 104729,
+  "profile_seed": 104759,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 0.46219362300325884,
+  "build_seconds": {
+    "msah_grouped_bfs": 0.0,
+    "mem_grouped_phase512": 0.0,
+    "msah_grouped_frequency4096": 0.0,
+    "mem_grouped_phase4096": 0.0,
+    "mem_grouped_sector4096": 0.45369634599774145
+  },
+  "trees_sha256": {
+    "msah_grouped_bfs": "49fd4c502442930f22ccaa51f5099f787ff840b8bebf541c44ba9246242a3964",
+    "mem_grouped_phase512": "f2ba923c973053cd34ca56d627a98fa94314577336cc5dd0b625d2a26f0e2005",
+    "msah_grouped_frequency4096": "6757e6a8845346134834ada618ebb48d62417f725a833b7720aec15dd08a7ea1",
+    "mem_grouped_phase4096": "53dbf793da9b4bdd4122ce890dffd65a8090ce8960711a526172d6e346b7f12d",
+    "mem_grouped_sector4096": "1840dc281db48752c243cb35afd0063578c00a013680b627eaf89fa1ec7e347c"
+  },
+  "traversal_sha256": {
+    "msah_grouped_bfs": "790625e2b2ff08960ecefcc89011978a950366e658efb4d1a34602d3a8fa72cd",
+    "mem_grouped_phase512": "bdc3983650a729faf18f68127fb0d629e69fd54d75e03b9fd23b3072dad0fd19",
+    "msah_grouped_frequency4096": "876a01030756e60508168541c7843497e5cc98ae6df20996714213a9f5e514a6",
+    "mem_grouped_phase4096": "99158509f4d8a0360d9eea9c2ead3ca1faaa664c70fe85056cebb003c13c5686",
+    "mem_grouped_sector4096": "75eb894e85f0259d2ef66a3dd1d0a57d43c91cc213bb15d9022974f1add47d06"
+  },
+  "training_rays_sha256": "a710994c2f280757e0b33c65b19bd1efbae0c0ffc9122efda8d3333973aaf013",
+  "training_trace_sha256": "d15d23c03c6bbe21c97d4b9484ff96d116eb322d65ca72dd2abbfe2cf3b3484e",
+  "leaf_order_inputs": {
+    "mem_grouped_phase512": {
+      "tile_leaves": 512,
+      "anchor_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_large/msah_grouped_bfs.bvh",
+      "anchor_sha256": "49fd4c502442930f22ccaa51f5099f787ff840b8bebf541c44ba9246242a3964",
+      "ranking_seed": 104741,
+      "ranking_ray_count": 131072,
+      "tracedump_sha256": "ffc00cf89230b45e5caeff60185bdc286757de2e584a12245eee67160af6dc9d",
+      "tool_sha256": "52ec3807438dc7d7731bc362f2ee41676f093ba275adba9d3e821543500d9587",
+      "ranking_rays_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_large/leaf-order-ranking.rays",
+      "ranking_rays_sha256": "9a16f2477f03ba2635292f34592e77ec9d69dbec3a09a47e46bfd5c304483741",
+      "trace_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_large/msah_grouped_bfs.leaf-order.trace",
+      "trace_sha256": "31f046e191757d3dbf737281a28db8eafe2d73cde21b30a24eb527f88a8375e1",
+      "ranking_trace_reused": true
+    },
+    "msah_grouped_frequency4096": {
+      "tile_leaves": 4096,
+      "anchor_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_large/msah_grouped_bfs.bvh",
+      "anchor_sha256": "49fd4c502442930f22ccaa51f5099f787ff840b8bebf541c44ba9246242a3964",
+      "ranking_seed": 104741,
+      "ranking_ray_count": 131072,
+      "tracedump_sha256": "ffc00cf89230b45e5caeff60185bdc286757de2e584a12245eee67160af6dc9d",
+      "tool_sha256": "52ec3807438dc7d7731bc362f2ee41676f093ba275adba9d3e821543500d9587",
+      "ranking_rays_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_large/leaf-order-ranking.rays",
+      "ranking_rays_sha256": "9a16f2477f03ba2635292f34592e77ec9d69dbec3a09a47e46bfd5c304483741",
+      "trace_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_large/msah_grouped_bfs.leaf-order.trace",
+      "trace_sha256": "31f046e191757d3dbf737281a28db8eafe2d73cde21b30a24eb527f88a8375e1",
+      "ranking_trace_reused": true
+    },
+    "mem_grouped_phase4096": {
+      "tile_leaves": 4096,
+      "anchor_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_large/msah_grouped_bfs.bvh",
+      "anchor_sha256": "49fd4c502442930f22ccaa51f5099f787ff840b8bebf541c44ba9246242a3964",
+      "ranking_seed": 104741,
+      "ranking_ray_count": 131072,
+      "tracedump_sha256": "ffc00cf89230b45e5caeff60185bdc286757de2e584a12245eee67160af6dc9d",
+      "tool_sha256": "52ec3807438dc7d7731bc362f2ee41676f093ba275adba9d3e821543500d9587",
+      "ranking_rays_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_large/leaf-order-ranking.rays",
+      "ranking_rays_sha256": "9a16f2477f03ba2635292f34592e77ec9d69dbec3a09a47e46bfd5c304483741",
+      "trace_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_large/msah_grouped_bfs.leaf-order.trace",
+      "trace_sha256": "31f046e191757d3dbf737281a28db8eafe2d73cde21b30a24eb527f88a8375e1",
+      "ranking_trace_reused": true
+    },
+    "mem_grouped_sector4096": {
+      "anchor_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_large/msah_grouped_bfs.bvh",
+      "anchor_sha256": "49fd4c502442930f22ccaa51f5099f787ff840b8bebf541c44ba9246242a3964",
+      "ranking_seed": 104741,
+      "ranking_ray_count": 131072,
+      "tracedump_sha256": "ffc00cf89230b45e5caeff60185bdc286757de2e584a12245eee67160af6dc9d",
+      "ranking_rays_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_large/leaf-order-ranking.rays",
+      "ranking_rays_sha256": "9a16f2477f03ba2635292f34592e77ec9d69dbec3a09a47e46bfd5c304483741",
+      "trace_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_large/msah_grouped_bfs.leaf-order.trace",
+      "trace_sha256": "31f046e191757d3dbf737281a28db8eafe2d73cde21b30a24eb527f88a8375e1",
+      "ranking_trace_reused": true,
+      "tool_sha256": "2b259a18415eceac6d4f34d38ded249e54b3f35f80968fad5ff499007f6264f7",
+      "tool_component_sha256": {
+        "group_bvh4_leaf_sectors.py": "505afb04d66dde29b535ee9175e35628e42b8aff580fb107d12744631070b184",
+        "leaf_sector_order.py": "21580179b3c3d01dad9d82fa124157838af198606bf2f3bfacde2e91a1dbe65d",
+        "group_bvh4_leaves.py": "b0a90c26f7f998982ef3ca2d96107a5500e4354eb53a56383a2cf2452f3c74fa"
+      },
+      "selection_seed": 104743,
+      "selection_ray_count": 131072,
+      "selection_rays_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-spill-refine/matched-work/rtx5070-bvh4-leaf-sector-4096/t8_large/msah_grouped_bfs.leaf-order-selection.rays",
+      "selection_rays_sha256": "c70973697c1c3c8faa2356a18dc930f63ae03e8cf407e278515281fdb5af9d65",
+      "selection_trace_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-spill-refine/matched-work/rtx5070-bvh4-leaf-sector-4096/t8_large/msah_grouped_bfs.leaf-order-selection.trace",
+      "selection_trace_sha256": "06cd56b59f06685d3b45a257720535df6e84428fc4cecfe4beac34e1e7a9b45f",
+      "tile_leaves": 4096
+    }
+  },
+  "reused_trees": {
+    "msah_grouped_bfs": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_large/msah_grouped_bfs.bvh",
+    "mem_grouped_phase512": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order-512/t8_large/mem_grouped_phase512.bvh",
+    "msah_grouped_frequency4096": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order-4096/t8_large/msah_grouped_frequency4096.bvh",
+    "mem_grouped_phase4096": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order-4096/t8_large/mem_grouped_phase4096.bvh"
+  }
+}

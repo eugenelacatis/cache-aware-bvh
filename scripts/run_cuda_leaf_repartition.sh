@@ -12,7 +12,9 @@ out=$(realpath -m "$2")
 reuse=${3:-64}
 mode=${4:-full}
 vary_counts=${CUDA_LEAF_VARY_COUNTS:-false}
-search_flags=()
+passes=${CUDA_LEAF_PASSES:-1}
+[[ $passes =~ ^[1-9][0-9]*$ ]]
+search_flags=(--passes "$passes")
 case $vary_counts in
     true) search_flags+=(--vary-leaf-counts) ;;
     false) ;;
@@ -64,9 +66,10 @@ jq -n \
     --arg layout_tool "$(digest "$layout")" --arg layout_optimizer "$(digest tools/leaf_sector_order.py)" \
     --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" --argjson vary_counts "$vary_counts" \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
+    --argjson passes "$passes" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,timing_warmups:$warmups,timed_launches:$launches,
-      profile_warmups:$profile_warmups,vary_leaf_counts:$vary_counts,
+      profile_warmups:$profile_warmups,vary_leaf_counts:$vary_counts,repartition_passes:$passes,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"

@@ -1,0 +1,5 @@
+/home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-varied/matched-work/rtx5070-bvh4-cuda-repartition-adaptive/bistro_exterior/msah.bvh: 2837209 unique primitives match the binary base and fit their bounds
+/home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-varied/matched-work/rtx5070-bvh4-cuda-repartition-adaptive/bistro_exterior/msah_sector.bvh: 2837209 unique primitives match the binary base and fit their bounds
+/home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-varied/matched-work/rtx5070-bvh4-cuda-repartition-adaptive/bistro_exterior/repartition.bvh: 2837209 unique primitives match the binary base and fit their bounds
+/home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-varied/matched-work/rtx5070-bvh4-cuda-repartition-adaptive/bistro_exterior/repartition_sector.bvh: 2837209 unique primitives match the binary base and fit their bounds
+/home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-varied/matched-work/rtx5070-bvh4-cuda-repartition-adaptive/bistro_exterior/cold_sector.bvh: 2837209 unique primitives match the binary base and fit their bounds

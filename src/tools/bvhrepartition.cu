@@ -190,7 +190,7 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
     return resized;
 }
 
-void repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
+bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
                  uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts) {
     const auto started = std::chrono::steady_clock::now();
     const auto& h = tree.header();
@@ -208,7 +208,7 @@ void repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
     }
     if (pairs.empty()) {
         std::puts("pairs=0 applied=0");
-        return;
+        return false;
     }
     if (pairs.size() > INT32_MAX) throw std::runtime_error("too many sibling pairs for a CUDA launch");
     std::vector<CompactNode4> compactNodes(h.nodeCount);
@@ -257,6 +257,7 @@ void repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
                 "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIu64 " seconds=%.3f\n",
                 pairs.size(), training.keys.size(), selection.keys.size(), jobs.size(), resized, reuseGroups,
                 savedSectors, savedTriangleTests, seconds);
+    return !jobs.empty();
 }
 
 }  // namespace
@@ -264,11 +265,11 @@ void repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
 int main(int argc, char** argv) {
     if (argc < 5) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
-                             "[--reuse-groups N] [--min-visits N] [--vary-leaf-counts]\n", argv[0]);
+                             "[--reuse-groups N] [--min-visits N] [--passes N] [--vary-leaf-counts]\n", argv[0]);
         return EXIT_FAILURE;
     }
     try {
-        uint32_t reuseGroups = 64, minVisits = 8;
+        uint32_t reuseGroups = 64, minVisits = 8, passes = 1;
         bool varyLeafCounts = false;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
@@ -285,7 +286,8 @@ int main(int argc, char** argv) {
             }
             if (option == "--reuse-groups") reuseGroups = number;
             else if (option == "--min-visits" && number > 0) minVisits = number;
-            else throw std::runtime_error("unknown option or invalid visit minimum");
+            else if (option == "--passes" && number > 0) passes = number;
+            else throw std::runtime_error("unknown option or invalid count");
         }
 
         TreeFile tree;
@@ -300,7 +302,9 @@ int main(int argc, char** argv) {
             std::max(ranking.size(), selection.size()) > UINT32_MAX / (2 * kLeafCapacity * 2)) {
             throw std::runtime_error("expected distinct nonempty samples of the same ray kind within the score range");
         }
-        repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts);
+        for (uint32_t pass = 0; pass < passes; ++pass) {
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts)) break;
+        }
         if (!validateTree(tree, error) || !writeTree(argv[4], tree, error)) throw std::runtime_error(error);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

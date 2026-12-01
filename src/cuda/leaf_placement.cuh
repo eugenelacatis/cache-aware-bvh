@@ -21,6 +21,61 @@ __device__ VisitRange leafVisitRange(const RayVisits& sample, uint32_t leaf) {
     return {sample.leafOffsets[leaf], sample.leafOffsets[leaf + 1]};
 }
 
+struct LeafWindow {
+    uint64_t rankingRepeats;
+    uint64_t selectionRepeats;
+    uint32_t bytes;
+};
+
+__device__ uint64_t repeatedSectors(uint32_t ref, BoundaryNeighbors boundary, RayVisits sample,
+                                    uint32_t reuseGroups, const uint32_t* charges) {
+    const uint32_t leaf = packedLeafIndex(ref);
+    const auto [first, end] = packedSectorRange(ref);
+    const bool sharesPrevious = boundary.previous != UINT32_MAX;
+    const bool sharesNext = boundary.next != UINT32_MAX;
+    const uint32_t ownSectors = end - first - sharesPrevious - sharesNext;
+    uint64_t repeats = uint64_t(ownSectors) * (max(charges[leaf], 1u) - 1);
+    if (sharesNext) {
+        // Each shared sector belongs to the first leaf for counting purposes.
+        const uint32_t combined = countUnionCharges(sample.leafGroups, leafVisitRange(sample, leaf),
+                                                   leafVisitRange(sample, boundary.next), reuseGroups);
+        repeats += max(combined, 1u) - 1;
+    }
+    return repeats;
+}
+
+__global__ void rankLeafWindows(const PlacementSlot* slots, uint32_t count, const BoundaryNeighbors* neighbors,
+                                 RayVisits ranking, RayVisits selection, uint32_t reuseGroups,
+                                 const uint32_t* rankingCharges, const uint32_t* selectionCharges,
+                                 LeafWindow* windows, double* rank) {
+    const uint32_t lane = threadIdx.x;
+    const uint32_t first = blockIdx.x * kGroupedDenseWindow;
+    const uint32_t index = first + lane;
+    __shared__ uint64_t rankingRepeats[kGroupedDenseWindow], selectionRepeats[kGroupedDenseWindow];
+    rankingRepeats[lane] = selectionRepeats[lane] = 0;
+    if (index < count) {
+        const uint32_t ref = slots[index].packed;
+        const auto boundary = neighbors[packedLeafIndex(ref)];
+        rankingRepeats[lane] = repeatedSectors(ref, boundary, ranking, reuseGroups, rankingCharges);
+        selectionRepeats[lane] = repeatedSectors(ref, boundary, selection, reuseGroups, selectionCharges);
+    }
+    __syncthreads();
+    for (uint32_t stride = blockDim.x / 2; stride > 0; stride /= 2) {
+        if (lane < stride) {
+            rankingRepeats[lane] += rankingRepeats[lane + stride];
+            selectionRepeats[lane] += selectionRepeats[lane + stride];
+        }
+        __syncthreads();
+    }
+    if (lane == 0) {
+        const uint32_t last = min(first + uint32_t(kGroupedDenseWindow), count) - 1;
+        const uint32_t bytes = (packedSectorRange(slots[last].packed).end -
+                                packedSectorRange(slots[first].packed).first) * kSectorBytes;
+        windows[blockIdx.x] = {rankingRepeats[0], selectionRepeats[0], bytes};
+        rank[blockIdx.x] = double(rankingRepeats[0]) / bytes;
+    }
+}
+
 __global__ void countLeafCharges(const PlacementSlot* slots, uint32_t count, RayVisits ranking, RayVisits selection,
                                   uint32_t reuseGroups, uint32_t* rankingCharges, uint32_t* selectionCharges) {
     const uint32_t index = blockIdx.x * blockDim.x + threadIdx.x;

@@ -22,6 +22,7 @@ placement_passes=${CUDA_LEAF_PLACEMENT_PASSES:-0}
 placement_reuse=${CUDA_LEAF_PLACEMENT_REUSE_GROUPS:-4}
 placement_tile=${CUDA_LEAF_PLACEMENT_TILE_LEAVES:-64}
 hot_pack=${CUDA_LEAF_HOT_PACK:-false}
+persist_kib=${CUDA_LEAF_PERSIST_KIB:-0}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -35,9 +36,10 @@ if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; f
 [[ $placement_passes =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $placement_reuse =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $placement_tile =~ ^[1-9][0-9]*$ ]]
+[[ $persist_kib =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
-if (( merge_passes > 0 || split_passes > 0 || placement_passes > 0 || treelet_passes > 0 )) && [[ $layout_first != true ]]; then
-    printf 'Merge, split, placement, and treelet arms require a layout-first or primary benchmark mode\n' >&2
+if (( merge_passes > 0 || split_passes > 0 || placement_passes > 0 || treelet_passes > 0 || persist_kib > 0 )) && [[ $layout_first != true ]]; then
+    printf 'Merge, split, placement, persistence, and treelet arms require a layout-first or primary benchmark mode\n' >&2
     exit 2
 fi
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
@@ -62,6 +64,8 @@ esac
 cd "$(dirname "$0")/.."
 reference=${CUDA_LEAF_REFERENCE:-results/rtx5070-bvh4-leaf-sector-4096}
 trace_bin=build/bvh4-spill-refine
+tracer="$trace_bin/bvhtrace"
+if (( persist_kib > 0 )); then tracer="$build/bvhtrace"; fi
 layout=tools/group_bvh4_leaf_sectors.py
 flags=(--compact-nodes --grouped-dense-triangles --lazy-stack)
 scenes=(t8_small t8_large bistro_exterior)
@@ -101,7 +105,9 @@ case $mode in
         if (( prepared_rays > ray_count )); then ray_input=reference_prefix; fi
         ;;
 esac
-if [[ $mode == layout-first ]]; then
+if (( persist_kib > 0 )); then
+    arms=(msah msah_persist sector_cold sector_cold_persist sector_persist)
+elif [[ $mode == layout-first ]]; then
     experiments=()
     if [[ $score_neighbors == true ]]; then experiments+=(sector_neighbors); fi
     if (( merge_passes > 0 )); then experiments+=(sector_merged); fi
@@ -138,6 +144,10 @@ work="$build/matched-work/$(basename "$out")"
 
 digest() { sha256sum "$1" | cut -d ' ' -f 1; }
 check_digest() { printf '%s  %s\n' "$2" "$1" | sha256sum --check --status; }
+trace_flags_for() {
+    trace_flags=("${flags[@]}")
+    if [[ $1 == *_persist ]]; then trace_flags+=(--persist-leaf-kib "$persist_kib"); fi
+}
 
 gpu=$(nvidia-smi --id=0 --query-gpu=name,driver_version --format=csv,noheader)
 if [[ $gpu != 'NVIDIA GeForce RTX 5070,'* ]]; then
@@ -151,7 +161,7 @@ mkdir "$out"
 jq -n \
     --arg revision "$(git rev-parse HEAD)" --arg gpu "$gpu" --arg metric "$metric" \
     --arg work_dir "$work" --arg source "$reference" --arg reuse_groups "$reuse" \
-    --arg repartitioner "$(digest "$build/bvhrepartition")" --arg trace_binary "$(digest "$trace_bin/bvhtrace")" \
+    --arg repartitioner "$(digest "$build/bvhrepartition")" --arg trace_binary "$(digest "$tracer")" \
     --arg layout_tool "$(digest "$layout")" --arg layout_optimizer "$(digest tools/leaf_sector_order.py)" \
     --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" --argjson vary_counts "$vary_counts" \
     --arg ray_input "$ray_input" \
@@ -163,6 +173,7 @@ jq -n \
     --argjson placement_passes "$placement_passes" --argjson placement_reuse "$placement_reuse" \
     --argjson placement_tile "$placement_tile" \
     --argjson hot_pack "$hot_pack" \
+    --argjson persist_kib "$persist_kib" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
@@ -172,7 +183,7 @@ jq -n \
       cross_parent_passes:$cross_passes,merge_passes:$merge_passes,merge_boxes_per_triangle:$merge_boxes_per_triangle,
       treelet_passes:$treelet_passes,split_passes:$split_passes,
       placement_passes:$placement_passes,placement_reuse_groups:$placement_reuse,placement_tile_leaves:$placement_tile,
-      hot_pack:$hot_pack,
+      hot_pack:$hot_pack,persist_leaf_kib:$persist_kib,
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
@@ -231,6 +242,7 @@ PY
     fi
     ln -s "$tree" "$job/msah.bvh"
     ln -s "$sector_tree" "$job/msah_sector.bvh"
+    if (( persist_kib > 0 )); then ln -s "$tree" "$job/msah_persist.bvh"; fi
 
     search_tree=$tree
     searches=(repartition cold)
@@ -246,6 +258,15 @@ PY
         options=("${search_flags[@]}")
         case $variant in
             cold|sector_cold) groups=0 ;;
+            sector_cold_persist)
+                ln -s "$job/sector_cold.bvh" "$edited_tree"
+                continue
+                ;;
+            sector_persist)
+                groups=0
+                search_input="$job/sector_cold.bvh"
+                options=(--passes 0 --pack-persistent-kib "$persist_kib" --placement-reuse-groups "$placement_reuse")
+                ;;
             sector_neighbors) groups=0; options+=(--score-packed-neighbors) ;;
             sector_merged)
                 groups=0
@@ -291,7 +312,8 @@ PY
     python3 tools/validate_bvh4_study.py "$(jq -r .base_tree "$input")" "${trees[@]}" >"$report/geometry-validation.log"
     for arm in "${arms[@]}"; do
         printf '\n%s\n' "$arm" >>"$report/verification.log"
-        "$trace_bin/bvhtrace" "$job/$arm.bvh" "$source/verify.rays" --verify "${flags[@]}" >>"$report/verification.log"
+        trace_flags_for "$arm"
+        "$tracer" "$job/$arm.bvh" "$source/verify.rays" --verify "${trace_flags[@]}" >>"$report/verification.log" 2>&1
         "$trace_bin/bruteforce" "$job/$arm.bvh" "$source/bruteforce.rays" >>"$report/verification.log"
     done
 
@@ -299,19 +321,21 @@ PY
     for (( round=1; round<=rounds; ++round )); do
         for (( i=0; i<${#arms[@]}; ++i )); do
             arm=${arms[(scene_index + round + i) % ${#arms[@]}]}
-            "$trace_bin/bvhtrace" "$job/$arm.bvh" "$rays" "${flags[@]}" --warmup "$warmups" --iters "$launches" --stats \
-                --scene "$scene" --csv "$job/$arm-timing.csv" >"$job/$arm-timing.log"
+            trace_flags_for "$arm"
+            "$tracer" "$job/$arm.bvh" "$rays" "${trace_flags[@]}" --warmup "$warmups" --iters "$launches" --stats \
+                --scene "$scene" --csv "$job/$arm-timing.csv" >"$job/$arm-timing.log" 2>&1
             times[$arm]=$(tail -1 "$job/$arm-timing.csv" | awk -F, '{print $17 "," $11 "," $21 "," $22}')
             order[$arm]=$((i + 1))
         done
         for (( i=0; i<${#arms[@]}; ++i )); do
             arm=${arms[(scene_index + 2*round + ${#arms[@]} - i) % ${#arms[@]}]}
+            trace_flags_for "$arm"
             ncu --cache-control none --clock-control base -k regex:bvhTraceKernel \
                 --launch-skip "$profile_warmups" --launch-count "$profile_launches" \
                 --csv --print-metric-name name --print-units base --metrics "$metric" \
-                "$trace_bin/bvhtrace" "$job/$arm.bvh" "$rays" "${flags[@]}" \
+                "$tracer" "$job/$arm.bvh" "$rays" "${trace_flags[@]}" \
                 --warmup "$profile_warmups" --iters "$profile_launches" \
-                >"$job/$arm-ncu-$round.log"
+                >"$job/$arm-ncu-$round.log" 2>&1
             samples=$(awk -F '","' -v metric="$metric" -v expected="$profile_launches" '$13 == metric && $14 == "byte" {
                 result = $15; gsub(/[",]/, "", result)
                 if (result !~ /^[0-9]+$/ || result <= 0) exit 1

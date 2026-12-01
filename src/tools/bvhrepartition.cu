@@ -1,9 +1,11 @@
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cinttypes>
 #include <cstring>
 #include <functional>
+#include <numeric>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -11,6 +13,7 @@
 
 #include <thrust/device_vector.h>
 #include <thrust/fill.h>
+#include <thrust/functional.h>
 #include <thrust/host_vector.h>
 #include <thrust/iterator/zip_iterator.h>
 #include <thrust/reduce.h>
@@ -746,8 +749,103 @@ bool packHotLeafBlocks(TreeFile& tree, const std::vector<PlacementSlot>& slots,
     return applied != 0;
 }
 
+bool packPersistentWindows(TreeFile& tree, const std::vector<Node4>& packedNodes, const std::vector<PlacementSlot>& slots,
+                           const thrust::device_vector<PlacementSlot>& deviceSlots,
+                           const thrust::device_vector<BoundaryNeighbors>& neighbors,
+                           const thrust::device_vector<uint32_t>& rankingCharges,
+                           const thrust::device_vector<uint32_t>& selectionCharges, RayVisits ranking, RayVisits selection,
+                           uint32_t reuseGroups, std::size_t budget) {
+    const auto count = static_cast<uint32_t>(slots.size());
+    const uint32_t fullWindows = count / kGroupedDenseWindow;
+    const uint32_t windowCount = (count + kGroupedDenseWindow - 1) / kGroupedDenseWindow;
+    thrust::device_vector<LeafWindow> deviceWindows(windowCount);
+    thrust::device_vector<double> scores(windowCount);
+    rankLeafWindows<<<windowCount, kGroupedDenseWindow>>>(deviceData(deviceSlots), count, deviceData(neighbors), ranking,
+        selection, reuseGroups, deviceData(rankingCharges), deviceData(selectionCharges), deviceData(deviceWindows),
+        deviceData(scores));
+    CUDA_CHECK(cudaGetLastError());
+
+    thrust::device_vector<uint32_t> ranked(fullWindows);
+    thrust::sequence(ranked.begin(), ranked.end());
+    thrust::stable_sort_by_key(scores.begin(), scores.begin() + fullWindows, ranked.begin(), thrust::greater<double>{});
+    const thrust::host_vector<uint32_t> byScore = ranked;
+    const thrust::host_vector<LeafWindow> windows = deviceWindows;
+    std::vector<uint8_t> resident(windowCount, 0);
+    std::size_t used = 0;
+    for (const uint32_t window : byScore) {
+        const auto& charge = windows[window];
+        if (charge.rankingRepeats == 0) break;
+        if (charge.bytes > budget - used) continue;
+        resident[window] = 1;
+        used += charge.bytes;
+    }
+
+    // Move whole packing windows. The partial last window and each window's
+    // shared sectors retain their original layout.
+    std::vector<uint32_t> order(windowCount);
+    std::iota(order.begin(), order.end(), 0u);
+    auto repeatCharges = [&] {
+        std::size_t bytes = 0;
+        std::pair<uint64_t, uint64_t> result{};
+        for (const uint32_t window : order) {
+            const auto& charge = windows[window];
+            if (charge.bytes > budget - bytes) break;
+            bytes += charge.bytes;
+            result.first += charge.rankingRepeats;
+            result.second += charge.selectionRepeats;
+        }
+        return result;
+    };
+    const auto before = repeatCharges();
+    const auto tail = std::stable_partition(order.begin(), order.end(), [&](uint32_t window) { return resident[window]; });
+    const auto after = repeatCharges();
+    const bool keep = after.first > before.first && after.second > before.second;
+    std::printf("persistent_windows=%u budget_bytes=%zu promoted_windows=%td promoted_bytes=%zu "
+                "ranking_sector_repeats=%" PRIu64 "->%" PRIu64 " selection_sector_repeats=%" PRIu64 "->%" PRIu64
+                " applied=%u\n", windowCount, budget, tail - order.begin(), used,
+                before.first, after.first, before.second, after.second, keep);
+    if (!keep) return false;
+
+    const auto header = tree.header();
+    const auto* original = tree.nodes<4>();
+    std::vector<Node4> remapped(original, original + header.nodeCount);
+    std::vector<uint32_t> refs(neighbors.size(), kEmptyRef);
+    std::vector<unsigned char> payload;
+    payload.reserve(std::size_t(header.triSectorCount) * kSectorBytes);
+    auto rawRef = [&](const PlacementSlot& slot) { return original[slot.node].child[slot.child]; };
+    for (const uint32_t window : order) {
+        const std::size_t first = window * kGroupedDenseWindow;
+        const auto width = std::min(kGroupedDenseWindow, slots.size() - first);
+        std::array<const PlacementSlot*, kGroupedDenseWindow> rawOrder;
+        for (std::size_t i = 0; i < width; ++i) rawOrder[i] = &slots[first + i];
+        std::sort(rawOrder.begin(), rawOrder.begin() + width, [&](const PlacementSlot* a, const PlacementSlot* b) {
+            const uint32_t refA = rawRef(*a), refB = rawRef(*b);
+            if (refLeafSector(refA) != refLeafSector(refB)) return refLeafSector(refA) < refLeafSector(refB);
+            return refA < refB;
+        });
+        for (std::size_t i = 0; i < width; ++i) {
+            const uint32_t raw = rawRef(*rawOrder[i]);
+            const uint32_t triangles = refLeafCount(raw);
+            const auto* source = tree.triSection() + uint64_t(refLeafSector(raw)) * kSectorBytes;
+            const auto offset = payload.size() / kSectorBytes;
+            if (offset > kMaxLeafSector) throw std::runtime_error("persistent leaves exceed offset range");
+            refs[packedLeafIndex(rawOrder[i]->packed)] = makeLeafRef(static_cast<uint32_t>(offset), triangles);
+            payload.insert(payload.end(), source, source + std::size_t(leafSectors(triangles)) * kSectorBytes);
+        }
+    }
+    for (std::size_t node = 0; node < remapped.size(); ++node) {
+        for (int slot = 0; slot < 4; ++slot) {
+            const uint32_t ref = packedNodes[node].child[slot];
+            if (refIsLeaf(ref) && !refIsEmpty(ref)) remapped[node].child[slot] = refs[packedLeafIndex(ref)];
+        }
+    }
+    tree = makeTree<4>(remapped, payload, header.triCount, header.sceneBox, static_cast<TreeKind>(header.treeKind),
+                       static_cast<PSource>(header.pSource), header.tau, header.rootP);
+    return true;
+}
+
 bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
-                      uint32_t reuseGroups, uint32_t tileLeaves, bool hotPacking = false) {
+                      uint32_t reuseGroups, uint32_t tileLeaves, bool hotPacking = false, uint32_t persistLeafKiB = 0) {
     const auto started = std::chrono::steady_clock::now();
     const auto& header = tree.header();
     const auto* original = tree.nodes<4>();
@@ -799,6 +897,11 @@ bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std
         training.view(), selection.view(), reuseGroups, deviceData(rankingCharges), deviceData(selectionCharges));
     CUDA_CHECK(cudaGetLastError());
     if (hotPacking) return packHotLeafBlocks(tree, slots, deviceSlots, deviceNeighbors, rankingCharges, selection.view());
+    if (persistLeafKiB) {
+        return packPersistentWindows(tree, packedNodes, slots, deviceSlots, deviceNeighbors, rankingCharges,
+                                     selectionCharges, training.view(), selection.view(), reuseGroups,
+                                     std::size_t(persistLeafKiB) * 1024);
+    }
     const uint32_t tiles = (count + tileLeaves - 1) / tileLeaves;
     thrust::device_vector<PlacementSwap> swaps(tiles);
     rankPlacement<<<tiles, kRankThreads>>>(deviceData(deviceSlots), count, tileLeaves, deviceData(deviceNeighbors),
@@ -841,12 +944,13 @@ int main(int argc, char** argv) {
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
                              "[--merge-passes N] [--merge-boxes-per-triangle N] [--split-passes N] [--vary-leaf-counts] "
                              "[--score-packed-neighbors|--vertex-payload-cost] [--treelet-passes N] [--pack-hot-leaves] "
+                             "[--pack-persistent-kib N] "
                              "[--sector-placement-passes N] [--placement-reuse-groups N] [--placement-tile-leaves N]\n", argv[0]);
         return EXIT_FAILURE;
     }
     try {
         uint32_t reuseGroups = 64, minVisits = 8, passes = 1, crossParentPasses = 0, mergePasses = 0, boxesPerTriangle = 4;
-        uint32_t placementPasses = 0, placementReuse = 4;
+        uint32_t placementPasses = 0, placementReuse = 4, persistLeafKiB = 0;
         uint32_t treeletPasses = 0, splitPasses = 0;
         uint32_t placementTile = kGroupedDenseWindow;
         bool varyLeafCounts = false, scoreNeighbors = false, vertexCost = false, hotPacking = false;
@@ -883,6 +987,7 @@ int main(int argc, char** argv) {
             else if (option == "--split-passes") splitPasses = number;
             else if (option == "--merge-boxes-per-triangle" && number > 0) boxesPerTriangle = number;
             else if (option == "--treelet-passes") treeletPasses = number;
+            else if (option == "--pack-persistent-kib") persistLeafKiB = number;
             else if (option == "--sector-placement-passes") placementPasses = number;
             else if (option == "--placement-reuse-groups") placementReuse = number;
             else if (option == "--placement-tile-leaves" && number >= kGroupedDenseWindow &&
@@ -891,7 +996,7 @@ int main(int argc, char** argv) {
         }
 
         if (passes == 0 && crossParentPasses == 0 && mergePasses == 0 && splitPasses == 0 && placementPasses == 0 &&
-            treeletPasses == 0 && !hotPacking) {
+            treeletPasses == 0 && !hotPacking && !persistLeafKiB) {
             throw std::runtime_error("at least one CUDA refinement pass is required");
         }
         if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
@@ -933,6 +1038,9 @@ int main(int argc, char** argv) {
         if (hotPacking) placeLeafSectors(tree, ranking, selection, 0, kGroupedDenseWindow, true);
         for (uint32_t pass = 0; pass < placementPasses; ++pass) {
             if (!placeLeafSectors(tree, ranking, selection, placementReuse, placementTile)) break;
+        }
+        if (persistLeafKiB) {
+            placeLeafSectors(tree, ranking, selection, placementReuse, kGroupedDenseWindow, false, persistLeafKiB);
         }
         if (!validateTree(tree, error) || !writeTree(argv[4], tree, error)) throw std::runtime_error(error);
     } catch (const std::exception& error) {

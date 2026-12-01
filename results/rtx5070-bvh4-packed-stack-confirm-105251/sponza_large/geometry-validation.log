@@ -1,0 +1,5 @@
+build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/sponza_large/stock_msah4.bvh: 4720806 unique primitives match the binary base and fit their bounds
+build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/sponza_large/sah4.bvh: 4720806 unique primitives match the binary base and fit their bounds
+build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/sponza_large/tuned_msah4.bvh: 4720806 unique primitives match the binary base and fit their bounds
+build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/sponza_large/matched_msah4.bvh: 4720806 unique primitives match the binary base and fit their bounds
+build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/sponza_large/finalist.bvh: 4720806 unique primitives match the binary base and fit their bounds

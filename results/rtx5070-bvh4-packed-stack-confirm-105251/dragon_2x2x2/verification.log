@@ -1,0 +1,30 @@
+
+variant=stock_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/dragon_2x2x2/stock_msah4.bvh (msah4, width 4, 489306208 B) | 32768 bounce rays (closest-hit): 0.363 ms +/- 0.011 ms (90.17 Mrays/s), 16179 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2614.741 ms (0.00 Mrays/s)
+125 hits; 203 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=sah4
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/dragon_2x2x2/sah4.bvh (sah4, width 4, 565225344 B) | 32768 bounce rays (closest-hit): 0.369 ms +/- 0.001 ms (88.85 Mrays/s), 16179 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2625.081 ms (0.00 Mrays/s)
+125 hits; 203 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=tuned_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/dragon_2x2x2/tuned_msah4.bvh (msah4, width 4, 422084704 B) | 32768 bounce rays (closest-hit): 0.304 ms +/- 0.002 ms (107.69 Mrays/s), 16179 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2612.797 ms (0.00 Mrays/s)
+125 hits; 203 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=matched_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/dragon_2x2x2/matched_msah4.bvh (msah4, width 4, 422084704 B) | 32768 bounce rays (closest-hit): 0.264 ms +/- 0.002 ms (124.09 Mrays/s), 16179 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2599.649 ms (0.00 Mrays/s)
+125 hits; 203 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=finalist
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105251/dragon_2x2x2/finalist.bvh (msah4, width 4, 388837376 B) | 32768 bounce rays (closest-hit): 0.263 ms +/- 0.002 ms (124.62 Mrays/s), 16179 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2610.210 ms (0.00 Mrays/s)
+125 hits; 203 of 256 rays match CPU traversal exactly; 0 mismatches

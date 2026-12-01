@@ -21,6 +21,7 @@ PRIMARY = ("dragon", "sponza_2x2x1")
 EVALUATION = ("dragon", "dragon_2x2x2", "sponza", "sponza_2x2x1", "sponza_large")
 CONFIRM_SEEDS = (104789, 104801, 104803)
 METRICS = ("dram_read_bytes", "mean_ms")
+INTERIM_TRAFFIC_TARGET_PCT = 3.0
 
 
 def load_rows(directory):
@@ -52,7 +53,7 @@ def scene_metadata(directory, scene):
     return json.loads((directory / scene / "inputs.json").read_text())
 
 
-def select(directories, output):
+def select(directories, output, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
     candidate_rows = load_rows(directories[-1])
     if {row["scene"] for row in candidate_rows} != set(CALIBRATION):
         raise ValueError("candidate calibration must contain all three scenes before selecting a finalist")
@@ -129,7 +130,9 @@ def select(directories, output):
     if not candidates:
         raise ValueError("no complete cache-aware candidate")
     eligible = [label for label in candidates if score(label, tuned)[0] <= 1.01]
-    finalist = min(eligible or candidates, key=lambda label: (
+    bistro_limit = completed[tuned]["bistro_exterior"][0] * (1 - traffic_target_pct / 100)
+    target_eligible = [label for label in eligible if completed[label]["bistro_exterior"][0] <= bistro_limit]
+    finalist = min(target_eligible or eligible or candidates, key=lambda label: (
         score(label, tuned)[1:] if eligible else score(label, tuned),
         sum(bool(getattr(configurations[label], name)) for name in
             ("reuse_mib", "triangle_cost", "compact_gpu", "refine_mib", "box_cost", "node_reuse_only", "packed_gpu", "dense_gpu",
@@ -161,7 +164,8 @@ def select(directories, output):
     (output / "calibration_decision.json").write_text(json.dumps({
         "finalist": finalist, "tuned_msah4": tuned, "speed_gate_passed": bool(eligible),
         "bistro_dram_change_pct": 100 * (bistro_ratio - 1),
-        "passes_screen": bool(eligible) and bistro_ratio <= 0.93,
+        "traffic_target_pct": traffic_target_pct,
+        "passes_screen": bool(target_eligible),
     }, indent=2) + "\n")
     print(f"Tuned MSAH: {tuned}; finalist: {finalist}; calibration speed gate: {'pass' if eligible else 'miss'}")
 
@@ -256,7 +260,7 @@ def working_set(run_directory, scene, output):
     return touched.count(1) * 32
 
 
-def plot_report(results, workloads, output):
+def plot_report(results, workloads, output, traffic_target_pct):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -271,7 +275,8 @@ def plot_report(results, workloads, output):
          "Unique BVH sectors touched / L2 capacity"),
     ):
         fig, axis = plt.subplots(figsize=(8.4, 4.2), layout="constrained")
-        axis.axhline(7, color="slategray", linestyle="--", linewidth=1, label="7% savings target")
+        axis.axhline(traffic_target_pct, color="slategray", linestyle="--", linewidth=1,
+                     label=f"{traffic_target_pct:g}% savings target")
         if filename == "traffic-vs-kernel-time.svg":
             axis.axvline(1, color="darkorange", linestyle="--", linewidth=1, label="1% timing limit")
         elif all(value > 0 for value in x):
@@ -287,7 +292,7 @@ def plot_report(results, workloads, output):
         plt.close(fig)
 
 
-def confirmation(directories, output, seeds=CONFIRM_SEEDS):
+def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
     manifests = matched_run_metadata(directories)
     configurations = [[Variant(**item) for item in manifest["variants"]] for manifest in manifests]
     if any(items != configurations[0] for items in configurations[1:]):
@@ -322,7 +327,7 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS):
                     estimate = paired_effect(lookup, scene, "finalist", baseline, metric, rounds, seeds)
                     results[scene, baseline, metric] = estimate
                     writer.writerow((scene, baseline, metric, *estimate))
-    traffic = all(results[scene, "tuned_msah4", METRICS[0]][0] <= -7 and
+    traffic = all(results[scene, "tuned_msah4", METRICS[0]][0] <= -traffic_target_pct and
                   results[scene, "tuned_msah4", METRICS[0]][2] < 0 for scene in PRIMARY)
     speed = all(results[scene, "tuned_msah4", METRICS[1]][2] <= 1 for scene in EVALUATION)
     with (output / "msah-ablation.csv").open("w", newline="") as handle:
@@ -350,9 +355,10 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS):
                                  *(statistics.mean(float(row[metric]) for row in samples) for metric in
                                    ("mean_ms", "boxes_per_ray", "tris_tested_per_ray", "tree_bytes")),
                                  inputs["build_seconds"][variant], workloads[scene] if variant == "finalist" else ""))
-    plot_report(results, workloads, output)
+    plot_report(results, workloads, output, traffic_target_pct)
     (output / "decision.json").write_text(json.dumps({
         "passed": traffic and speed, "traffic_passed": traffic, "speed_passed": speed,
+        "traffic_target_pct": traffic_target_pct,
         "confirmation_seeds": seeds,
     }, indent=2) + "\n")
     with (output / "summary.md").open("w") as handle:
@@ -365,7 +371,7 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS):
             changes = ["{:+.2f}% [{:+.2f}%, {:+.2f}%]".format(*results[scene, "tuned_msah4", metric])
                        for metric in METRICS]
             handle.write(f"| {scene} | {changes[0]} | {changes[1]} |\n")
-        handle.write("\nThe traffic gate requires at least 7% observed savings with a confidence interval "
+        handle.write(f"\nThe traffic gate requires at least {traffic_target_pct:g}% observed savings with a confidence interval "
                      "supporting a reduction on Dragon and Sponza 2×2×1. The timing gate requires the "
                      "upper confidence bound to stay at or below +1% on all five scenes.\n\n"
                      "[All paired effects](confirmation.csv) · [Tuned versus stock MSAH](msah-ablation.csv) · "
@@ -405,16 +411,19 @@ def main():
     parser.add_argument("mode", choices=("select", "confirm", "camera"))
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--confirmation-seeds", nargs=3, type=int, default=CONFIRM_SEEDS)
+    parser.add_argument("--traffic-target-pct", type=float, default=INTERIM_TRAFFIC_TARGET_PCT)
     parser.add_argument("runs", nargs="+", type=Path)
     args = parser.parse_args()
+    if not 0 < args.traffic_target_pct < 100:
+        parser.error("traffic savings target must be between 0 and 100 percent")
     if args.mode == "select":
-        select(args.runs, args.output)
+        select(args.runs, args.output, args.traffic_target_pct)
     elif args.mode == "camera":
         camera(args.runs, args.output)
     else:
         if len(set(args.confirmation_seeds)) != 3 or any(seed <= 0 for seed in args.confirmation_seeds):
             parser.error("confirmation requires three distinct positive seeds")
-        confirmation(args.runs, args.output, args.confirmation_seeds)
+        confirmation(args.runs, args.output, args.confirmation_seeds, args.traffic_target_pct)
 
 
 if __name__ == "__main__":

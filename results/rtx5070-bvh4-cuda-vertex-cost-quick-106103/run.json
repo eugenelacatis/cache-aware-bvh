@@ -1,0 +1,30 @@
+{
+  "source": "results/rtx5070-bvh4-cuda-repartition-primary-full-106103",
+  "revision": "dd0c257baa62b93a9d651e0ad0edb50d367e443f",
+  "prototype_revision": "5865308f779677362c503834cc5ed4e5f54e8472",
+  "gpu": "NVIDIA GeForce RTX 5070, 615.71.09",
+  "bvhtrace_sha256": "8f225e731228836b106dfbc765c22025075fe53cad92a39e92689657bd22abf9",
+  "bvhrepartition_sha256": "cc60fee3b331de67558cd88a48748efb128e2c3ed3dad049dd61895cfe3231c9",
+  "seed": 106103,
+  "profile_rays": 262144,
+  "ray_input": "reference_prefix",
+  "rounds": 3,
+  "profile_launches": 5,
+  "profile_warmups": 4,
+  "timing_warmups": 4,
+  "timed_launches": 8,
+  "cache_control": "none",
+  "clock_control": "base",
+  "metric": "dram__bytes_op_read.sum",
+  "traversal_flags": [
+    "--compact-nodes",
+    "--grouped-dense-triangles",
+    "--lazy-stack"
+  ],
+  "packed_arm_flag": "--vertex-reuse",
+  "search_flags": [
+    "--reuse-groups",
+    "0",
+    "--vertex-payload-cost"
+  ]
+}

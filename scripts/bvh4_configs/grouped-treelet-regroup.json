@@ -1,0 +1,9 @@
+{
+  "base_manifest": "baselines/selection-grouped-node-order.json",
+  "variants": [
+    {"from": "tuned_msah4", "name": "tuned_msah4"},
+    {"from": "finalist", "name": "mem4_tau_0_1"},
+    {"from": "tuned_msah4", "name": "treelet_cold", "refine_mib": 0, "grouped_refine": true, "treelet_regroup": true},
+    {"from": "tuned_msah4", "name": "treelet_cache24", "refine_mib": 24, "grouped_refine": true, "treelet_regroup": true}
+  ]
+}

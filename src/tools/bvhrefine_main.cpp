@@ -9,7 +9,7 @@ int main(int argc, char** argv) {
     if (argc < 7) {
         std::fprintf(stderr, "usage: %s <tree.bvh> <train.rays> <replay.rays> <out.bvh> <cache MiB> <leaf cap>"
                              " [--compact-replay | --grouped-replay] [--observed-ranking] [--batch-edits <1..64>]"
-                             " [--subtree-merge-limit <1..%u>] [--spill-aware]\n",
+                             " [--subtree-merge-limit <1..%u>] [--spill-aware] [--treelet-regroup]\n",
                      argv[0], kMaxSubtreeMergeLimit);
         return EXIT_FAILURE;
     }
@@ -31,6 +31,8 @@ int main(int argc, char** argv) {
             options.observedRanking = true;
         } else if (flag == "--spill-aware") {
             options.spillAware = true;
+        } else if (flag == "--treelet-regroup") {
+            options.treeletRegroup = true;
         } else if (flag == "--subtree-merge-limit" && i + 1 < argc) {
             const char* value = argv[++i];
             const auto limit = std::strtoul(value, &end, 10);
@@ -77,7 +79,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return EXIT_FAILURE;
     }
-    if (options.groupedReplay) {
+    if (options.groupedReplay || options.treeletRegroup) {
         std::printf("grouped replay: rounds=%u edits=%u selection_misses=%" PRIu64 "->%" PRIu64 "\n",
                     stats.rounds, stats.edits, stats.initialMisses, stats.finalMisses);
         std::printf("candidates=%u invalid=%u %s=%u excessive_work=%u"
@@ -95,6 +97,23 @@ int main(int argc, char** argv) {
                         stats.bestSpillsBeforeWorkGuard);
             std::printf("geometry_guard_failures=%u triangle_guard_failures=%u other_work_guard_failures=%u\n",
                         stats.geometryGuardFailures, stats.triangleGuardFailures, stats.otherWorkGuardFailures);
+        }
+        if (options.treeletRegroup) {
+            const auto& a = stats.initialWork;
+            const auto& b = stats.finalWork;
+            std::printf("gpu_tree_sectors=%u->%u\n", stats.initialSectors, stats.finalSectors);
+            std::printf("selection_node_visits=%" PRIu64 "->%" PRIu64 " selection_box_tests=%" PRIu64 "->%" PRIu64
+                        " selection_triangle_tests=%" PRIu64 "->%" PRIu64 " selection_overflow_pushes=%" PRIu64
+                        "->%" PRIu64 " selection_peak_stack=%d->%d\n", a.nodeVisits, b.nodeVisits, a.boxTests,
+                        b.boxTests, a.triangleTests, b.triangleTests, stats.initialSpills, stats.finalSpills,
+                        a.peakStack, b.peakStack);
+            for (const auto& edit : stats.regroupEdits) {
+                std::printf("edit round=%u parent=%u child=%u parent_children=", edit.round, edit.parent, edit.child);
+                for (auto ref : edit.parentChildren) std::printf(" 0x%08" PRIx32, ref);
+                std::printf(" child_children=");
+                for (auto ref : edit.childChildren) std::printf(" 0x%08" PRIx32, ref);
+                std::printf("\n");
+            }
         }
     }
 }

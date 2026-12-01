@@ -16,6 +16,7 @@ The proposal is in `docs/`, and the roles, schedule, and proof outline are in [`
 | [src/tools/](src/tools/) | Entry points for `pathtracer` (GPU sanity check), `bruteforce` (GPU reference tracer), `bvhtrace` (GPU traversal benchmark and counter runner), `bvhbuild`, `objinfo`, `raygen`, and `tracedump` |
 | `scripts/run_benchmarks.sh` | Runs the full tree build, ray generation, `bvhtrace`, and Nsight Compute sweep into `results/<gpu>/` |
 | `tools/cabvh.py` | Python reader that loads tree, ray, and trace files into numpy arrays and decodes leaf references and trace sectors back to node indices |
+| `tools/summarize_benchmarks.py` | Compares BVH metrics in the terminal using one GPU's benchmark CSVs |
 | `tests/test_bvh.cpp` | CPU tests for traversal, short stack, counters, trace dumps, file round trips, validation, ray generation, OBJ import, SAH building, 4-wide collapses, and T8 |
 | `tests/test_cabvh.py` | Checks `cabvh.py` against files written by `bvh_tests` and `tracedump` |
 | `CMakeLists.txt` | Builds `pathtracer`, `bruteforce`, and `bvhtrace` for sm_75 and sm_120 in Release with `-lineinfo`, plus `bvhbuild`, `objinfo`, `raygen`, `tracedump`, and `bvh_tests` |
@@ -33,7 +34,7 @@ cmake --build build -j
 ./build/pathtracer out.ppm
 ```
 
-Run the CPU tests with `ctest --test-dir build`. Then run `pytest tests/test_cabvh.py` to check the Python reader against the files the C++ tests wrote. It needs numpy and looks for the binaries in `build/`, or in the directory named by `CABVH_BIN`.
+Run `./scripts/run_tests.sh` to see the CTest and pytest results together in the terminal. The Python reader tests need NumPy and the binaries from the CMake build. Set `BUILD_DIR` to use a different build directory.
 
 Keep local mesh inputs in the Git-ignored `meshes/` directory. For the Stanford Dragon, convert `dragon_vrip.ply` from the reconstruction archive to a triangulated `meshes/dragon.obj`. [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/)
 
@@ -57,6 +58,16 @@ ncu --cache-control none -k regex:bvhTraceKernel --launch-skip 1 --launch-count 
 ```
 
 Nsight Compute locks clocks to base by default (`--clock-control base`); keep that setting for every benchmark run. Reports (`*.ncu-rep`, `*.nsys-rep`) and output images (`*.ppm`) are git-ignored.
+
+If Nsight Compute reports `ERR_NVGPUCTRPERM`, run the sweep with authorized GPU counter access. On a local Linux machine with administrator access, use `sudo env "PATH=$PATH" ./scripts/run_benchmarks.sh rtx5070-profiled`. For CUDA timing without Nsight, use `RUN_NCU=0 ./scripts/run_benchmarks.sh rtx5070-timing`. These tags write to separate results directories.
+
+## Compare benchmark results in the terminal
+
+```sh
+python3 tools/summarize_benchmarks.py --results-dir results/rtx5070 --scene sponza_large --ray-kind bounce
+```
+
+The benchmark runner prints the same summary automatically after a successful sweep. Compare DRAM traffic, throughput, tree size relative to L2, intersection counts, and cache counters using the saved CSVs. Optional metrics display as `--` when data is unavailable.
 
 ## Benchmark platform
 

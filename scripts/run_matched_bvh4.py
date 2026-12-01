@@ -70,6 +70,7 @@ class Variant:
     spill_aware: bool = False
     leaf_order: str = "spatial"
     leaf_order_tile: int = LEAF_GROUP_WINDOW
+    treelet_regroup: bool = False
 
     def traversal_flags(self):
         return [flag for enabled, flag in ((self.compact_gpu, "--compact-nodes"),
@@ -88,7 +89,7 @@ class Variant:
     def refinement_start_settings(self):
         return replace(self.build_settings(), refine_mib=None, compact_refine=False,
                        grouped_refine=False, batch_edits=1, subtree_merge_limit=0,
-                       refine_leaf_cap=None, spill_aware=False)
+                       refine_leaf_cap=None, spill_aware=False, treelet_regroup=False)
 
 
 def run(*command):
@@ -159,8 +160,9 @@ def variants(caps, taus, compact):
                               compact_cost=compact, compact_gpu=compact)
 
 
-def configured_variants(path):
-    payload = json.loads(path.read_text())
+def configured_variants(path, payload=None):
+    if payload is None:
+        payload = json.loads(path.read_text())
     if isinstance(payload, list):
         return [Variant(**entry) for entry in payload]
 
@@ -200,6 +202,20 @@ def verify_saved_leaf_input(path, sha, checked):
         checked[path] = digest(path)
     if checked[path] != sha:
         raise ValueError(f"saved leaf-order input checksum changed: {path}")
+
+
+def verify_saved_regroup(args, variant, name, source_work, manifest, inputs, work):
+    if manifest.get("bvhrefine_sha256") != digest(args.bin / "bvhrefine"):
+        raise ValueError(f"saved treelet regrouping was built by a different bvhrefine: {name}")
+    start = inputs["grouped_refine_starts"][name]
+    if digest(Path(start["path"])) != start["sha256"]:
+        raise ValueError(f"saved treelet starting tree checksum changed: {start['path']}")
+    paths = inputs["grouped_refine_sample_paths"]
+    for role, settings in inputs["grouped_refine_samples"].items():
+        if digest(Path(paths[role])) != settings["sha256"]:
+            raise ValueError(f"saved treelet {role} ray checksum changed: {paths[role]}")
+    copyfile(source_work / f"{name}.refine.log", work / f"{variant.name}.refine.log")
+    return paths
 
 
 def prepare_leaf_order_trace(args, base, work, anchor_name, anchor, anchor_sha, archived, checked):
@@ -415,6 +431,9 @@ def reuse_trees(args, base, base_sha, work, report):
         if variant.grouped_refine:
             training_inputs["grouped_refine_samples"] = refine_samples
             saved_starts[variant.name] = refine_starts[name]
+        if variant.treelet_regroup:
+            training_inputs["grouped_refine_sample_paths"] = verify_saved_regroup(
+                args, variant, name, source_work, manifest, inputs, work)
     if missing:
         if (matching_reuse and all(key in inputs for key in REUSE_SAMPLE_FIELDS) and
                 any(variant.uses_sa_reuse() for variant in missing)):
@@ -494,6 +513,9 @@ def build_trees(args, base, work, variants, pinned_inputs=None, shared_starts=No
             settings["sha256"] = digest(ray_file)
             grouped_rays[role] = ray_file
         training_inputs["grouped_refine_samples"] = samples
+        if any(variant.treelet_regroup for variant in variants):
+            training_inputs["grouped_refine_sample_paths"] = {role: str(path.resolve())
+                                                             for role, path in grouped_rays.items()}
     for key, value in training_inputs.items():
         if value != pinned_inputs.get(key, value):
             raise ValueError(f"scene {work.name} {key} differs from the saved run")
@@ -525,7 +547,8 @@ def build_trees(args, base, work, variants, pinned_inputs=None, shared_starts=No
         if variant.packed_triangle_cost:
             flags.append("--packed-triangle-cost")
         tree = work / f"{variant.name}.bvh"
-        ordered_input = work / f"{variant.name}.unordered.bvh" if variant.breadth_first else tree
+        reorder = variant.breadth_first and not variant.treelet_regroup
+        ordered_input = work / f"{variant.name}.unordered.bvh" if reorder else tree
         start = ordered_input if variant.refine_mib is None else work / f"{variant.name}.start.bvh"
         if variant.name in shared_starts:
             start = shared_starts[variant.name]
@@ -548,12 +571,14 @@ def build_trees(args, base, work, variants, pinned_inputs=None, shared_starts=No
                 replay_flags.extend(("--subtree-merge-limit", str(variant.subtree_merge_limit)))
             if variant.spill_aware:
                 replay_flags.append("--spill-aware")
+            if variant.treelet_regroup:
+                replay_flags.append("--treelet-regroup")
             refine_cap = variant.cap if variant.refine_leaf_cap is None else variant.refine_leaf_cap
             output = run(args.bin / "bvhrefine", start, ranking_rays, selection_rays, ordered_input,
                          str(variant.refine_mib), str(refine_cap), *replay_flags)
             if variant.grouped_refine:
                 (work / f"{variant.name}.refine.log").write_text(output)
-        if variant.breadth_first:
+        if reorder:
             run("python3", REORDER, ordered_input, tree)
         build_time[variant.name] = time.perf_counter() - started
     if grouped_starts:
@@ -584,17 +609,23 @@ def prepare(args, source, work, report):
             for name, path in refinement_logs:
                 log.write(f"\nvariant={name}\n{path.read_text()}")
     preparation_time = time.perf_counter() - preparation_start - sum(build_time.values())
-    (report / "inputs.json").write_text(json.dumps({
+    tree_hashes = {variant.name: digest(work / f"{variant.name}.bvh") for variant in args.variants}
+    for variant in args.variants:
+        if variant.treelet_regroup:
+            reference = args.regroup_starts[variant.name]
+            if training_inputs["grouped_refine_starts"][variant.name]["sha256"] != tree_hashes[reference]:
+                raise ValueError(f"{work.name}: {variant.name} must start from the unedited {reference} tree")
+    inputs = {
         "base_tree": str(base.resolve()), "base_sha256": base_sha,
         "input_sha256": base_sha if source == base else digest(source),
         "profile_rays_sha256": digest(rays),
         "training_seed": args.training_seed, "profile_seed": args.seed,
         "profile_ray_kind": args.ray_kind,
         "preparation_seconds": preparation_time, "build_seconds": build_time,
-        "trees_sha256": {variant.name: digest(work / f"{variant.name}.bvh") for variant in args.variants},
+        "trees_sha256": tree_hashes,
         "traversal_sha256": {variant.name: traversal_digest(work / f"{variant.name}.bvh") for variant in args.variants},
         **training_inputs,
-    }, indent=2) + "\n")
+    }
     if args.verify:
         verify_rays = work / "verify.rays"
         run(args.bin / "raygen", base, verify_rays, "32768", str(args.seed + 1), "--kind", args.ray_kind, *camera)
@@ -605,7 +636,12 @@ def prepare(args, source, work, report):
         header = bytearray(contents[:32])
         struct.pack_into("<I", header, 12, count)
         sample = (records[(2 * i + 1) * len(records) // (2 * count)] for i in range(count))
-        (work / "bruteforce.rays").write_bytes(header + b"".join(sample))
+        brute_rays = work / "bruteforce.rays"
+        brute_rays.write_bytes(header + b"".join(sample))
+        inputs.update(verification_seed=args.seed + 1, verification_ray_count=32768,
+                      verification_rays_sha256=digest(verify_rays), brute_force_ray_count=count,
+                      brute_force_rays_sha256=digest(brute_rays))
+    (report / "inputs.json").write_text(json.dumps(inputs, indent=2) + "\n")
     return rays
 
 
@@ -746,8 +782,20 @@ def main():
     if not 1 <= args.profile_rounds <= args.rounds:
         parser.error("profile rounds must be between one and the number of timing rounds")
     args.variants = list(variants(args.leaf_cap, args.tau, args.compact))
+    args.regroup_starts = {}
+    frozen_regroup = False
     if args.configurations:
-        args.variants = configured_variants(args.configurations)
+        configuration = json.loads(args.configurations.read_text())
+        args.variants = configured_variants(args.configurations, configuration)
+        frozen_regroup = isinstance(configuration, dict) and configuration.get("study") == "treelet_regroup"
+        if frozen_regroup:
+            if (not configuration.get("calibration_passed") or args.seed not in configuration["confirmation_seeds"] or
+                    (args.rays, args.refine_ray_count, args.profile_rounds, args.rounds, args.ray_kind) !=
+                    (1_000_000, 131072, 7, 9, "bounce")):
+                parser.error("frozen treelet confirmation requires its held-out seeds, ray counts, and paired rounds")
+            if any(digest(args.bin / binary) != configuration[f"{binary}_sha256"]
+                   for binary in ("bvhtrace", "bvhbuild", "bvhrefine")):
+                parser.error("frozen treelet confirmation requires the calibrated binaries")
         names = {variant.name for variant in args.variants}
         if not names or len(names) != len(args.variants) or any(not name or Path(name).name != name for name in names):
             parser.error("configuration names must be unique, nonempty file stems")
@@ -787,6 +835,18 @@ def main():
                 parser.error(f"{variant.name}: spill_aware must be a boolean")
             if variant.spill_aware and not (variant.grouped_refine and variant.subtree_merge_limit):
                 parser.error(f"{variant.name}: spill-aware ranking requires grouped subtree merging")
+            if type(variant.treelet_regroup) is not bool:
+                parser.error(f"{variant.name}: treelet_regroup must be a boolean")
+            if variant.treelet_regroup:
+                if (not variant.grouped_refine or variant.objective != "msah4" or variant.compact_refine or
+                        variant.batch_edits != 1 or variant.subtree_merge_limit or variant.refine_leaf_cap is not None):
+                    parser.error(f"{variant.name}: treelet regrouping requires grouped MSAH replay and fixed search options")
+                references = [other.name for other in args.variants
+                              if other.build_settings() == variant.refinement_start_settings() and
+                              other.traversal_flags() == variant.traversal_flags()]
+                if not references:
+                    parser.error(f"{variant.name}: include its unedited MSAH tree with the same traversal settings")
+                args.regroup_starts[variant.name] = references[0]
             if variant.refine_mib is not None and variant.compact_cost and not (variant.compact_refine or
                                                                                variant.grouped_refine):
                 parser.error("FP32 replay requires a full-precision starting build")
@@ -802,6 +862,8 @@ def main():
                                                         variant.grouped_dense_gpu and variant.breadth_first and
                                                         variant.lazy_stack):
                 parser.error(f"{variant.name}: leaf ordering requires a saved compact, grouped, BFS, lazy-stack tree")
+    treelet_run = bool(args.regroup_starts)
+    args.verify = args.verify or treelet_run
     offline_seeds = set()
     if any(variant.grouped_refine for variant in args.variants):
         offline_seeds.update((REFINE_RANKING_SEED, REFINE_SELECTION_SEED))
@@ -812,7 +874,7 @@ def main():
     if args.seed in offline_seeds or (args.verify and args.seed + 1 in offline_seeds):
         parser.error("grouped refinement and leaf ordering require samples independent of profiling and verification rays")
     confirmation_run = any(variant.name == "finalist" for variant in args.variants)
-    args.record_clocks = args.record_clocks or confirmation_run
+    args.record_clocks = args.record_clocks or confirmation_run or frozen_regroup
     scenes = {}
     for entry in args.scene:
         name, separator, path = entry.partition("=")
@@ -841,6 +903,8 @@ def main():
     (args.output / "run.json").write_text(json.dumps({
         "gpu": gpu.strip(), "metric": metric, "normalized_metric": ALIASES.get(metric, metric),
         "profiling_metrics": metrics, "ray_kind": args.ray_kind, "record_clocks": args.record_clocks,
+        "seed": args.seed, "rays": args.rays, "profile_rounds": args.profile_rounds, "timing_rounds": args.rounds,
+        "verify": args.verify,
         "revision": run("git", "rev-parse", "HEAD").strip(),
         "bvhtrace_sha256": digest(args.bin / "bvhtrace"),
         "bvhbuild_sha256": digest(args.bin / "bvhbuild"),
@@ -858,7 +922,7 @@ def main():
             report.mkdir()
             rays = prepare(args, source, work, report)
             print(f"{name}: prepared {len(args.variants)} builds", flush=True)
-            if confirmation_run:
+            if confirmation_run or treelet_run:
                 base = work / "sah2.bvh" if source.suffix == ".obj" else source
                 trees = [work / f"{variant.name}.bvh" for variant in args.variants]
                 (report / "geometry-validation.log").write_text(run("python3", VALIDATOR, base, *trees))

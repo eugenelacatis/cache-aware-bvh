@@ -904,6 +904,134 @@ static void testReplayRefinementCoverage() {
     }
 }
 
+static void testTreeletRegroup() {
+    const std::array<float, 16> centers{0, 2, 4, 6, 14, 22, 32, 100, 200, 300,
+                                        5.3f, 6.7f, 7.4f, 31.3f, 32.7f, 33.4f};
+    const Box scene{{-1, -1, 0}, {301, 1, 0}};
+    const Box incoming{{-0.3f, -1, 0}, {34, 1, 0}};
+    std::vector<Node4> nodes(5);
+    std::vector<Box> triangleBounds;
+    std::vector<unsigned char> triangles(centers.size() * leafSectors(1) * kSectorBytes, 0);
+    auto leafRef = [](uint32_t id) { return makeLeafRef(id * leafSectors(1), 1); };
+    for (uint32_t id = 0; id < centers.size(); ++id) {
+        const float x = centers[id];
+        triangleBounds.push_back({{x - 0.2f, -1, 0}, {x + 0.2f, 1, 0}});
+        const Triangle triangle{{x - 0.2f, -1, 0}, {x + 0.2f, -1, 0}, {x, 1, 0}, id, {}};
+        std::memcpy(triangles.data() + refLeafSector(leafRef(id)) * kSectorBytes, &triangle, sizeof(triangle));
+    }
+    auto setLeaf = [&](uint32_t node, int slot, uint32_t id) {
+        nodes[node].child[slot] = leafRef(id);
+        nodes[node].box[slot] = triangleBounds[id];
+    };
+    nodes[0].child[0] = 1;
+    nodes[0].box[0] = incoming;
+    for (int slot = 1; slot < 4; ++slot) setLeaf(0, slot, 6 + slot);
+
+    nodes[1].child[0] = 2;
+    nodes[1].box[0] = {{5.1f - 1e-6f, -1, 0}, {7.6f + 1e-6f, 1, 0}};
+    nodes[1].child[1] = 3;
+    nodes[1].box[1] = {{-0.2f, -1, 0}, {33.7f, 1, 0}};
+    setLeaf(1, 2, 4);
+    setLeaf(1, 3, 5);
+    setLeaf(2, 0, 3);
+    setLeaf(4, 0, 6);
+    for (int slot = 1; slot < 4; ++slot) {
+        setLeaf(2, slot, 9 + slot);
+        setLeaf(4, slot, 12 + slot);
+    }
+    for (int slot = 0; slot < 3; ++slot) setLeaf(3, slot, slot);
+    nodes[3].child[3] = 4;
+    nodes[3].box[3] = {{31.0f, -1, 0}, {33.7f, 1, 0}};
+
+    auto input = makeTree<4>(nodes, triangles, centers.size(), scene, TreeKind::MsahCostCollapse,
+                             PSource::SurfaceArea, NAN);
+    input.bytes.push_back(0x5a);
+    std::vector<Ray> training, selection;
+    for (float x : centers) {
+        training.push_back({{x, 0, -2}, 0, {0, 0, 1}, 10});
+        selection.push_back({{x, 0, 2}, 0, {0, 0, -1}, 10});
+    }
+
+    RefineOptions legacy;
+    legacy.groupedReplay = true;
+    std::string error;
+    auto singleEdits = input;
+    CHECK(refineWide4(singleEdits, training, selection, 0, 1, error, legacy), "%s", error.c_str());
+    CHECK(singleEdits.bytes == input.bytes, "legacy edits cannot swap subtrees between two full nodes");
+
+    RefineOptions regroup;
+    regroup.treeletRegroup = true;
+    RefineStats stats;
+    auto refined = input;
+    if (!refineWide4(refined, training, selection, 0, 1, error, regroup, &stats)) {
+        CHECK(false, "%s", error.c_str());
+        return;
+    }
+    CHECK(stats.edits == 1 && stats.regroupEdits.size() == 1 && stats.finalMisses < stats.initialMisses,
+          "expected one two-level swap and a strict miss reduction, got %u edits and %llu to %llu misses",
+          stats.edits, static_cast<unsigned long long>(stats.initialMisses),
+          static_cast<unsigned long long>(stats.finalMisses));
+    CHECK(stats.finalWork.nodeVisits < stats.initialWork.nodeVisits &&
+          stats.finalWork.boxTests < stats.initialWork.boxTests &&
+          stats.finalWork.triangleTests == stats.initialWork.triangleTests &&
+          stats.finalSpills <= stats.initialSpills && stats.finalWork.peakStack <= stats.initialWork.peakStack,
+          "regrouping should avoid unnecessary node visits and preserve the work limits");
+    const auto* result = refined.nodes<4>();
+    const std::array<uint32_t, 4> expectedParent{2, leafRef(4), leafRef(5), 3};
+    const std::array<uint32_t, 4> expectedChild{4, leafRef(0), leafRef(1), leafRef(2)};
+    CHECK(std::equal(expectedParent.begin(), expectedParent.end(), result[1].child) &&
+          std::equal(expectedChild.begin(), expectedChild.end(), result[2].child),
+          "expected stable child order and breadth-first indices after the swap");
+    CHECK(std::memcmp(&result[0].box[0], &incoming, sizeof(Box)) == 0, "incoming parent bound changed");
+    CHECK(result[1].box[0].lo[0] == triangleBounds[0].lo[0] &&
+          result[1].box[0].hi[0] == nodes[1].box[0].hi[0], "regrouped child bound was not refitted");
+    CHECK(validateTree(refined, error), "%s", error.c_str());
+    CHECK(refined.header().nodeCount == nodes.size() && refined.bytes.size() == input.bytes.size() &&
+          std::memcmp(input.triSection(), refined.triSection(), input.bytes.size() - input.header().triOffset) == 0,
+          "regrouping changed the triangle section or node count");
+
+    std::vector<uint32_t> coverage;
+    const auto containsBox = [](const Box& outer, const Box& inner) {
+        for (int axis = 0; axis < 3; ++axis) {
+            if (outer.lo[axis] > inner.lo[axis] || outer.hi[axis] < inner.hi[axis]) return false;
+        }
+        return true;
+    };
+    for (uint32_t node = 0; node < refined.header().nodeCount; ++node) {
+        for (int slot = 0; slot < 4 && !refIsEmpty(result[node].child[slot]); ++slot) {
+            const uint32_t ref = result[node].child[slot];
+            const Box& box = result[node].box[slot];
+            if (refIsLeaf(ref)) {
+                const uint32_t id = leafTriangles(refined.triSection(), ref)->id;
+                CHECK(id < centers.size() && ref == leafRef(id) && containsBox(box, triangleBounds[id]),
+                      "a leaf's original primitive or its conservative bound changed");
+                coverage.push_back(id);
+            } else {
+                for (int child = 0; child < 4; ++child) {
+                    if (refIsEmpty(result[ref].child[child])) break;
+                    CHECK(containsBox(box, result[ref].box[child]), "internal bound excludes a subtree");
+                }
+            }
+        }
+    }
+    std::sort(coverage.begin(), coverage.end());
+    CHECK(coverage.size() == centers.size(), "regrouped tree lost primitive coverage");
+    for (uint32_t id = 0; id < coverage.size(); ++id) CHECK(coverage[id] == id, "repeated or missing primitive");
+    for (const Ray& ray : selection) {
+        const Hit before = traceClosest<4>(input.nodes<4>(), input.triSection(), scene, ray);
+        const Hit after = traceClosest<4>(result, refined.triSection(), scene, ray);
+        CHECK(before.triId == after.triId && before.t == after.t, "regrouping changed a closest hit");
+    }
+
+    auto repeated = input;
+    CHECK(refineWide4(repeated, training, selection, 0, 1, error, regroup), "%s", error.c_str());
+    CHECK(repeated.bytes == refined.bytes, "the same rays must generate the same tree bytes");
+    auto untouched = input;
+    CHECK(refineWide4(untouched, training, selection, 1024, 1, error, regroup, &stats), "%s", error.c_str());
+    CHECK(stats.initialMisses == 0 && stats.candidates > 0 && stats.edits == 0 && untouched.bytes == input.bytes,
+          "when no candidate can improve the warm cache, return the original bytes");
+}
+
 static void testGroupedReplaySharedSectors() {
     const Box scene{{-1, -1, 0}, {13, 1, 0}};
     Node4 root{};
@@ -1083,6 +1211,7 @@ int main(int argc, char** argv) {
     testRayGroupReuse();
     testReferenceCollapseEnumeration();
     testReplayRefinementCoverage();
+    testTreeletRegroup();
     testGroupedReplaySharedSectors();
     testSpillAwareRefinement();
     std::printf("T8 constructive strict gap\n");

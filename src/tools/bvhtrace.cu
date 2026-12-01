@@ -23,6 +23,10 @@
 #include "packed_triangles.h"
 #include "traverse.h"
 
+#ifdef CABVH_TRACE_REGISTER_CHILD_ORDER
+#include "ordered_children.cuh"
+#endif
+
 namespace {
 
 constexpr int kTraceBlock = 128;
@@ -32,6 +36,14 @@ constexpr int kTraceShortStack = CABVH_TRACE_SHORT_STACK_SLOTS;
 constexpr int kTraceShortStack = kShortStack;
 #endif
 static_assert(kTraceShortStack > 0 && kTraceShortStack < kMaxStack);
+
+template <int W>
+using GpuChildOrder =
+#ifdef CABVH_TRACE_REGISTER_CHILD_ORDER
+    std::conditional_t<W == 4, RegisterChildOrder4, void>;
+#else
+    void;
+#endif
 
 }  // namespace
 
@@ -48,11 +60,11 @@ __global__ void bvhTraceKernel(const Node* __restrict__ nodes,
     if constexpr (LazyStack) {
         LazyShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x};
         NoProbe probe;
-        hits[i] = traverseWithStack<W, AllHit, Record>(nodes, triSection, sceneBox, rays[i], probe, stack);
+        hits[i] = traverseWithStack<W, AllHit, Record, GpuChildOrder<W>>(nodes, triSection, sceneBox, rays[i], probe, stack);
     } else {
         ShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
         NoProbe probe;
-        hits[i] = traverseWithStack<W, AllHit, Record>(nodes, triSection, sceneBox, rays[i], probe, stack);
+        hits[i] = traverseWithStack<W, AllHit, Record, GpuChildOrder<W>>(nodes, triSection, sceneBox, rays[i], probe, stack);
     }
 }
 
@@ -69,12 +81,12 @@ __global__ void bvhCountKernel(const Node* __restrict__ nodes,
     if constexpr (LazyStack) {
         LazyShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x};
         CountProbe probe;
-        traverseWithStack<W, AllHit, Record>(nodes, triSection, sceneBox, rays[i], probe, stack);
+        traverseWithStack<W, AllHit, Record, GpuChildOrder<W>>(nodes, triSection, sceneBox, rays[i], probe, stack);
         stats[i] = probe.stats;
     } else {
         ShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
         CountProbe probe;
-        traverseWithStack<W, AllHit, Record>(nodes, triSection, sceneBox, rays[i], probe, stack);
+        traverseWithStack<W, AllHit, Record, GpuChildOrder<W>>(nodes, triSection, sceneBox, rays[i], probe, stack);
         stats[i] = probe.stats;
     }
 }

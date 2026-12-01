@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from run_matched_bvh4 import Variant, digest as digest_tree, run, traversal_digest
+from run_matched_bvh4 import REFINE_RANKING_SEED, REFINE_SELECTION_SEED, Variant, digest as digest_tree, run, traversal_digest
 
 
 CALIBRATION = ("t8_small", "t8_large", "bistro_exterior")
@@ -22,6 +22,12 @@ EVALUATION = ("dragon", "dragon_2x2x2", "sponza", "sponza_2x2x1", "sponza_large"
 CONFIRM_SEEDS = (104789, 104801, 104803)
 METRICS = ("dram_read_bytes", "mean_ms")
 INTERIM_TRAFFIC_TARGET_PCT = 3.0
+TREELET_CALIBRATION_SEED = 104759
+TREELET_CONFIRMATION_SEEDS = (106001, 106013, 106027)
+TREELET_CANDIDATE = "treelet_cache24"
+TREELET_CONTROLS = ("tuned_msah4", "treelet_cold")
+TREELET_VARIANTS = (*TREELET_CONTROLS, TREELET_CANDIDATE, "mem4_tau_0_1")
+TREELET_BINARIES = ("bvhtrace_sha256", "bvhbuild_sha256", "bvhrefine_sha256")
 
 
 def load_rows(directory):
@@ -495,13 +501,173 @@ def camera(directories, output):
     print(f"Camera comparison complete across {len(EVALUATION)} scenes (descriptive medians from seed {seed})")
 
 
+def treelet_study(directories, output, frozen=None):
+    confirm = frozen is not None
+    scenes = EVALUATION if confirm else CALIBRATION
+    seeds = TREELET_CONFIRMATION_SEEDS if confirm else (TREELET_CALIBRATION_SEED,)
+    profile_rounds, timing_rounds = (7, 9) if confirm else (3, 3)
+    manifests = matched_run_metadata(directories)
+    ordered_runs = {manifest["seed"]: (directory, manifest) for directory, manifest in zip(directories, manifests)}
+    if set(ordered_runs) != set(seeds) or len(directories) != len(seeds):
+        raise ValueError(f"treelet study requires exactly one run for each seed {seeds}")
+    first_manifest = ordered_runs[seeds[0]][1]
+    configuration = {key: first_manifest[key] for key in (*TREELET_BINARIES, "variants", "normalized_metric")}
+    variants = {item["name"]: Variant(**item) for item in configuration["variants"]}
+    if set(variants) != set(TREELET_VARIANTS) or len(configuration["variants"]) != len(TREELET_VARIANTS):
+        raise ValueError("treelet study requires tuned MSAH, node-only mem4, and both search arms")
+    start = variants["tuned_msah4"]
+    expected = {
+        TREELET_CANDIDATE: replace(start, name=TREELET_CANDIDATE, refine_mib=24, grouped_refine=True, treelet_regroup=True),
+        "treelet_cold": replace(start, name="treelet_cold", refine_mib=0, grouped_refine=True, treelet_regroup=True),
+        "mem4_tau_0_1": replace(start, name="mem4_tau_0_1", objective="mem4", tau="0.1", node_reuse_only=True),
+    }
+    if (start.objective != "msah4" or start.build_settings() != start.refinement_start_settings() or
+            not start.breadth_first or start.traversal_flags() !=
+            ["--compact-nodes", "--grouped-dense-triangles", "--lazy-stack"] or
+            any(variants[name] != variant for name, variant in expected.items())):
+        raise ValueError("treelet study controls differ from the matched search and traversal settings")
+    if confirm:
+        frozen_settings = json.loads(frozen.read_text())
+        if (frozen_settings.get("study") != "treelet_regroup" or not frozen_settings.get("calibration_passed") or
+                any(frozen_settings.get(key) != value for key, value in configuration.items())):
+            raise ValueError("confirmation must use the treelet settings and binaries frozen after calibration")
+
+    first_inputs = {}
+    ray_hashes = defaultdict(set)
+    for seed in seeds:
+        directory, manifest = ordered_runs[seed]
+        if (any(manifest[key] != value for key, value in configuration.items()) or
+                (manifest["ray_kind"], manifest["rays"], manifest["profile_rounds"], manifest["timing_rounds"]) !=
+                ("bounce", 1_000_000, profile_rounds, timing_rounds) or not manifest["verify"]):
+            raise ValueError(f"run settings differ from the treelet study for seed {seed}")
+        for scene in scenes:
+            inputs = scene_metadata(directory, scene)
+            if (inputs["profile_seed"] != seed or inputs["verification_ray_count"] != 32768 or
+                    inputs["brute_force_ray_count"] != 256 or any(
+                        inputs["grouped_refine_starts"][name]["sha256"] != inputs["trees_sha256"][start.name]
+                        for name in (TREELET_CANDIDATE, "treelet_cold"))):
+                raise ValueError(f"unexpected start tree or verification sample for {scene}, seed {seed}")
+            for role, offline_seed in (("ranking", REFINE_RANKING_SEED), ("selection", REFINE_SELECTION_SEED)):
+                sample = inputs["grouped_refine_samples"][role]
+                if (sample["seed"], sample["ray_count"]) != (offline_seed, 131072):
+                    raise ValueError(f"unexpected {role} sample for {scene}, seed {seed}")
+            reference = first_inputs.setdefault(scene, inputs)
+            for key in ("base_sha256", "trees_sha256", "grouped_refine_samples"):
+                if inputs[key] != reference[key]:
+                    raise ValueError(f"treelet confirmation changed {key} between seeds for {scene}")
+            ray_sha = inputs["profile_rays_sha256"]
+            if ray_sha in ray_hashes[scene]:
+                raise ValueError(f"treelet study reused profiling rays for {scene}")
+            ray_hashes[scene].add(ray_sha)
+
+    lookup = keyed(row for directory in directories for row in load_rows(directory))
+    expected_keys = {(scene, name, seed, index) for scene in scenes for name in TREELET_VARIANTS
+                     for seed in seeds for index in range(1, timing_rounds + 1)}
+    if lookup.keys() != expected_keys:
+        missing = sorted(expected_keys - lookup.keys())
+        raise ValueError(f"incomplete treelet pairs or unexpected rows, missing {missing[:4]}. Check verification logs")
+    for key, row in lookup.items():
+        profile = key[-1] <= profile_rounds
+        if (int(row["rays"]) != 1_000_000 or not float(row["mean_ms"]) > 0 or
+                bool(row["dram_read_bytes"]) != profile or (profile and not int(row["dram_read_bytes"]) > 0)):
+            raise ValueError(f"incomplete or invalid treelet measurement {key}")
+
+    output.mkdir(parents=True, exist_ok=True)
+    effects = {}
+    with (output / "paired_effects.csv").open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("scene", "baseline", "metric", "change_pct", "low_95_pct", "high_95_pct"))
+        for scene in scenes:
+            for baseline in TREELET_CONTROLS:
+                for metric, rounds in zip(METRICS, (profile_rounds, timing_rounds)):
+                    if confirm:
+                        effect = paired_effect(lookup, scene, TREELET_CANDIDATE, baseline, metric, rounds, seeds)
+                    else:
+                        ratios = (float(lookup[scene, TREELET_CANDIDATE, seeds[0], i][metric]) /
+                                  float(lookup[scene, baseline, seeds[0], i][metric]) for i in range(1, rounds + 1))
+                        effect = (100 * (statistics.median(ratios) - 1), None, None)
+                    effects[scene, baseline, metric] = effect
+                    writer.writerow((scene, baseline, metric, *effect))
+
+    gate_baselines = (start.name,) if confirm else TREELET_CONTROLS
+    traffic_scenes = PRIMARY if confirm else ("bistro_exterior",)
+    traffic = all(effects[scene, name, METRICS[0]][0] <= -INTERIM_TRAFFIC_TARGET_PCT and
+                  (not confirm or effects[scene, name, METRICS[0]][2] < 0)
+                  for scene in traffic_scenes for name in gate_baselines)
+    time_index = 2 if confirm else 0
+    speed = all(effects[scene, name, METRICS[1]][time_index] <= 1 for scene in scenes for name in gate_baselines)
+    passed = traffic and speed
+    (output / "decision.json").write_text(json.dumps({
+        "passed": passed, "traffic_passed": traffic, "speed_passed": speed,
+        "traffic_target_pct": INTERIM_TRAFFIC_TARGET_PCT, "gate_baselines": gate_baselines, "seeds": seeds,
+        "run_directories": [str(directory.resolve()) for directory in directories],
+    }, indent=2) + "\n")
+    if passed and not confirm:
+        (output / "frozen.json").write_text(json.dumps({
+            "study": "treelet_regroup", "calibration_passed": True, "confirmation_seeds": TREELET_CONFIRMATION_SEEDS,
+            **configuration,
+        }, indent=2) + "\n")
+
+    aggregate = statistics.mean if confirm else statistics.median
+    with (output / "workloads.csv").open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("scene", "variant", "dram_bytes_per_ray", "kernel_ms", "boxes_per_ray", "triangles_per_ray",
+                         "gpu_bvh_bytes", "offline_build_seconds"))
+        for scene in scenes:
+            for name in TREELET_VARIANTS:
+                samples = [lookup[scene, name, seed, index] for seed in seeds for index in range(1, timing_rounds + 1)]
+                traffic_per_ray = aggregate(int(row["dram_read_bytes"]) / int(row["rays"])
+                                            for row in samples if row["dram_read_bytes"])
+                writer.writerow((scene, name, traffic_per_ray, *(aggregate(float(row[metric]) for row in samples)
+                                for metric in ("mean_ms", "boxes_per_ray", "tris_tested_per_ray")),
+                                samples[0]["tree_bytes"], first_inputs[scene]["build_seconds"][name]))
+
+    stage = "confirmation" if confirm else "calibration"
+    with (output / "summary.md").open("w") as handle:
+        handle.write(f"# RTX 5070 treelet regrouping {stage}\n\n")
+        handle.write(f"Treelet regrouping **{'passed' if passed else 'missed'}** the {stage} gate. "
+                     f"Traffic {'passed' if traffic else 'fell short'} and timing "
+                     f"{'passed' if speed else 'fell short'}.\n\n")
+        if confirm:
+            handle.write("Each estimate weights seeds equally and gives a paired 95% bootstrap interval.\n\n")
+        else:
+            handle.write("Changes are medians of three within-round comparisons with one million bounce rays each. "
+                         "Calibration requires 3% fewer Bistro DRAM bytes per ray and a kernel-time increase "
+                         "of at most 1% on every scene against both controls.\n\n")
+            for name in TREELET_CONTROLS:
+                shortfall = INTERIM_TRAFFIC_TARGET_PCT + effects["bistro_exterior", name, METRICS[0]][0]
+                if shortfall > 0:
+                    handle.write(f"Bistro fell {shortfall:.2f} percentage points short against {name}.\n\n")
+            identical = [scene for scene in scenes if len({first_inputs[scene]["trees_sha256"][name]
+                                                          for name in (*TREELET_CONTROLS, TREELET_CANDIDATE)}) == 1]
+            if identical:
+                handle.write(f"Both searches returned byte-identical tuned MSAH trees on {', '.join(identical)}. "
+                             "The measured DRAM variation there occurred on identical tree and ray bytes.\n\n")
+            if not passed:
+                handle.write("The study stopped at calibration.\n\n")
+        for name in TREELET_CONTROLS:
+            handle.write(f"## Against {name}\n\n"
+                         "| Scene | DRAM bytes per ray change | Kernel-time change |\n"
+                         "| --- | ---: | ---: |\n")
+            for scene in scenes:
+                fmt = "{:+.2f}% [{:+.2f}%, {:+.2f}%]" if confirm else "{:+.2f}%"
+                dram, timing = (fmt.format(*effects[scene, name, metric]) for metric in METRICS)
+                handle.write(f"| {scene} | {dram} | {timing} |\n")
+            handle.write("\n")
+        handle.write("Offline build times reflect work performed in the measured run. Reused trees have zero build time.\n\n")
+        handle.write("[Paired effects](paired_effects.csv) · [Per-variant measurements](workloads.csv) · "
+                     "[Gate decision](decision.json)\n")
+    print(f"Treelet {stage}: {'pass' if passed else 'miss'} (traffic={traffic}, timing={speed})")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("select", "confirm", "camera"))
+    parser.add_argument("mode", choices=("select", "confirm", "camera", "treelet-calibrate", "treelet-confirm"))
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--confirmation-seeds", nargs=3, type=int, default=CONFIRM_SEEDS)
     parser.add_argument("--traffic-target-pct", type=float, default=INTERIM_TRAFFIC_TARGET_PCT)
     parser.add_argument("--representation-ablation", action="store_true", help="verify the MSAH tree stays identical")
+    parser.add_argument("--frozen", type=Path, help="treelet configuration frozen by treelet-calibrate")
     parser.add_argument("runs", nargs="+", type=Path)
     args = parser.parse_args()
     if not 0 < args.traffic_target_pct < 100:
@@ -510,6 +676,12 @@ def main():
         select(args.runs, args.output, args.traffic_target_pct)
     elif args.mode == "camera":
         camera(args.runs, args.output)
+    elif args.mode == "treelet-calibrate":
+        treelet_study(args.runs, args.output)
+    elif args.mode == "treelet-confirm":
+        if args.frozen is None:
+            parser.error("treelet-confirm requires --frozen from a passing calibration")
+        treelet_study(args.runs, args.output, args.frozen)
     else:
         if len(set(args.confirmation_seeds)) != 3 or any(seed <= 0 for seed in args.confirmation_seeds):
             parser.error("confirmation requires three distinct positive seeds")

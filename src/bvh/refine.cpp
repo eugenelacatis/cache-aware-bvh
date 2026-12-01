@@ -1,9 +1,11 @@
 #include "refine.h"
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 #include <cstring>
 #include <optional>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -23,6 +25,17 @@ struct GroupedReplayLayout {
     std::unordered_map<uint32_t, uint32_t> leafByteOffsets;
     uint32_t triangleSectors = 0;
 };
+
+std::vector<uint32_t> breadthFirstNodes(const Node4* nodes, uint32_t count) {
+    std::vector<uint32_t> order{0};
+    order.reserve(count);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        for (uint32_t ref : nodes[order[i]].child) {
+            if (!refIsLeaf(ref)) order.push_back(ref);
+        }
+    }
+    return order;
+}
 
 std::optional<GroupedReplayLayout> groupedReplayLayout(const TreeFile& tree) {
     const auto& header = tree.header();
@@ -47,15 +60,8 @@ std::optional<GroupedReplayLayout> groupedReplayLayout(const TreeFile& tree) {
         }
     }
     layout.nodeOrder.resize(header.nodeCount);
-    std::vector<uint32_t> queue{0};
-    queue.reserve(header.nodeCount);
-    for (std::size_t i = 0; i < queue.size(); ++i) {
-        const uint32_t node = queue[i];
-        layout.nodeOrder[node] = static_cast<uint32_t>(i);
-        for (uint32_t ref : original[node].child) {
-            if (!refIsLeaf(ref)) queue.push_back(ref);
-        }
-    }
+    const auto order = breadthFirstNodes(original, header.nodeCount);
+    for (uint32_t i = 0; i < header.nodeCount; ++i) layout.nodeOrder[order[i]] = i;
     return layout;
 }
 
@@ -145,6 +151,7 @@ struct ReplayProbe {
 
     uint32_t requests(uint32_t ref) const { return sectorCount[firstSector(ref)]; }
     uint32_t observedMisses(uint32_t ref) const { return missCount[firstSector(ref)]; }
+    RefineWork work() const { return {nodeVisits, boxes, triangles, peakStack}; }
 };
 
 struct ReplayStack : LocalStack {
@@ -166,7 +173,7 @@ struct ReplayStack : LocalStack {
 
 template <class Node>
 bool replayNodes(const TreeFile& tree, const Node* nodes, const std::vector<Ray>& rays, ReplayProbe& probe,
-                 const std::vector<Hit>* expected) {
+                 const std::vector<Hit>* expected, bool exactDistance) {
     ReplayStack stack(probe);
     // Replay twice so the reported costs use a warm cache, as the GPU run does.
     for (int pass = 0; pass < 2; ++pass) {
@@ -176,8 +183,10 @@ bool replayNodes(const TreeFile& tree, const Node* nodes, const std::vector<Ray>
             if (pass == 1 && expected) {
                 const Hit reference = (*expected)[i];
                 // Coincident triangles can have different IDs, as in bvhtrace --verify.
+                const bool differentDistance = exactDistance ? hit.t != reference.t
+                    : std::fabs(hit.t - reference.t) > 1e-4f * std::max(1.0f, std::fabs(reference.t));
                 if ((hit.triId == UINT32_MAX) != (reference.triId == UINT32_MAX) ||
-                    std::fabs(hit.t - reference.t) > 1e-4f * std::max(1.0f, std::fabs(reference.t))) return false;
+                    differentDistance) return false;
             }
         }
         if (pass == 0) {
@@ -195,14 +204,14 @@ bool replayNodes(const TreeFile& tree, const Node* nodes, const std::vector<Ray>
 }
 
 bool replay(const TreeFile& tree, const std::vector<Ray>& rays, ReplayProbe& probe, bool compact, bool grouped,
-            const std::vector<Hit>* expected = nullptr) {
+            const std::vector<Hit>* expected = nullptr, bool exactDistance = false) {
     if (grouped && !probe.grouped) return false;
-    if (!compact) return replayNodes(tree, tree.nodes<4>(), rays, probe, expected);
+    if (!compact) return replayNodes(tree, tree.nodes<4>(), rays, probe, expected, exactDistance);
     std::vector<CompactNode4> encoded(tree.header().nodeCount);
     for (std::size_t i = 0; i < encoded.size(); ++i) {
         if (!encodeNode(tree.nodes<4>()[i], encoded[i])) return false;
     }
-    return replayNodes(tree, encoded.data(), rays, probe, expected);
+    return replayNodes(tree, encoded.data(), rays, probe, expected, exactDistance);
 }
 
 struct Child {
@@ -239,7 +248,7 @@ Box join(const Box& a, const Box& b) {
     return result;
 }
 
-enum class Action { Inline, Promote, Demote, Split, Merge, CollapseSubtree };
+enum class Action { Inline, Promote, Demote, Split, Merge, CollapseSubtree, Regroup };
 
 struct Edit {
     Action action;
@@ -247,7 +256,194 @@ struct Edit {
     std::size_t child;
     std::size_t other;
     double score;
+    double boxWork = 0.0;
+    float regroupedP = 0.0f;
 };
+
+struct TreeletFrontier {
+    std::array<Child, 7> entries;
+    uint32_t siblings = 0;
+    uint32_t size = 0;
+};
+
+TreeletFrontier treeletFrontier(const Node4& parent, std::size_t slot, const Node4& child) {
+    TreeletFrontier result{};
+    for (std::size_t i = 0; i < 4 && !refIsEmpty(parent.child[i]); ++i) {
+        if (i != slot) result.entries[result.size++] = {parent.box[i], parent.child[i], parent.p[i]};
+    }
+    result.siblings = result.size;
+    for (std::size_t i = 0; i < 4 && !refIsEmpty(child.child[i]); ++i) {
+        result.entries[result.size++] = {child.box[i], child.child[i], child.p[i]};
+    }
+    return result;
+}
+
+Box regroupedBound(const TreeletFrontier& frontier, uint32_t mask) {
+    Box bound = frontier.entries[static_cast<std::size_t>(__builtin_ctz(mask))].box;
+    for (mask &= mask - 1; mask; mask &= mask - 1) {
+        bound = join(bound, frontier.entries[static_cast<std::size_t>(__builtin_ctz(mask))].box);
+    }
+    return bound;
+}
+
+double surfaceArea(const Box& box) {
+    const double x = double(box.hi[0]) - box.lo[0];
+    const double y = double(box.hi[1]) - box.lo[1];
+    const double z = double(box.hi[2]) - box.lo[2];
+    return 2.0 * (x * y + y * z + z * x);
+}
+
+bool contains(const Box& outer, const Box& inner) {
+    for (int axis = 0; axis < 3; ++axis) {
+        if (!(outer.lo[axis] <= inner.lo[axis] && inner.hi[axis] <= outer.hi[axis])) return false;
+    }
+    return true;
+}
+
+std::vector<std::vector<Edit>> regroupBatches(const TreeFile& tree, const ReplayProbe& observed,
+                                             bool cacheAware, std::size_t rayCount) {
+    constexpr uint32_t maxDepth = (kMaxStack - 1) / 3;
+    constexpr std::size_t maxBatch = 1024;
+    const auto& header = tree.header();
+    const Node4* nodes = tree.nodes<4>();
+    const auto order = breadthFirstNodes(nodes, header.nodeCount);
+    struct Subtree {
+        const Box* incoming = nullptr;
+        uint32_t depth = 1;
+        uint32_t height = 1;
+    };
+    std::vector<Subtree> info(header.nodeCount);
+    info[0].incoming = &header.sceneBox;
+    for (uint32_t node : order) {
+        for (int slot = 0; slot < 4; ++slot) {
+            const uint32_t ref = nodes[node].child[slot];
+            if (!refIsLeaf(ref)) info[ref] = {&nodes[node].box[slot], info[node].depth + 1, 1};
+        }
+    }
+    for (auto it = order.rbegin(); it != order.rend(); ++it) {
+        for (uint32_t ref : nodes[*it].child) {
+            if (!refIsLeaf(ref)) info[*it].height = std::max(info[*it].height, info[ref].height + 1);
+        }
+    }
+
+    const bool usesSurfaceArea = header.pSource == uint32_t(PSource::SurfaceArea);
+    const double sceneArea = surfaceArea(header.sceneBox);
+    auto ranksBefore = [nodes](const Edit& a, const Edit& b) {
+        if (a.score != b.score) return a.score > b.score;
+        if (a.boxWork != b.boxWork) return a.boxWork < b.boxWork;
+        return std::tie(a.parent, nodes[a.parent].child[a.child], a.other) <
+               std::tie(b.parent, nodes[b.parent].child[b.child], b.other);
+    };
+    std::vector<Edit> ranked;
+    ranked.reserve(header.nodeCount - 1);
+    for (uint32_t parent = 0; parent < header.nodeCount; ++parent) {
+        const Node4& outer = nodes[parent];
+        const Box& incoming = *info[parent].incoming;
+        const double parentVisits = observed.visits(parent);
+        const double parentArea = surfaceArea(incoming);
+        for (std::size_t slot = 0; slot < 4 && !refIsEmpty(outer.child[slot]); ++slot) {
+            const uint32_t child = outer.child[slot];
+            if (refIsLeaf(child)) continue;
+            const auto frontier = treeletFrontier(outer, slot, nodes[child]);
+            const uint32_t all = (1u << frontier.size) - 1;
+            if (!contains(incoming, regroupedBound(frontier, all))) continue;
+
+            uint32_t canDemote = all;
+            for (uint32_t i = 0; i < frontier.size; ++i) {
+                const uint32_t ref = frontier.entries[i].ref;
+                if (!refIsLeaf(ref) && info[parent].depth + 1 + info[ref].height > maxDepth) {
+                    canDemote &= ~(1u << i);
+                }
+            }
+            const uint32_t original = all ^ ((1u << frontier.siblings) - 1);
+            const uint32_t oldChildWidth = frontier.size - frontier.siblings;
+            const uint32_t oldParentWidth = frontier.siblings + 1;
+            const double oldArea = surfaceArea(outer.box[slot]);
+            const double oldVisits = observed.visits(child);
+            const double missFraction = cacheAware ? observed.missFraction(child) : 1.0;
+            std::optional<Edit> best;
+            for (uint32_t mask = 1; mask < all; ++mask) {
+                const uint32_t childWidth = std::bitset<7>(mask).count();
+                const uint32_t parentWidth = frontier.size - childWidth + 1;
+                if (mask == original || (mask & ~canDemote) || childWidth < 2 || childWidth > 4 ||
+                    parentWidth < 2 || parentWidth > 4) continue;
+
+                const double area = surfaceArea(regroupedBound(frontier, mask));
+                // A zero-area parent gives no spatial information for the fallback estimate.
+                const double visits = std::min(parentVisits, oldArea > 0 ? oldVisits * area / oldArea :
+                                               (parentArea > 0 ? parentVisits * area / parentArea : parentVisits));
+                const double savings = (oldVisits - visits) * observed.nodeSectors * missFraction;
+                const double boxWork = parentVisits * (double(parentWidth) - oldParentWidth) +
+                                       visits * childWidth - oldVisits * oldChildWidth;
+                const double probability = usesSurfaceArea ? (sceneArea > 0 ? area / sceneArea : 1.0)
+                                                          : visits / double(rayCount);
+                Edit proposal{Action::Regroup, parent, slot, mask, savings, boxWork, float(probability)};
+                if (!best || ranksBefore(proposal, *best)) best = proposal;
+            }
+            // Partitions of the same pair conflict, so only its best one can enter a greedy batch.
+            if (best) ranked.push_back(*best);
+        }
+    }
+    std::sort(ranked.begin(), ranked.end(), ranksBefore);
+
+    std::vector<bool> touched(header.nodeCount, false);
+    std::vector<Edit> greedy;
+    for (const auto& edit : ranked) {
+        const uint32_t child = nodes[edit.parent].child[edit.child];
+        if (touched[edit.parent] || touched[child]) continue;
+        touched[edit.parent] = touched[child] = true;
+        greedy.push_back(edit);
+        if (greedy.size() == maxBatch) break;
+    }
+    std::vector<std::vector<Edit>> batches;
+    std::size_t previousSize = 0;
+    for (std::size_t limit : {std::size_t(1), std::size_t(64), std::size_t(256), maxBatch}) {
+        const std::size_t size = std::min(limit, greedy.size());
+        if (size != previousSize) batches.emplace_back(greedy.begin(), greedy.begin() + size);
+        previousSize = size;
+    }
+    return batches;
+}
+
+TreeFile regroupedTree(const TreeFile& tree, const std::vector<Edit>& edits) {
+    TreeFile candidate = tree;
+    auto* nodes = reinterpret_cast<Node4*>(candidate.bytes.data() + tree.header().nodeOffset);
+    for (const auto& edit : edits) {
+        const Node4& parent = nodes[edit.parent];
+        const uint32_t child = parent.child[edit.child];
+        const auto frontier = treeletFrontier(parent, edit.child, nodes[child]);
+        const uint32_t mask = static_cast<uint32_t>(edit.other);
+        std::vector<Child> outer, inner;
+        for (uint32_t i = 0; i < frontier.size; ++i) {
+            const auto& edge = frontier.entries[i];
+            if (mask & (1u << i)) inner.push_back(edge);
+            else outer.push_back(edge);
+        }
+        // Retain the group edge's position relative to the surviving siblings.
+        // Promoted entries follow the original parent entries in their original order.
+        const auto before = std::bitset<7>(((1u << edit.child) - 1) & ~mask).count();
+        outer.insert(outer.begin() + before, {regroupedBound(frontier, mask), child, edit.regroupedP});
+        nodes[child] = makeNode(inner);
+        nodes[edit.parent] = makeNode(outer);
+    }
+    return candidate;
+}
+
+void orderRegroupedNodes(TreeFile& tree) {
+    const auto count = tree.header().nodeCount;
+    const Node4* nodes = tree.nodes<4>();
+    const auto order = breadthFirstNodes(nodes, count);
+    std::vector<uint32_t> indices(count);
+    for (uint32_t i = 0; i < count; ++i) indices[order[i]] = i;
+    std::vector<Node4> sorted(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        sorted[i] = nodes[order[i]];
+        for (uint32_t& ref : sorted[i].child) {
+            if (!refIsLeaf(ref)) ref = indices[ref];
+        }
+    }
+    std::memcpy(tree.bytes.data() + tree.header().nodeOffset, sorted.data(), sorted.size() * sizeof(Node4));
+}
 
 std::vector<Edit> shortlist(const TreeFile& tree, const ReplayProbe& training, uint32_t leafCap,
                             const RefineOptions& options) {
@@ -610,7 +806,13 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         error = "spill-aware ranking requires grouped subtree merging";
         return false;
     }
-    const bool compact = options.compactReplay || options.groupedReplay;
+    if (options.treeletRegroup && (options.compactReplay || options.observedRanking ||
+                                  options.batchEdits != 1 || options.subtreeMergeLimit)) {
+        error = "treelet regrouping uses grouped replay, observed ranking, and fixed batch sizes";
+        return false;
+    }
+    const bool grouped = options.groupedReplay || options.treeletRegroup;
+    const bool compact = options.compactReplay || grouped;
     std::vector<Hit> referenceHits;
     if (compact || options.batchEdits > 1) {
         referenceHits.reserve(selection.size());
@@ -624,9 +826,10 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
     uint64_t bestMisses, maxNodeVisits, maxBoxes, maxTriangles, maxSpills;
     uint32_t bestFootprint;
     int maxStack;
+    RefineStats outcome;
     {
-        ReplayProbe original(tree, capacitySectors, false, compact, options.groupedReplay);
-        if (!replay(tree, selection, original, compact, options.groupedReplay, expected)) {
+        ReplayProbe original(tree, capacitySectors, false, compact, grouped);
+        if (!replay(tree, selection, original, compact, grouped, expected, options.treeletRegroup)) {
             error = "replay could not encode the original tree or match its full-precision hits";
             return false;
         }
@@ -638,9 +841,9 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         if (options.subtreeMergeLimit && !options.spillAware) maxTriangles += maxTriangles / kSubtreeTriangleBudgetDivisor;
         maxSpills = original.spills;
         maxStack = original.peakStack;
+        outcome.initialWork = outcome.finalWork = original.work();
     }
 
-    RefineStats outcome;
     outcome.initialMisses = bestMisses;
     outcome.bestMissesBeforeWorkGuard = bestMisses;
     outcome.initialSectors = bestFootprint;
@@ -648,15 +851,17 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
     outcome.bestSpillsBeforeWorkGuard = maxSpills;
     uint64_t bestSpills = maxSpills;
     for (int round = 0; round < 4; ++round) {
-        ReplayProbe observed(tree, capacitySectors, true, compact, options.groupedReplay, options.spillAware);
-        if (!replay(tree, training, observed, compact, options.groupedReplay)) {
+        ReplayProbe observed(tree, capacitySectors, true, compact, grouped, options.spillAware);
+        if (!replay(tree, training, observed, compact, grouped)) {
             error = "replay could not encode the selected tree";
             return false;
         }
         TreeFile best;
-        uint32_t bestEditCount = 0;
+        const std::vector<Edit>* bestEdits = nullptr;
         uint64_t rankedSpills = 0;
-        const auto batches = options.subtreeMergeLimit
+        const auto batches = options.treeletRegroup
+            ? regroupBatches(tree, observed, capacitySectors != 0, training.size())
+            : options.subtreeMergeLimit
             ? subtreeBatches(tree, observed, leafCap, options.subtreeMergeLimit, rankedSpills)
             : candidates(tree, shortlist(tree, observed, leafCap, options), options.batchEdits);
         if (options.spillAware && round == 0) {
@@ -665,14 +870,14 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         }
         for (const auto& edits : batches) {
             ++outcome.candidates;
-            TreeFile candidate = editedTree(tree, edits);
+            TreeFile candidate = options.treeletRegroup ? regroupedTree(tree, edits) : editedTree(tree, edits);
             std::string candidateError;
             if (!validateTree(candidate, candidateError)) {
                 ++outcome.invalid;
                 continue;
             }
-            ReplayProbe cost(candidate, capacitySectors, false, compact, options.groupedReplay);
-            if (!replay(candidate, selection, cost, compact, options.groupedReplay, expected)) {
+            ReplayProbe cost(candidate, capacitySectors, false, compact, grouped);
+            if (!replay(candidate, selection, cost, compact, grouped, expected, options.treeletRegroup)) {
                 ++outcome.invalid;
                 continue;
             }
@@ -689,7 +894,7 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
             const bool extraMisses = options.spillAware && cost.misses > outcome.initialMisses;
             const bool extraTriangles = cost.triangles > maxTriangles;
             const bool extraTraversal = cost.boxes > maxBoxes || cost.spills > maxSpills ||
-                (options.groupedReplay && (cost.nodeVisits > maxNodeVisits || cost.peakStack > maxStack));
+                (grouped && (cost.nodeVisits > maxNodeVisits || cost.peakStack > maxStack));
             if (extraMisses || extraTriangles || extraTraversal) {
                 ++outcome.excessiveWork;
                 outcome.geometryGuardFailures += extraMisses;
@@ -700,18 +905,29 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
             bestMisses = cost.misses;
             bestSpills = cost.spills;
             bestFootprint = cost.sectorLimit;
-            bestEditCount = static_cast<uint32_t>(edits.size());
+            outcome.finalWork = cost.work();
+            bestEdits = &edits;
             best = std::move(candidate);
         }
-        if (best.bytes.empty()) break;
-        tree = std::move(best);
+        if (!bestEdits) break;
         ++outcome.rounds;
-        outcome.edits += bestEditCount;
+        outcome.edits += static_cast<uint32_t>(bestEdits->size());
+        if (options.treeletRegroup && stats) {
+            for (const auto& edit : *bestEdits) {
+                const uint32_t child = tree.nodes<4>()[edit.parent].child[edit.child];
+                TreeletRegroupEdit record{outcome.rounds, edit.parent, child, {}, {}};
+                std::copy_n(best.nodes<4>()[edit.parent].child, 4, record.parentChildren.begin());
+                std::copy_n(best.nodes<4>()[child].child, 4, record.childChildren.begin());
+                outcome.regroupEdits.push_back(record);
+            }
+        }
+        tree = std::move(best);
     }
+    if (options.treeletRegroup && outcome.edits) orderRegroupedNodes(tree);
     outcome.finalMisses = bestMisses;
     outcome.finalSpills = bestSpills;
     outcome.finalSectors = bestFootprint;
-    if (stats) *stats = outcome;
+    if (stats) *stats = std::move(outcome);
     error.clear();
     return true;
 }

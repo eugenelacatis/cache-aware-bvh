@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "bvh_io.h"
 
 constexpr uint32_t kMaxRefineBatchEdits = 64;
@@ -16,6 +18,24 @@ struct RefineOptions {
     uint32_t subtreeMergeLimit = 0;
     // Rank subtree merges by overflow pushes removed under grouped replay.
     bool spillAware = false;
+    // Repartition adjacent internal nodes under grouped replay without changing leaves.
+    bool treeletRegroup = false;
+};
+
+struct RefineWork {
+    uint64_t nodeVisits = 0;
+    uint64_t boxTests = 0;
+    uint64_t triangleTests = 0;
+    int peakStack = 0;
+};
+
+struct TreeletRegroupEdit {
+    uint32_t round;
+    // Node indices are those of the input tree, before the final breadth-first remap.
+    uint32_t parent;
+    uint32_t child;
+    std::array<uint32_t, 4> parentChildren;
+    std::array<uint32_t, 4> childChildren;
 };
 
 struct RefineStats {
@@ -38,6 +58,9 @@ struct RefineStats {
     uint32_t otherWorkGuardFailures = 0;
     uint64_t trainingSpills = 0;
     uint64_t rankedSpills = 0;  // Pushes attributed to the first training batch's disjoint subtrees.
+    RefineWork initialWork;
+    RefineWork finalWork;
+    std::vector<TreeletRegroupEdit> regroupEdits;
 };
 
 // Refines a 4-wide build with a bounded local search. The two ray samples

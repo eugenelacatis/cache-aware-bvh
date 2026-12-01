@@ -43,12 +43,18 @@ done
 HAS_NCU=0
 NCU_FAILURES=0
 if [[ "${RUN_NCU}" == "1" ]] && command -v ncu >/dev/null 2>&1; then
-    if ! NCU_AVAILABLE="$(ncu --query-metrics --devices 0 --query-metrics-mode all)" \
-        || ! NCU_METRICS="$(python3 "${ROOT_DIR}/scripts/ncu_metrics.py" select <<< "${NCU_AVAILABLE}")"; then
-        printf '%s\n' "${NCU_AVAILABLE}" | awk '/==ERROR==/' >&2
-        echo "error: could not select Nsight Compute metrics for CUDA device 0" >&2
+    # Nsight can return success while reporting a query error in its output.
+    if ! NCU_AVAILABLE="$(ncu --query-metrics --devices 0 --query-metrics-mode all 2>&1)" \
+        || [[ "${NCU_AVAILABLE}" == *"==ERROR=="* || "${NCU_AVAILABLE}" == *"ERR_NVGPUCTRPERM"* ]]; then
+        printf '%s\n' "${NCU_AVAILABLE}" >&2
+        if [[ "${NCU_AVAILABLE}" == *"ERR_NVGPUCTRPERM"* ]]; then
+            echo "error: Nsight Compute needs access to GPU performance counters. Use authorized profiling access or set RUN_NCU=0 for CUDA timing only." >&2
+        else
+            echo "error: could not query Nsight Compute metrics for CUDA device 0" >&2
+        fi
         exit 1
     fi
+    NCU_METRICS="$(python3 "${ROOT_DIR}/scripts/ncu_metrics.py" select <<< "${NCU_AVAILABLE}")" || exit 1
     unset NCU_AVAILABLE
     echo "Nsight Compute counters: ${NCU_METRICS}"
     HAS_NCU=1
@@ -176,5 +182,10 @@ fi
 if (( NCU_FAILURES > 0 )); then
     echo "error: ${NCU_FAILURES} Nsight Compute captures failed. Partial results are in ${OUT_DIR}/" >&2
     exit 1
+fi
+if command -v python3 >/dev/null 2>&1; then
+    printf '\n'
+    python3 "${ROOT_DIR}/tools/summarize_benchmarks.py" --results-dir "${OUT_DIR}" \
+        || echo "warning: could not display benchmark summary" >&2
 fi
 echo "Done. CSV results written to ${OUT_DIR}/"

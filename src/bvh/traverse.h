@@ -254,7 +254,8 @@ struct LazyShortStack : ShortStack<ShortSlots, Stride> {
 template <class Node>
 HD inline const Box& childBox(const Node& node, int child) { return node.box[child]; }
 
-template <int W, bool AllHit, class Record = Triangle, class Probe, class Stack, class Node>
+template <int W, bool AllHit, class Record = Triangle, class DeviceChildOrder = void,
+          class Probe, class Stack, class Node>
 HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSection,
                                 const Box& sceneBox, const Ray& ray, Probe& probe, Stack& stack) {
     Hit hit{ray.tmax, UINT32_MAX};
@@ -293,6 +294,10 @@ HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSecti
 
         const auto& node = nodes[refNode(ref)];
         const float tFar = AllHit ? ray.tmax : hit.t;
+        if constexpr (!std::is_void_v<DeviceChildOrder>) {
+            DeviceChildOrder{}(node, refNode(ref), ri, ray.tmin, tFar, probe, stack);
+            continue;
+        }
         uint32_t hitRef[W];
         float hitT[W];
         int count = 0, children = 0;

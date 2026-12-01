@@ -63,6 +63,8 @@ The [grouped-layout calibration](../results/rtx5070-bvh4-selection-grouped-layou
 
 `scripts/bvh4_configs/grouped-subtree-refine.json` tests whole-subtree grouping on the same pinned MSAH start. A replacement puts up to 12 triangles in one leaf and preserves the original parent bound and child order. The search ranks disjoint replacements by modeled sector savings and prefers fewer nodes at equal traffic. It tests batches of up to 65,536 replacements and uses the independent selection sample to reject higher misses, added node visits or box tests, higher stack work, and more than 0.25% additional triangle tests. Compare the 24 MiB search against both unedited MSAH and the same search at zero capacity. Treat allocated BVH size and modeled misses as supporting metrics and use RTX 5070 counters for the traffic gate.
 
+The [whole-subtree calibration](../results/rtx5070-bvh4-selection-subtree-refine/summary.md) produced the same tree in the warm and cold arms on all three scenes. Both changed T8 small by three replacements and returned the starting tree on T8 large and Bistro. All four Bistro batches failed to improve the modeled miss count for either capacity.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

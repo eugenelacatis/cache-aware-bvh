@@ -1,0 +1,30 @@
+
+variant=msah_sa_8
+NVIDIA GeForce RTX 5070 | build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-subtree-refine/bistro_exterior/msah_sa_8.bvh (msah4, width 4, 190183488 B) | 32768 bounce rays (closest-hit): 0.383 ms +/- 0.003 ms (85.63 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1038.573 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_grouped_bfs
+NVIDIA GeForce RTX 5070 | build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-subtree-refine/bistro_exterior/msah_grouped_bfs.bvh (msah4, width 4, 139648864 B) | 32768 bounce rays (closest-hit): 0.351 ms +/- 0.002 ms (93.46 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1042.414 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_tau
+NVIDIA GeForce RTX 5070 | build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-subtree-refine/bistro_exterior/mem_grouped_tau.bvh (mem4, width 4, 139656640 B) | 32768 bounce rays (closest-hit): 0.348 ms +/- 0.001 ms (94.13 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1042.892 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_grouped_subtree_cold
+NVIDIA GeForce RTX 5070 | build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-subtree-refine/bistro_exterior/msah_grouped_subtree_cold.bvh (msah4, width 4, 139648864 B) | 32768 bounce rays (closest-hit): 0.349 ms +/- 0.002 ms (93.82 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1039.184 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_subtree24
+NVIDIA GeForce RTX 5070 | build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-subtree-refine/bistro_exterior/mem_grouped_subtree24.bvh (msah4, width 4, 139648864 B) | 32768 bounce rays (closest-hit): 0.350 ms +/- 0.003 ms (93.49 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1052.779 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches

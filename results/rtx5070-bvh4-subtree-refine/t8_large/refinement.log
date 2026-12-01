@@ -1,0 +1,10 @@
+
+variant=msah_grouped_subtree_cold
+grouped replay: rounds=0 edits=0 selection_misses=2540246->2540246
+candidates=4 invalid=0 no_miss_improvement=4 excessive_work=0 best_misses_before_work_guard=2540246
+gpu_tree_sectors=148202->148202
+
+variant=mem_grouped_subtree24
+grouped replay: rounds=0 edits=0 selection_misses=0->0
+candidates=4 invalid=0 no_miss_improvement=0 excessive_work=4 best_misses_before_work_guard=0
+gpu_tree_sectors=148202->148202

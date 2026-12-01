@@ -1,0 +1,16 @@
+scene,variant,dram_change_vs_tuned_pct,kernel_time_change_vs_tuned_pct
+t8_small,mem_grouped_subtree24,0.0,0.0
+t8_small,mem_grouped_tau,0.503371744041603,-0.03465279139633903
+t8_small,msah_grouped_bfs,0.503371744041603,-0.03465279139633903
+t8_small,msah_grouped_subtree_cold,0.0,0.0
+t8_small,msah_sa_8,2.511438579390801,25.10654091622515
+t8_large,mem_grouped_subtree24,0.0,0.0
+t8_large,mem_grouped_tau,0.0,0.0
+t8_large,msah_grouped_bfs,0.0,0.0
+t8_large,msah_grouped_subtree_cold,0.0,0.0
+t8_large,msah_sa_8,15.945562284750414,20.876067633960194
+bistro_exterior,mem_grouped_subtree24,0.0,0.0
+bistro_exterior,mem_grouped_tau,0.418184634317198,0.8815714111080286
+bistro_exterior,msah_grouped_bfs,0.0,0.0
+bistro_exterior,msah_grouped_subtree_cold,0.0,0.0
+bistro_exterior,msah_sa_8,108.40366016128287,9.863489466276732

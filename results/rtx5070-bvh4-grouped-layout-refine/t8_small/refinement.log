@@ -1,0 +1,6 @@
+
+variant=msah_grouped_refine_cold
+grouped replay: rounds=3 edits=3 selection_misses=2259649->2256641
+
+variant=mem_grouped_refine24
+grouped replay: rounds=0 edits=0 selection_misses=0->0

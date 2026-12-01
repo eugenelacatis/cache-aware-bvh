@@ -1,0 +1,24 @@
+{
+  "source": "results/rtx5070-bvh4-cuda-repartition-primary-quick-106101",
+  "prototype_revision": "5865308f779677362c503834cc5ed4e5f54e8472",
+  "bvhtrace": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-vertex-reuse/bvhtrace",
+  "gpu": "NVIDIA GeForce RTX 5070, 615.71.09",
+  "scene": "sponza_2x2x1",
+  "seed": 106101,
+  "profile_rays": 262144,
+  "rounds": 3,
+  "timing_warmups": 4,
+  "timed_launches": 8,
+  "profile_warmups": 4,
+  "profile_launches": 5,
+  "cache_control": "none",
+  "clock_control": "base",
+  "metric": "dram__bytes_op_read.sum",
+  "traversal_flags": [
+    "--compact-nodes",
+    "--grouped-dense-triangles",
+    "--lazy-stack"
+  ],
+  "packed_arm_flag": "--vertex-reuse",
+  "device_l2_bytes": 50331648
+}

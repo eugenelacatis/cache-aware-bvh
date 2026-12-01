@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if (( $# < 2 || $# > 4 )); then
-    printf 'Usage: %s BUILD_DIR OUTPUT_DIR [REUSE_GROUPS] [quick|layout-first|layout-first-full|primary-quick|full]\n' "$0" >&2
+    printf 'Usage: %s BUILD_DIR OUTPUT_DIR [REUSE_GROUPS] [quick|layout-first|layout-first-full|primary-quick|primary-full|full]\n' "$0" >&2
     exit 2
 fi
 
@@ -17,7 +17,7 @@ cross_passes=${CUDA_LEAF_CROSS_PASSES:-0}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
-if [[ $mode == layout-first* || $mode == primary-quick ]]; then layout_first=true; fi
+if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; fi
 [[ $passes =~ ^[1-9][0-9]*$ ]]
 [[ $cross_passes =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
@@ -49,12 +49,16 @@ case $mode in
         rounds=3 warmups=4 launches=8 ray_count=262144 profile_warmups=4
         ;;
     layout-first-full) scenes=(bistro_exterior) ;;
-    primary-quick)
-        reference=$(realpath "${CUDA_LEAF_REFERENCE:?primary-quick requires a prepared run in CUDA_LEAF_REFERENCE}")
+    primary-quick|primary-full)
+        reference=$(realpath "${CUDA_LEAF_REFERENCE:?primary modes require a prepared run in CUDA_LEAF_REFERENCE}")
         scenes=(dragon sponza_2x2x1)
-        rounds=3 warmups=4 launches=8 ray_count=262144 profile_warmups=4
+        if [[ $mode == primary-quick ]]; then
+            warmups=4 launches=8 ray_count=262144 profile_warmups=4
+        fi
         tree_name=tuned_msah4 sector_name=msah_sector
-        [[ $(jq -r '.rays' "$reference/run.json") == "$ray_count" ]]
+        prepared_rays=$(jq -r '.rays' "$reference/run.json")
+        [[ $prepared_rays =~ ^[1-9][0-9]*$ ]]
+        (( prepared_rays >= ray_count ))
         ;;
     full) ;;
     *) printf 'Unknown benchmark mode %s\n' "$mode" >&2; exit 2 ;;
@@ -62,7 +66,10 @@ esac
 ray_input=full_reference
 case $mode in
     quick|layout-first) ray_input=reference_prefix ;;
-    primary-quick) ray_input=prepared_sample ;;
+    primary-quick|primary-full)
+        ray_input=prepared_sample
+        if (( prepared_rays > ray_count )); then ray_input=reference_prefix; fi
+        ;;
 esac
 if [[ $mode == layout-first ]]; then
     arms=(msah msah_sector sector_repartition sector_cold)
@@ -115,7 +122,7 @@ printf 'scene,round,variant,dram_read_bytes,mean_ms,tree_bytes,boxes_per_ray,tri
 if (( profile_launches > 1 )); then
     printf 'scene,round,variant,launch,dram_read_bytes\n' >"$out/profile-launches.csv"
 fi
-if [[ $mode == primary-quick ]]; then cp "$reference/run.json" "$out/reference.json"; fi
+if [[ $mode == primary-* ]]; then cp "$reference/run.json" "$out/reference.json"; fi
 
 for scene_index in "${!scenes[@]}"; do
     scene=${scenes[scene_index]}
@@ -136,7 +143,7 @@ for scene_index in "${!scenes[@]}"; do
     check_digest "$tree" "$(jq -r ".trees_sha256.$tree_name" "$input")"
     check_digest "$sector_tree" "$(jq -r ".trees_sha256.$sector_name" "$input")"
     check_digest "$trace_bin/tracedump" "$(jq -r "$rank_path.tracedump_sha256" "$input")"
-    if [[ $mode == primary-quick ]]; then
+    if [[ $mode == primary-* ]]; then
         check_digest "$(jq -r .base_tree "$input")" "$(jq -r .base_sha256 "$input")"
         check_digest "$source/verify.rays" "$(jq -r .verification_rays_sha256 "$input")"
         check_digest "$source/bruteforce.rays" "$(jq -r .brute_force_rays_sha256 "$input")"

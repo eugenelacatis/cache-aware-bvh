@@ -12,8 +12,9 @@ constexpr int kRankThreads = 128;
 constexpr int kLeafCapacity = 8;
 
 struct Pair {
-    uint32_t node;
+    uint32_t leftNode, rightNode, group;
     uint8_t left, right;
+    uint8_t leftBranch, rightBranch;
     uint8_t leftSectors, rightSectors, sharedSectors;
 };
 
@@ -92,6 +93,13 @@ __device__ inline Box fittedBounds(const Triangle* triangles, uint32_t selected)
     return bounds;
 }
 
+__device__ inline bool contains(const Box& outer, const Box& inner) {
+    for (int axis = 0; axis < 3; ++axis) {
+        if (inner.lo[axis] < outer.lo[axis] || inner.hi[axis] > outer.hi[axis]) return false;
+    }
+    return true;
+}
+
 // Fixed leaf counts preserve the packed sector ranges. Round candidate boxes
 // outward onto the input node's grid for a traversal-cost estimate.
 __device__ inline Box projectBounds(Box bounds, const CompactNode4& grid) {
@@ -133,16 +141,24 @@ __device__ Score scorePair(const Pair& pair, const Triangle* triangles, uint32_t
     const uint32_t leftCount = __popc(leftMask);
     const uint32_t rightCount = __popc(rightMask);
     uint32_t lastLeft = UINT32_MAX, lastRight = UINT32_MAX, lastShared = UINT32_MAX;
+    uint64_t leftVisit = sample.offsets[pair.leftNode];
+    uint64_t rightVisit = sample.offsets[pair.rightNode];
+    const uint64_t leftEnd = sample.offsets[pair.leftNode + 1];
+    const uint64_t rightEnd = sample.offsets[pair.rightNode + 1];
+    const bool siblings = pair.leftNode == pair.rightNode;
     Score score;
-    for (uint64_t i = sample.offsets[pair.node]; i < sample.offsets[pair.node + 1]; ++i) {
-        const auto index = static_cast<uint32_t>(sample.keys[i]);
+    while (leftVisit < leftEnd || rightVisit < rightEnd) {
+        const uint32_t leftRay = leftVisit < leftEnd ? static_cast<uint32_t>(sample.keys[leftVisit]) : UINT32_MAX;
+        const uint32_t rightRay = rightVisit < rightEnd ? static_cast<uint32_t>(sample.keys[rightVisit]) : UINT32_MAX;
+        const uint32_t index = min(leftRay, rightRay);
         const Ray ray = sample.rays[index];
         const RayInv inverse = makeRayInv(ray);
-        const float cutoff = sample.cutoffs[i];
         float leftEntry, rightEntry;
-        bool left = intersectBox(leftBox, inverse, ray.tmin, cutoff, leftEntry);
-        bool right = intersectBox(rightBox, inverse, ray.tmin, cutoff, rightEntry);
-        if (left && right) {
+        bool left = leftRay == index && intersectBox(leftBox, inverse, ray.tmin, sample.cutoffs[leftVisit], leftEntry);
+        bool right = rightRay == index && intersectBox(rightBox, inverse, ray.tmin, sample.cutoffs[rightVisit], rightEntry);
+        leftVisit += leftRay == index;
+        rightVisit += rightRay == index;
+        if (siblings && left && right) {
             // Equal child distances are popped in reverse slot order.
             if (leftEntry < rightEntry) right = !hitBefore(triangles, leftMask, ray, rightEntry);
             else left = !hitBefore(triangles, rightMask, ray, leftEntry);
@@ -163,6 +179,11 @@ __device__ Score scorePair(const Pair& pair, const Triangle* triangles, uint32_t
         }
     }
     return score;
+}
+
+__device__ inline bool enoughVisits(const Pair& pair, const RayVisits& sample, uint32_t minVisits) {
+    return sample.offsets[pair.leftNode + 1] - sample.offsets[pair.leftNode] >= minVisits &&
+           sample.offsets[pair.rightNode + 1] - sample.offsets[pair.rightNode] >= minVisits;
 }
 
 __device__ inline bool better(const Move& a, const Move& b) {
@@ -188,20 +209,20 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
                           uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts,
                           Move* accepted, unsigned long long* winner) {
     const Pair pair = pairs[blockIdx.x];
-    if (training.offsets[pair.node + 1] - training.offsets[pair.node] < minVisits ||
-        selection.offsets[pair.node + 1] - selection.offsets[pair.node] < minVisits) return;
+    if (!enoughVisits(pair, training, minVisits) || !enoughVisits(pair, selection, minVisits)) return;
 
     const int lane = threadIdx.x;
-    const CompactNode4& node = nodes[pair.node];
-    const uint32_t leftRef = diskNodes[pair.node].child[pair.left];
-    const uint32_t rightRef = diskNodes[pair.node].child[pair.right];
+    const CompactNode4& leftNode = nodes[pair.leftNode];
+    const CompactNode4& rightNode = nodes[pair.rightNode];
+    const uint32_t leftRef = diskNodes[pair.leftNode].child[pair.left];
+    const uint32_t rightRef = diskNodes[pair.rightNode].child[pair.right];
     const uint32_t leftCount = refLeafCount(leftRef);
     const uint32_t rightCount = refLeafCount(rightRef);
     const uint32_t count = leftCount + rightCount;
     const uint32_t original = (1u << leftCount) - 1;
     const uint32_t all = (1u << count) - 1;
-    const Box leftBox = childBox(node, pair.left);
-    const Box rightBox = childBox(node, pair.right);
+    const Box leftBox = childBox(leftNode, pair.left);
+    const Box rightBox = childBox(rightNode, pair.right);
 
     __shared__ Triangle blockTriangles[2 * kLeafCapacity];
     __shared__ uint32_t baselineSectors, baselineTests;
@@ -232,10 +253,15 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
         const uint32_t newRightCount = count - newLeftCount;
         if (!newLeftCount || !newRightCount || newLeftCount > kLeafCapacity || newRightCount > kLeafCapacity ||
             (!varyLeafCounts && newLeftCount != leftCount) || mask == original || mask == (all ^ original)) continue;
+        const Box fittedLeft = fittedBounds(blockTriangles, mask);
+        const Box fittedRight = fittedBounds(blockTriangles, all ^ mask);
+        if (pair.leftNode != pair.rightNode &&
+            (!contains(diskNodes[pair.group].box[pair.leftBranch], fittedLeft) ||
+             !contains(diskNodes[pair.group].box[pair.rightBranch], fittedRight))) continue;
         const Pair resized = estimateResizedPair(pair, leftCount, newLeftCount, newRightCount);
         const Score score = scorePair(resized, blockTriangles, mask, all ^ mask,
-                                      projectBounds(fittedBounds(blockTriangles, mask), node),
-                                      projectBounds(fittedBounds(blockTriangles, all ^ mask), node), training, reuseGroups);
+                                      projectBounds(fittedLeft, leftNode), projectBounds(fittedRight, rightNode),
+                                      training, reuseGroups);
         if (score.sectors < baselineSectors && score.triangleTests <= baselineTests) {
             const Move candidate{mask, baselineSectors - score.sectors, baselineTests - score.triangleTests};
             if (better(candidate, best)) best = candidate;
@@ -263,13 +289,15 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
         const uint32_t newLeftCount = __popc(best.mask);
         const Pair resized = estimateResizedPair(pair, leftCount, newLeftCount, count - newLeftCount);
         const Score after = scorePair(resized, blockTriangles, best.mask, all ^ best.mask,
-                                      projectBounds(fittedBounds(blockTriangles, best.mask), node),
-                                      projectBounds(fittedBounds(blockTriangles, all ^ best.mask), node),
+                                      projectBounds(fittedBounds(blockTriangles, best.mask), leftNode),
+                                      projectBounds(fittedBounds(blockTriangles, all ^ best.mask), rightNode),
                                       selection, reuseGroups);
         if (after.sectors < before.sectors && after.triangleTests <= before.triangleTests) {
             accepted[blockIdx.x] = {best.mask, before.sectors - after.sectors, before.triangleTests - after.triangleTests};
             const auto priority = (static_cast<unsigned long long>(best.savedSectors) << 32) | (UINT32_MAX - blockIdx.x);
-            atomicMax(winner + pair.node, priority);
+            // Every parent belongs to only one grandparent group, so the
+            // winning edits in a cross-parent pass have disjoint endpoints.
+            atomicMax(winner + pair.group, priority);
         }
     }
 }
@@ -278,8 +306,8 @@ __global__ void makeEdits(const Pair* pairs, const Move* accepted, const uint32_
                           const Node4* nodes, const unsigned char* triangles, LeafEdit* edits) {
     const uint32_t job = winners[blockIdx.x];
     const Pair pair = pairs[job];
-    const Node4& node = nodes[pair.node];
-    const uint32_t leftRef = node.child[pair.left], rightRef = node.child[pair.right];
+    const uint32_t leftRef = nodes[pair.leftNode].child[pair.left];
+    const uint32_t rightRef = nodes[pair.rightNode].child[pair.right];
     const uint32_t leftCount = refLeafCount(leftRef);
     const uint32_t count = leftCount + refLeafCount(rightRef);
     const uint32_t mask = accepted[job].mask;

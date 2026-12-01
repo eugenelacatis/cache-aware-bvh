@@ -66,7 +66,15 @@ Sample collect(const std::vector<Ray>& rays, Box sceneBox, const thrust::device_
     return sample;
 }
 
-std::vector<Pair> collectPairs(const TreeFile& tree, const std::vector<Node4>& packed, std::vector<uint8_t>& eligible) {
+bool overlaps(const Box& a, const Box& b) {
+    for (int axis = 0; axis < 3; ++axis) {
+        if (a.hi[axis] < b.lo[axis] || b.hi[axis] < a.lo[axis]) return false;
+    }
+    return true;
+}
+
+std::vector<Pair> collectPairs(const TreeFile& tree, const std::vector<Node4>& packed, std::vector<uint8_t>& eligible,
+                               bool crossParents) {
     const auto& h = tree.header();
     const auto* nodes = tree.nodes<4>();
     std::vector<std::pair<uint32_t, uint32_t>> ranges;
@@ -96,21 +104,46 @@ std::vector<Pair> collectPairs(const TreeFile& tree, const std::vector<Node4>& p
     };
 
     std::vector<Pair> pairs;
+    auto addPair = [&](uint32_t group, uint32_t leftNode, uint32_t rightNode, uint8_t left, uint8_t right,
+                        uint8_t leftBranch, uint8_t rightBranch) {
+        const uint32_t a = nodes[leftNode].child[left];
+        const uint32_t b = nodes[rightNode].child[right];
+        if (!editable(a) || !editable(b) || refLeafCount(a) + refLeafCount(b) == 2) return;
+        const auto [aStart, aEnd] = packedRange(packed[leftNode].child[left]);
+        const auto [bStart, bEnd] = packedRange(packed[rightNode].child[right]);
+        const auto firstShared = std::max(aStart, bStart);
+        const auto pastShared = std::min(aEnd, bEnd);
+        const auto shared = pastShared > firstShared ? pastShared - firstShared : 0;
+        pairs.push_back({leftNode, rightNode, group, left, right, leftBranch, rightBranch,
+                         static_cast<uint8_t>(aEnd - aStart), static_cast<uint8_t>(bEnd - bStart),
+                         static_cast<uint8_t>(shared)});
+        eligible[leftNode] = eligible[rightNode] = 1;
+    };
     for (uint32_t i = 0; i < h.nodeCount; ++i) {
+        if (crossParents) {
+            for (uint8_t a = 0; a < 4; ++a) {
+                const uint32_t leftNode = nodes[i].child[a];
+                if (refIsLeaf(leftNode)) continue;
+                for (uint8_t b = a + 1; b < 4; ++b) {
+                    const uint32_t rightNode = nodes[i].child[b];
+                    if (refIsLeaf(rightNode) || !overlaps(nodes[i].box[a], nodes[i].box[b])) continue;
+                    for (uint8_t left = 0; left < 4; ++left) {
+                        if (!editable(nodes[leftNode].child[left])) continue;
+                        const bool canMoveRight = overlaps(nodes[leftNode].box[left], nodes[i].box[b]);
+                        for (uint8_t right = 0; right < 4; ++right) {
+                            if (!editable(nodes[rightNode].child[right])) continue;
+                            if (canMoveRight || overlaps(nodes[rightNode].box[right], nodes[i].box[a])) {
+                                addPair(i, leftNode, rightNode, left, right, a, b);
+                            }
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         for (uint8_t left = 0; left < 4; ++left) {
-            const uint32_t a = nodes[i].child[left];
-            if (!editable(a)) continue;
             for (uint8_t right = left + 1; right < 4; ++right) {
-                const uint32_t b = nodes[i].child[right];
-                if (!editable(b) || refLeafCount(a) + refLeafCount(b) == 2) continue;
-                const auto [aStart, aEnd] = packedRange(packed[i].child[left]);
-                const auto [bStart, bEnd] = packedRange(packed[i].child[right]);
-                const auto firstShared = std::max(aStart, bStart);
-                const auto pastShared = std::min(aEnd, bEnd);
-                const auto shared = pastShared > firstShared ? pastShared - firstShared : 0;
-                pairs.push_back({i, left, right, static_cast<uint8_t>(aEnd - aStart),
-                                 static_cast<uint8_t>(bEnd - bStart), static_cast<uint8_t>(shared)});
-                eligible[i] = 1;
+                addPair(i, i, i, left, right, 0, 0);
             }
         }
     }
@@ -133,12 +166,13 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
     for (std::size_t i = 0; i < jobs.size(); ++i) {
         const Pair& pair = pairs[jobs[i]];
         const LeafEdit& edit = edits[i];
-        Node4& node = nodes[pair.node];
-        resized += refLeafCount(node.child[pair.left]) != edit.leftCount;
-        replacements.push_back({node.child[pair.left], edit.triangles, edit.leftCount});
-        replacements.push_back({node.child[pair.right], edit.triangles + edit.leftCount, edit.rightCount});
-        node.box[pair.left] = edit.leftBounds;
-        node.box[pair.right] = edit.rightBounds;
+        Node4& leftNode = nodes[pair.leftNode];
+        Node4& rightNode = nodes[pair.rightNode];
+        resized += refLeafCount(leftNode.child[pair.left]) != edit.leftCount;
+        replacements.push_back({leftNode.child[pair.left], edit.triangles, edit.leftCount});
+        replacements.push_back({rightNode.child[pair.right], edit.triangles + edit.leftCount, edit.rightCount});
+        leftNode.box[pair.left] = edit.leftBounds;
+        rightNode.box[pair.right] = edit.rightBounds;
     }
 
     if (resized == 0) {
@@ -191,7 +225,7 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
 }
 
 bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
-                 uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts) {
+                 uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, bool crossParents) {
     const auto started = std::chrono::steady_clock::now();
     const auto& h = tree.header();
     const auto* diskNodes = tree.nodes<4>();
@@ -204,13 +238,13 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         if (!packTriangleLeaves<DenseTriangle>(packedNodes, tree.triSection(), triangleBytes, packedTriangles, true)) {
             throw std::runtime_error("cannot map the grouped leaf layout");
         }
-        pairs = collectPairs(tree, packedNodes, eligible);
+        pairs = collectPairs(tree, packedNodes, eligible, crossParents);
     }
     if (pairs.empty()) {
-        std::puts("pairs=0 applied=0");
+        std::printf("cross_parents=%u pairs=0 applied=0\n", crossParents);
         return false;
     }
-    if (pairs.size() > INT32_MAX) throw std::runtime_error("too many sibling pairs for a CUDA launch");
+    if (pairs.size() > INT32_MAX) throw std::runtime_error("too many leaf pairs for a CUDA launch");
     std::vector<CompactNode4> compactNodes(h.nodeCount);
     for (uint32_t i = 0; i < h.nodeCount; ++i) {
         if (!encodeNode(diskNodes[i], compactNodes[i])) throw std::runtime_error("cannot encode compact node bounds");
@@ -253,9 +287,9 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         resized = writeEdits(tree, pairs, jobs, result);
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    std::printf("pairs=%zu ranking_visits=%zu selection_visits=%zu applied=%zu resized_pairs=%u reuse_groups=%u "
+    std::printf("cross_parents=%u pairs=%zu ranking_visits=%zu selection_visits=%zu applied=%zu resized_pairs=%u reuse_groups=%u "
                 "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIu64 " seconds=%.3f\n",
-                pairs.size(), training.keys.size(), selection.keys.size(), jobs.size(), resized, reuseGroups,
+                crossParents, pairs.size(), training.keys.size(), selection.keys.size(), jobs.size(), resized, reuseGroups,
                 savedSectors, savedTriangleTests, seconds);
     return !jobs.empty();
 }
@@ -265,11 +299,12 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
 int main(int argc, char** argv) {
     if (argc < 5) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
-                             "[--reuse-groups N] [--min-visits N] [--passes N] [--vary-leaf-counts]\n", argv[0]);
+                             "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
+                             "[--vary-leaf-counts]\n", argv[0]);
         return EXIT_FAILURE;
     }
     try {
-        uint32_t reuseGroups = 64, minVisits = 8, passes = 1;
+        uint32_t reuseGroups = 64, minVisits = 8, passes = 1, crossParentPasses = 0;
         bool varyLeafCounts = false;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
@@ -287,6 +322,7 @@ int main(int argc, char** argv) {
             if (option == "--reuse-groups") reuseGroups = number;
             else if (option == "--min-visits" && number > 0) minVisits = number;
             else if (option == "--passes" && number > 0) passes = number;
+            else if (option == "--cross-parent-passes") crossParentPasses = number;
             else throw std::runtime_error("unknown option or invalid count");
         }
 
@@ -303,7 +339,10 @@ int main(int argc, char** argv) {
             throw std::runtime_error("expected distinct nonempty samples of the same ray kind within the score range");
         }
         for (uint32_t pass = 0; pass < passes; ++pass) {
-            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts)) break;
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, false)) break;
+        }
+        for (uint32_t pass = 0; pass < crossParentPasses; ++pass) {
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, true)) break;
         }
         if (!validateTree(tree, error) || !writeTree(argv[4], tree, error)) throw std::runtime_error(error);
     } catch (const std::exception& error) {

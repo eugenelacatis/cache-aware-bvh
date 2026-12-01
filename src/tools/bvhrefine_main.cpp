@@ -8,8 +8,9 @@
 int main(int argc, char** argv) {
     if (argc < 7) {
         std::fprintf(stderr, "usage: %s <tree.bvh> <train.rays> <replay.rays> <out.bvh> <cache MiB> <leaf cap>"
-                             " [--compact-replay | --grouped-replay] [--observed-ranking] [--batch-edits <1..64>]\n",
-                     argv[0]);
+                             " [--compact-replay | --grouped-replay] [--observed-ranking] [--batch-edits <1..64>]"
+                             " [--subtree-merge-limit <1..%u>]\n",
+                     argv[0], kMaxSubtreeMergeLimit);
         return EXIT_FAILURE;
     }
 
@@ -28,6 +29,14 @@ int main(int argc, char** argv) {
             options.groupedReplay = true;
         } else if (flag == "--observed-ranking") {
             options.observedRanking = true;
+        } else if (flag == "--subtree-merge-limit" && i + 1 < argc) {
+            const char* value = argv[++i];
+            const auto limit = std::strtoul(value, &end, 10);
+            if (end == value || *end || limit == 0 || limit > kMaxSubtreeMergeLimit) {
+                std::fprintf(stderr, "--subtree-merge-limit requires a value in 1..%u\n", kMaxSubtreeMergeLimit);
+                return EXIT_FAILURE;
+            }
+            options.subtreeMergeLimit = static_cast<uint32_t>(limit);
         } else if (flag == "--batch-edits" && i + 1 < argc) {
             const char* value = argv[++i];
             const auto batchEdits = std::strtoul(value, &end, 10);
@@ -72,5 +81,8 @@ int main(int argc, char** argv) {
         std::printf("candidates=%u invalid=%u no_miss_improvement=%u excessive_work=%u"
                     " best_misses_before_work_guard=%" PRIu64 "\n", stats.candidates, stats.invalid,
                     stats.noImprovement, stats.excessiveWork, stats.bestMissesBeforeWorkGuard);
+        if (options.subtreeMergeLimit) {
+            std::printf("gpu_tree_sectors=%u->%u\n", stats.initialSectors, stats.finalSectors);
+        }
     }
 }

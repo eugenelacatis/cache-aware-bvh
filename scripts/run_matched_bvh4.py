@@ -58,6 +58,8 @@ class Variant:
     batch_edits: int = 1
     reuse_weight: float = 1.0
     grouped_refine: bool = False
+    subtree_merge_limit: int = 0
+    refine_leaf_cap: int | None = None
 
     def traversal_flags(self):
         return [flag for enabled, flag in ((self.compact_gpu, "--compact-nodes"),
@@ -75,7 +77,8 @@ class Variant:
 
     def refinement_start_settings(self):
         return replace(self.build_settings(), refine_mib=None, compact_refine=False,
-                       grouped_refine=False, batch_edits=1)
+                       grouped_refine=False, batch_edits=1, subtree_merge_limit=0,
+                       refine_leaf_cap=None)
 
 
 def run(*command):
@@ -378,8 +381,11 @@ def build_trees(args, base, work, variants, pinned_inputs=None, shared_starts=No
                 grouped_starts[variant.name] = {"path": str(start.resolve()), "sha256": digest(start)}
             if variant.batch_edits != 1:
                 replay_flags.extend(("--batch-edits", str(variant.batch_edits)))
+            if variant.subtree_merge_limit:
+                replay_flags.extend(("--subtree-merge-limit", str(variant.subtree_merge_limit)))
+            refine_cap = variant.cap if variant.refine_leaf_cap is None else variant.refine_leaf_cap
             output = run(args.bin / "bvhrefine", start, ranking_rays, selection_rays, ordered_input,
-                         str(variant.refine_mib), str(variant.cap), *replay_flags)
+                         str(variant.refine_mib), str(refine_cap), *replay_flags)
             if variant.grouped_refine:
                 (work / f"{variant.name}.refine.log").write_text(output)
         if variant.breadth_first:
@@ -598,6 +604,13 @@ def main():
             if variant.grouped_refine and not (variant.compact_gpu and variant.grouped_dense_gpu and
                                                variant.breadth_first and variant.lazy_stack):
                 parser.error("grouped replay requires compact nodes, grouped triangles, breadth-first order, and a lazy stack")
+            if type(variant.subtree_merge_limit) is not int or not 0 <= variant.subtree_merge_limit <= 131072:
+                parser.error(f"{variant.name}: subtree_merge_limit must be an integer between 0 and 131072")
+            if variant.refine_leaf_cap is not None and (type(variant.refine_leaf_cap) is not int or
+                                                       not 1 <= variant.refine_leaf_cap <= 15):
+                parser.error(f"{variant.name}: refine_leaf_cap must be an integer between 1 and 15")
+            if (variant.subtree_merge_limit or variant.refine_leaf_cap is not None) and not variant.grouped_refine:
+                parser.error(f"{variant.name}: subtree_merge_limit and refine_leaf_cap require grouped replay")
             if variant.refine_mib is not None and variant.compact_cost and not (variant.compact_refine or
                                                                                variant.grouped_refine):
                 parser.error("FP32 replay requires a full-precision starting build")

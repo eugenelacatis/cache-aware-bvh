@@ -14,6 +14,10 @@
 
 namespace {
 
+// Bound extra triangle tests to 0.25% of the starting replay. The hardware
+// timing gate remains the authority on speed.
+constexpr uint64_t kSubtreeTriangleBudgetDivisor = 400;
+
 struct GroupedReplayLayout {
     std::vector<uint32_t> nodeOrder;
     std::unordered_map<uint32_t, uint32_t> leafByteOffsets;
@@ -131,8 +135,11 @@ struct ReplayProbe {
 
     double visits(uint32_t ref) const {
         const uint32_t span = refIsLeaf(ref) ? modeledLeafSectors(refLeafCount(ref)) : nodeSectors;
-        return double(sectorCount[firstSector(ref)]) / span;
+        return double(requests(ref)) / span;
     }
+
+    uint32_t requests(uint32_t ref) const { return sectorCount[firstSector(ref)]; }
+    uint32_t observedMisses(uint32_t ref) const { return missCount[firstSector(ref)]; }
 };
 
 struct ReplayStack : LocalStack {
@@ -219,7 +226,7 @@ Box join(const Box& a, const Box& b) {
     return result;
 }
 
-enum class Action { Inline, Promote, Demote, Split, Merge };
+enum class Action { Inline, Promote, Demote, Split, Merge, CollapseSubtree };
 
 struct Edit {
     Action action;
@@ -333,6 +340,104 @@ std::vector<std::vector<Edit>> candidates(const TreeFile& tree, const std::vecto
     return result;
 }
 
+std::vector<std::vector<Edit>> subtreeBatches(const TreeFile& tree, const ReplayProbe& replay,
+                                              uint32_t leafCap, uint32_t limit) {
+    struct Totals {
+        uint64_t requests = 0;
+        uint64_t misses = 0;
+        uint64_t tests = 0;
+        uint32_t primitives = 0;
+        uint32_t nodes = 0;
+    };
+    struct Parent { uint32_t node = 0; uint32_t slot = 0; };
+    struct Proposal { uint32_t root; uint32_t removedNodes; uint64_t extraTests; double saving; };
+
+    const Node4* nodes = tree.nodes<4>();
+    const auto count = tree.header().nodeCount;
+    std::vector<Parent> parents(count);
+    std::vector<uint32_t> order{0};
+    order.reserve(count);
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const uint32_t node = order[i];
+        for (uint32_t slot = 0; slot < 4; ++slot) {
+            const uint32_t ref = nodes[node].child[slot];
+            if (refIsLeaf(ref)) continue;
+            parents[ref] = {node, slot};
+            order.push_back(ref);
+        }
+    }
+
+    std::vector<Totals> totals(count);
+    std::vector<Proposal> proposals;
+    for (auto it = order.rbegin(); it != order.rend(); ++it) {
+        const uint32_t node = *it;
+        auto& sum = totals[node];
+        const uint32_t rootRequests = replay.requests(node);
+        sum = {rootRequests, replay.observedMisses(node), 0, 0, 1};
+        for (const uint32_t ref : nodes[node].child) {
+            if (refIsEmpty(ref)) break;
+            if (refIsLeaf(ref)) {
+                const uint32_t n = refLeafCount(ref);
+                const uint32_t requests = replay.requests(ref);
+                sum.requests += requests;
+                sum.misses += replay.observedMisses(ref);
+                sum.tests += uint64_t(requests / replay.modeledLeafSectors(n)) * n;
+                sum.primitives += n;
+            } else {
+                const auto& child = totals[ref];
+                sum.requests += child.requests;
+                sum.misses += child.misses;
+                sum.tests += child.tests;
+                sum.primitives += child.primitives;
+                sum.nodes += child.nodes;
+            }
+        }
+        if (node == 0 || sum.primitives > leafCap) continue;
+        const uint64_t visits = rootRequests / replay.nodeSectors;
+        const uint64_t mergedRequests = visits * replay.modeledLeafSectors(sum.primitives);
+        if (mergedRequests > sum.requests) continue;
+        const uint64_t mergedTests = visits * sum.primitives;
+        const uint64_t extra = mergedTests > sum.tests ? mergedTests - sum.tests : 0;
+        const double saving = sum.requests ? double(sum.requests - mergedRequests) * sum.misses / sum.requests : 0;
+        proposals.push_back({node, sum.nodes, extra, saving});
+    }
+    std::sort(proposals.begin(), proposals.end(), [](const Proposal& a, const Proposal& b) {
+        if (a.saving != b.saving) return a.saving > b.saving;
+        if (a.removedNodes != b.removedNodes) return a.removedNodes > b.removedNodes;
+        if (a.extraTests != b.extraTests) return a.extraTests < b.extraTests;
+        return a.root < b.root;
+    });
+
+    std::vector<bool> selected(count, false), containsSelected(count, false);
+    uint64_t budget = replay.triangles / kSubtreeTriangleBudgetDivisor;
+    std::vector<Edit> edits;
+    for (const auto& proposal : proposals) {
+        const uint32_t root = proposal.root;
+        if (containsSelected[root] || proposal.extraTests > budget) continue;
+        uint32_t ancestor = parents[root].node;
+        while (ancestor && !selected[ancestor]) ancestor = parents[ancestor].node;
+        if (ancestor) continue;
+
+        const auto parent = parents[root];
+        edits.push_back({Action::CollapseSubtree, parent.node, parent.slot, 0, proposal.saving});
+        budget -= proposal.extraTests;
+        selected[root] = true;
+        for (uint32_t node = root; node && !containsSelected[node]; node = parents[node].node) {
+            containsSelected[node] = true;
+        }
+        if (edits.size() == limit) break;
+    }
+
+    std::vector<std::vector<Edit>> batches;
+    for (const std::size_t size : {edits.size(), edits.size() / 2, edits.size() / 4,
+                                   std::min(std::size_t(64), edits.size())}) {
+        if (size && std::none_of(batches.begin(), batches.end(), [size](const auto& batch) { return batch.size() == size; })) {
+            batches.emplace_back(edits.begin(), edits.begin() + size);
+        }
+    }
+    return batches;
+}
+
 Child newLeaf(const std::vector<Triangle>& triangles, float p, std::vector<unsigned char>& data) {
     const uint32_t count = static_cast<uint32_t>(triangles.size());
     const std::size_t offset = data.size();
@@ -355,7 +460,22 @@ Child newLeaf(const std::vector<Triangle>& triangles, float p, std::vector<unsig
 void applyEdit(std::vector<Node4>& nodes, std::vector<unsigned char>& triangles, const Edit& edit) {
     auto outer = children(nodes[edit.parent]);
     const Child edge = outer[edit.child];
-    if (edit.action == Action::Split) {
+    if (edit.action == Action::CollapseSubtree) {
+        std::vector<Triangle> merged;
+        auto collect = [&](auto& visit, uint32_t ref) -> void {
+            if (refIsLeaf(ref)) {
+                const Triangle* first = leafTriangles(triangles.data(), ref);
+                merged.insert(merged.end(), first, first + refLeafCount(ref));
+                return;
+            }
+            for (uint32_t child : nodes[ref].child) {
+                if (!refIsEmpty(child)) visit(visit, child);
+            }
+        };
+        collect(collect, edge.ref);
+        outer[edit.child] = newLeaf(merged, edge.p, triangles);
+        outer[edit.child].box = edge.box;
+    } else if (edit.action == Action::Split) {
         const Triangle* source = leafTriangles(triangles.data(), edge.ref);
         const uint32_t count = refLeafCount(edge.ref);
         const std::vector<Triangle> left(source, source + count / 2);
@@ -463,6 +583,11 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         error = "observed ranking requires grouped replay";
         return false;
     }
+    if (options.subtreeMergeLimit > kMaxSubtreeMergeLimit ||
+        (options.subtreeMergeLimit && (!options.groupedReplay || options.observedRanking))) {
+        error = "bulk subtree merging requires grouped replay and its own ranking";
+        return false;
+    }
     const bool compact = options.compactReplay || options.groupedReplay;
     std::vector<Hit> referenceHits;
     if (compact || options.batchEdits > 1) {
@@ -475,6 +600,7 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
     }
     const auto* expected = referenceHits.empty() ? nullptr : &referenceHits;
     uint64_t bestMisses, maxNodeVisits, maxBoxes, maxTriangles, maxSpills;
+    uint32_t bestFootprint;
     int maxStack;
     {
         ReplayProbe original(tree, capacitySectors, false, compact, options.groupedReplay);
@@ -483,9 +609,11 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
             return false;
         }
         bestMisses = original.misses;
+        bestFootprint = original.sectorLimit;
         maxNodeVisits = original.nodeVisits;
         maxBoxes = original.boxes;
         maxTriangles = original.triangles;
+        if (options.subtreeMergeLimit) maxTriangles += maxTriangles / kSubtreeTriangleBudgetDivisor;
         maxSpills = original.spills;
         maxStack = original.peakStack;
     }
@@ -493,6 +621,7 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
     RefineStats outcome;
     outcome.initialMisses = bestMisses;
     outcome.bestMissesBeforeWorkGuard = bestMisses;
+    outcome.initialSectors = bestFootprint;
     for (int round = 0; round < 4; ++round) {
         ReplayProbe observed(tree, capacitySectors, true, compact, options.groupedReplay);
         if (!replay(tree, training, observed, compact, options.groupedReplay)) {
@@ -501,8 +630,10 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         }
         TreeFile best;
         uint32_t bestEditCount = 0;
-        const auto ranked = shortlist(tree, observed, leafCap, options);
-        for (const auto& edits : candidates(tree, ranked, options.batchEdits)) {
+        const auto batches = options.subtreeMergeLimit
+            ? subtreeBatches(tree, observed, leafCap, options.subtreeMergeLimit)
+            : candidates(tree, shortlist(tree, observed, leafCap, options), options.batchEdits);
+        for (const auto& edits : batches) {
             ++outcome.candidates;
             TreeFile candidate = editedTree(tree, edits);
             std::string candidateError;
@@ -516,7 +647,9 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
                 continue;
             }
             outcome.bestMissesBeforeWorkGuard = std::min(outcome.bestMissesBeforeWorkGuard, cost.misses);
-            if (cost.misses >= bestMisses) {
+            const bool reducesFootprintAtEqualTraffic = options.subtreeMergeLimit &&
+                cost.misses == bestMisses && cost.sectorLimit < bestFootprint;
+            if (cost.misses >= bestMisses && !reducesFootprintAtEqualTraffic) {
                 ++outcome.noImprovement;
                 continue;
             }
@@ -526,6 +659,7 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
                 continue;
             }
             bestMisses = cost.misses;
+            bestFootprint = cost.sectorLimit;
             bestEditCount = static_cast<uint32_t>(edits.size());
             best = std::move(candidate);
         }
@@ -535,6 +669,7 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         outcome.edits += bestEditCount;
     }
     outcome.finalMisses = bestMisses;
+    outcome.finalSectors = bestFootprint;
     if (stats) *stats = outcome;
     error.clear();
     return true;

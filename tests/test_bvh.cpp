@@ -731,6 +731,7 @@ static void testReplayRefinementCoverage() {
         std::memcpy(triangles.data() + id * 2 * kSectorBytes, &triangle, sizeof(triangle));
     }
     TreeFile tree = makeTree<4>(nodes, triangles, 3, box, TreeKind::MemoryAware, PSource::Measured, 0.01f);
+    TreeFile subtree = tree;
     const Ray front{{0, 0, -2}, 0.0f, {0, 0, 1}, 10.0f};
     const Ray back{{0, 0, 2}, 0.0f, {0, 0, -1}, 10.0f};
     std::string error;
@@ -741,6 +742,22 @@ static void testReplayRefinementCoverage() {
     for (uint32_t id = 0; id < 3; ++id) {
         CHECK(std::count_if(retained.begin(), retained.end(), [id](const Triangle& tri) { return tri.id == id; }) == 1,
               "refinement changed primitive coverage");
+    }
+
+    RefineOptions options;
+    options.groupedReplay = true;
+    options.subtreeMergeLimit = 4;
+    RefineStats stats;
+    CHECK(refineWide4(subtree, {front}, {back}, 32, 2, error, options, &stats), "%s", error.c_str());
+    CHECK(stats.initialMisses == 0 && stats.finalMisses == 0 && stats.finalSectors < stats.initialSectors,
+          "subtree merging should reduce the resident footprint at equal misses");
+    CHECK(stats.edits == 1 && subtree.header().nodeCount == 1, "expected the internal child to become a leaf");
+    CHECK(refLeafCount(subtree.nodes<4>()[0].child[0]) == 2, "subtree group contains the wrong leaf count");
+    CHECK(std::memcmp(&subtree.nodes<4>()[0].box[0], &box, sizeof(Box)) == 0, "parent bound changed");
+    for (uint32_t id = 0; id < 3; ++id) {
+        const auto prims = treeTriangles(subtree);
+        CHECK(std::count_if(prims.begin(), prims.end(), [id](const Triangle& tri) { return tri.id == id; }) == 1,
+              "subtree merging changed primitive coverage");
     }
 }
 

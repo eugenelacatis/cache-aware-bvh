@@ -1,8 +1,0 @@
-{
-  "finalist": "mem_grouped_bfs",
-  "tuned_msah4": "msah_grouped_bfs",
-  "speed_gate_passed": true,
-  "bistro_dram_change_pct": -0.10887403576983479,
-  "traffic_target_pct": 3.0,
-  "passes_screen": false
-}

@@ -1,5 +1,5 @@
 {
-  "base_manifest": "../../results/rtx5070-bvh4-selection-grouped-dense/confirmation.json",
+  "base_manifest": "baselines/selection-grouped-dense.json",
   "variants": [
     {"from": "stock_msah4", "name": "msah_sa_8"},
     {"from": "tuned_msah4", "name": "msah_dense"},

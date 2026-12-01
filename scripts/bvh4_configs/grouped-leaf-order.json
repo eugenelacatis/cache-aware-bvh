@@ -1,5 +1,5 @@
 {
-  "base_manifest": "../../results/rtx5070-bvh4-selection-grouped-node-order/confirmation.json",
+  "base_manifest": "baselines/selection-grouped-node-order.json",
   "variants": [
     {"from": "tuned_msah4", "name": "msah_grouped_bfs"},
     {"from": "tuned_msah4", "name": "msah_grouped_frequency", "leaf_order": "frequency"},

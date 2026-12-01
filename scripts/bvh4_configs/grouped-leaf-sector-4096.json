@@ -1,5 +1,5 @@
 {
-  "base_manifest": "../../results/rtx5070-bvh4-leaf-order-4096/run.json",
+  "base_manifest": "baselines/leaf-order-4096.json",
   "variants": [
     {"from": "msah_grouped_bfs"},
     {"from": "mem_grouped_phase512"},

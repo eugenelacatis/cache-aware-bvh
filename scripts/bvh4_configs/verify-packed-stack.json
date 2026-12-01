@@ -1,5 +1,5 @@
 {
-  "base_manifest": "../../results/rtx5070-bvh4-selection-v2/confirmation.json",
+  "base_manifest": "baselines/selection-v2.json",
   "variants": [
     {"from": "stock_msah4"},
     {"from": "sah4"},

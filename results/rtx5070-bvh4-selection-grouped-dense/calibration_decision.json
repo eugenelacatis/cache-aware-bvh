@@ -1,8 +1,0 @@
-{
-  "finalist": "mem_grouped_physical_nodes_0.1",
-  "tuned_msah4": "msah_dense",
-  "speed_gate_passed": true,
-  "bistro_dram_change_pct": -1.1017578870370803,
-  "traffic_target_pct": 3.0,
-  "passes_screen": false
-}

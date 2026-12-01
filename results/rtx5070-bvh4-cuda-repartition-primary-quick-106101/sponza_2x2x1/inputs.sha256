@@ -1,6 +1,0 @@
-7fdc651989547d49735f56dafc338b28effc68c49aa9fbade265388c356f1a36  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/primary-layout-106101/trees/sponza_2x2x1/leaf-order-ranking.rays
-58d4d65443ab6bc61ad4a51b4f5b8c7e6604c91b506dc4cf0822d075c8d0f6fa  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/primary-layout-106101/trees/sponza_2x2x1/tuned_msah4.leaf-order-selection.rays
-1bff35c35137247133e279a88a9e968a9ed930c65625824ae88357b90d82c0f9  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/primary-layout-106101/trees/sponza_2x2x1/calibration.rays
-ac582aaf1ec8e9f4faa0255c773806af2dc07f9f68e5e9b72c4b2b90adb87584  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-quick-106101/sponza_2x2x1/msah.bvh
-b851963446ccb260a8f4ec1e9a276b3c2f2f993eda9e947cffd4d538248ce41a  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-quick-106101/sponza_2x2x1/msah_sector.bvh
-90d854cd4d40d07b1ebbbb221ae1a18a7fbf4cdc31b05a3526fbaf5088ed02df  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-quick-106101/sponza_2x2x1/sector_cold.bvh

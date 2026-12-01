@@ -1,7 +1,0 @@
-variant,worst_slowdown_vs_tuned_pct,dram_change_vs_tuned_pct,selected
-mem_grouped_bfs,0.0,-0.036304523846131254,finalist
-mem_grouped_dfs,2.5679867853249494,-0.12181913092255137,
-msah_dense,1.8834313215849274,4.630064599297312,
-msah_grouped_bfs,0.0,0.0,reference
-msah_grouped_dfs,2.5679867853249494,0.13186398214384276,
-msah_sa_8,25.096794309966718,33.22966297902721,

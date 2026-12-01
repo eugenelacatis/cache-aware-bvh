@@ -1,5 +1,0 @@
-build/bvh4-spill-refine/matched-work/rtx5070-bvh4-leaf-sector-4096/bistro_exterior/mem_grouped_phase4096.bvh: 2837209 unique primitives match the binary base and fit their bounds
-build/bvh4-spill-refine/matched-work/rtx5070-bvh4-leaf-sector-4096/bistro_exterior/mem_grouped_phase512.bvh: 2837209 unique primitives match the binary base and fit their bounds
-build/bvh4-spill-refine/matched-work/rtx5070-bvh4-leaf-sector-4096/bistro_exterior/mem_grouped_sector4096.bvh: 2837209 unique primitives match the binary base and fit their bounds
-build/bvh4-spill-refine/matched-work/rtx5070-bvh4-leaf-sector-4096/bistro_exterior/msah_grouped_bfs.bvh: 2837209 unique primitives match the binary base and fit their bounds
-build/bvh4-spill-refine/matched-work/rtx5070-bvh4-leaf-sector-4096/bistro_exterior/msah_grouped_frequency4096.bvh: 2837209 unique primitives match the binary base and fit their bounds

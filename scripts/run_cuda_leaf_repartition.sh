@@ -34,7 +34,7 @@ case $score_neighbors in
 esac
 [[ $reuse =~ ^[1-9][0-9]*$ ]]
 cd "$(dirname "$0")/.."
-reference=results/rtx5070-bvh4-leaf-sector-4096
+reference=${CUDA_LEAF_REFERENCE:-results/rtx5070-bvh4-leaf-sector-4096}
 trace_bin=build/bvh4-spill-refine
 layout=tools/group_bvh4_leaf_sectors.py
 flags=(--compact-nodes --grouped-dense-triangles --lazy-stack)
@@ -50,23 +50,27 @@ case $mode in
         ;;
     layout-first-full) scenes=(bistro_exterior) ;;
     primary-quick|primary-full)
-        reference=$(realpath "${CUDA_LEAF_REFERENCE:?primary modes require a prepared run in CUDA_LEAF_REFERENCE}")
+        reference=$(realpath -m "${CUDA_LEAF_REFERENCE:?primary modes require a prepared run in CUDA_LEAF_REFERENCE}")
         scenes=(dragon sponza_2x2x1)
         if [[ $mode == primary-quick ]]; then
             warmups=4 launches=8 ray_count=262144 profile_warmups=4
         fi
         tree_name=tuned_msah4 sector_name=msah_sector
-        prepared_rays=$(jq -r '.rays' "$reference/run.json")
-        [[ $prepared_rays =~ ^[1-9][0-9]*$ ]]
-        (( prepared_rays >= ray_count ))
         ;;
     full) ;;
     *) printf 'Unknown benchmark mode %s\n' "$mode" >&2; exit 2 ;;
 esac
+if [[ ! -r $reference/run.json ]]; then
+    printf 'Missing benchmark archive %s/run.json. Set CUDA_LEAF_REFERENCE to a prepared local run.\n' "$reference" >&2
+    exit 1
+fi
 ray_input=full_reference
 case $mode in
     quick|layout-first) ray_input=reference_prefix ;;
     primary-quick|primary-full)
+        prepared_rays=$(jq -r '.rays' "$reference/run.json")
+        [[ $prepared_rays =~ ^[1-9][0-9]*$ ]]
+        (( prepared_rays >= ray_count ))
         ray_input=prepared_sample
         if (( prepared_rays > ray_count )); then ray_input=reference_prefix; fi
         ;;

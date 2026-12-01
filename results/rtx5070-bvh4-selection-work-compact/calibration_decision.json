@@ -1,7 +1,0 @@
-{
-  "finalist": "mem_sa_compact_fixed_tau0.01",
-  "tuned_msah4": "msah_sa_compact",
-  "speed_gate_passed": true,
-  "bistro_dram_change_pct": 1.2517140845238917,
-  "passes_screen": false
-}

@@ -1,8 +1,0 @@
-{
-  "revision": "2ca375d885fe27df9c3b715699ab38cce5522f22",
-  "bvhrefine_sha256": "4754b08f6b32c0774e63ba14f8d1746eafdf41119a6b7bbdc50674bf7810b19f",
-  "configurations": "scripts/bvh4_configs/grouped-spill-refine.json",
-  "reuse_trees": "results/rtx5070-bvh4-subtree-refine",
-  "refine_ray_count": 131072,
-  "replay_only": true
-}

@@ -1,2 +1,0 @@
-NVIDIA GeForce RTX 5070 | /home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-subtree-refine/t8_small/msah_grouped_bfs.bvh (msah4, width 4, 249472 B) | 32768 bounce rays (closest-hit): 0.048 ms +/- 0.001 ms (685.13 Mrays/s), 2966 hits
-  CPU verification: 0 mismatches

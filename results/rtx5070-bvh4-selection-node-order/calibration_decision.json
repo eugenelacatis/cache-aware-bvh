@@ -1,8 +1,0 @@
-{
-  "finalist": "mem_aligned_dfs",
-  "tuned_msah4": "msah_aligned_dfs",
-  "speed_gate_passed": true,
-  "bistro_dram_change_pct": -0.5655760907979146,
-  "traffic_target_pct": 3.0,
-  "passes_screen": false
-}

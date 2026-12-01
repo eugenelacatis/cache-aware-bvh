@@ -1,1 +1,0 @@
-cross_parents=0 score_packed_neighbors=0 vertex_payload_cost=1 pairs=439291 ranking_visits=345723 selection_visits=344622 ranking_boundary_visits=0 selection_boundary_visits=0 applied=470 conflicts_skipped=0 resized_pairs=0 reuse_groups=0 modeled_sectors_saved=1876 modeled_triangle_tests_saved=1501 modeled_vertex_payload_bytes_saved=528 seconds=0.265

@@ -1,5 +1,5 @@
 {
-  "base_manifest": "../../results/rtx5070-bvh4-subtree-refine/run.json",
+  "base_manifest": "baselines/subtree-refine.json",
   "variants": [
     {"from": "msah_sa_8"},
     {"from": "msah_grouped_bfs"},

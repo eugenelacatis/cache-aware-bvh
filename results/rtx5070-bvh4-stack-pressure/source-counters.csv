@@ -1,4 +1,0 @@
-scene,global_load_l1_sectors,global_load_l1_miss_sectors,local_load_l1_sectors,local_load_l1_miss_sectors,local_store_l1_miss_sectors,local_share_of_load_l1_misses_pct,profiling_dram_read_bytes
-bistro_exterior,1215608586,160713144,206030762,141511129,65291102,46.823,424207872
-dragon,552422171,88148624,75571902,65585683,32455229,42.662,95745792
-sponza_2x2x1,625468104,75174279,104586281,75207349,34146234,50.011,120153600

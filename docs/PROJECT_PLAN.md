@@ -31,6 +31,8 @@ Keep the original T6 proof for the stated additive reference objective. Verify i
 
 ### Running the 5070 study
 
+Benchmark outputs are kept in the ignored `results/` directory. Previously tracked reports are available in commit `0d544dd8ddf7229ba6384426cce46d5f426c3e19`. Saved-tree reruns also use the local build directories recorded in each run manifest.
+
 `scripts/run_matched_bvh4.py` takes one or more `--scene NAME=SAH2_OR_OBJ` arguments and writes raw paired trials to a new `--output` directory. The default grid runs the matched reference experiment. Pass a variant list or a prior `run.json` to `--configurations` to reproduce a configuration matrix. `scripts/analyze_matched_bvh4.py select` freezes the finalist and controls from the calibration run directories. `confirm` reads the three held-out runs and writes the outcome table and plots. `camera` reports the secondary camera-ray comparisons.
 
 The experimental `bvhtrace --compact-nodes` option packs nodes for the GPU upload and preserves the serialized `.bvh` layout. Use `bvhbuild --compact-node-cost` to build a topology scored for that encoding. Passing just the traversal flag measures the effect of changing encoding on an identical tree. `bvhrefine` takes separate training and replay ray files. A capacity of zero runs its cache-disabled control.

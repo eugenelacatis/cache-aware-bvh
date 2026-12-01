@@ -1,6 +1,0 @@
-0fee29b05d58c638844053bf8305fb52a6eb856426fa075a7373465fd2f508d4  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/primary-layout-106103/trees/sponza_2x2x1/calibration.rays
-af80a9916a27b62a2be7007a8a86efbe31c8587a51366c9a00b29335a37a19a4  build/bvh4-cuda-repartition-vertex-cost/quick/sponza_2x2x1/quick.rays
-670235a5da86431ea70554f70984dfe3e8c68eed11ec11daed78f65bd5ebcd11  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/primary-layout-106103/trees/sponza_2x2x1/verify.rays
-ac582aaf1ec8e9f4faa0255c773806af2dc07f9f68e5e9b72c4b2b90adb87584  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-full-106103/sponza_2x2x1/msah.bvh
-90d854cd4d40d07b1ebbbb221ae1a18a7fbf4cdc31b05a3526fbaf5088ed02df  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-full-106103/sponza_2x2x1/sector_cold.bvh
-0a332932a1d9a8585e54a3a3bd9e33fd709bed60d972e442e886ae3e47f2b6c9  build/bvh4-cuda-repartition-vertex-cost/sponza_2x2x1-vertex-cost.bvh

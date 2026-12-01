@@ -1,6 +1,0 @@
-variant,worst_slowdown_vs_tuned_pct,dram_change_vs_tuned_pct,selected
-mem_grouped_reuse24,20.5381612583589,1.0686152362726853,
-mem_grouped_reuse48,20.5381612583589,1.5908156228790826,
-mem_grouped_tau,0.0,-1.0947004195001497,finalist
-msah_grouped_bfs,0.0,0.0,reference
-msah_sa_8,25.022545374807525,34.801956852701245,

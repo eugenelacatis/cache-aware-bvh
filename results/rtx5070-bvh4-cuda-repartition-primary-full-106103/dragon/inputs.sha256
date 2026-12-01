@@ -1,6 +1,0 @@
-cf464f1e6c157f102903fc8f9076bb2f1671e24c9499a24724d8d314b5f5b43b  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/primary-layout-106101/trees/dragon/leaf-order-ranking.rays
-1493ebee72596b9f99e4accbee5e2e9fd1b0dae650c80255974d5ae2c971cc96  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/primary-layout-106101/trees/dragon/tuned_msah4.leaf-order-selection.rays
-9f2cdf19175f1260a5cbd144f46562c4ef76ea1b6eca6ea63f07accfc134f309  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/primary-layout-106103/trees/dragon/calibration.rays
-030a5361522df9952f096740ad664637e38e10363eb428459c832989f7e5ff31  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-full-106103/dragon/msah.bvh
-252382db39833e1dfb1908aa1bfec5341f115f6dd8742a6509b4a6980ee340d6  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-full-106103/dragon/msah_sector.bvh
-c91ff0d4197445c8023e4de2e60ffe158ba4e758c4c218f0ec010442bddc1d50  /home/harsha/Developer/cache-aware-bvh/build/bvh4-cuda-repartition-neighbors/matched-work/rtx5070-bvh4-cuda-repartition-primary-full-106103/dragon/sector_cold.bvh

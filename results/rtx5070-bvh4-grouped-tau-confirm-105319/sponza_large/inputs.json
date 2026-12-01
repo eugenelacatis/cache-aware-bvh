@@ -1,0 +1,40 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/sponza_large_sah2.bvh",
+  "base_sha256": "6fbcc17415e2754c638e7361ffc293311cc53fa18cb1e611cb15d4e0bbc7451d",
+  "input_sha256": "6fbcc17415e2754c638e7361ffc293311cc53fa18cb1e611cb15d4e0bbc7451d",
+  "profile_rays_sha256": "8f82188f753ab6fa00f1d17b840558eeafc734b8bd7e2fbd846065a548bc8aa2",
+  "training_seed": 104729,
+  "profile_seed": 105319,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 1.786626539000281,
+  "build_seconds": {
+    "stock_msah4": 0.0,
+    "sah4": 0.0,
+    "tuned_msah4": 0.0,
+    "matched_msah4": 0.0,
+    "finalist": 0.0
+  },
+  "trees_sha256": {
+    "stock_msah4": "d4cdaf373da36bd26cbbfd26e6b01a3f7f08ca17c94767787e38d441be9de4ce",
+    "sah4": "286c47b496f0d6454f0129dbdb34752bd85b233099036b94b1752cbe25c0bcd6",
+    "tuned_msah4": "d5071e16ccb045c5689d6028a45608ce1742982a1905cdc116a71591057ae07f",
+    "matched_msah4": "d5071e16ccb045c5689d6028a45608ce1742982a1905cdc116a71591057ae07f",
+    "finalist": "8bc6b4040bf1189d6e95d145f8ccbbe07560ea399a96c12fd2790b68d3287fb4"
+  },
+  "traversal_sha256": {
+    "stock_msah4": "0dcb357fe158f876dd3039d51bee9b5ef1889e381f00d1affa3e016a447a9d58",
+    "sah4": "d32869164cbd092a5804806e89e6b8d2f846389b7293af821fcb2e5224f55252",
+    "tuned_msah4": "45efe206eb0c77b25392123884f84384eb22c6c86e4861baf7c202b4ce0a5405",
+    "matched_msah4": "45efe206eb0c77b25392123884f84384eb22c6c86e4861baf7c202b4ce0a5405",
+    "finalist": "566beb587b1a483b7bed0ce1044f28413f82c926fb74a996a687c31ed9e55958"
+  },
+  "training_rays_sha256": "9048069ce9ad6af82b28c99bb0594e72bd8d6d672f13e91b59d11aa34a1bccbe",
+  "training_trace_sha256": "d010b4041598fb116c8ac66273c6afac6df95b1483bde6f0224df18cd1894a5d",
+  "reused_trees": {
+    "stock_msah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza_large/stock_msah4.bvh",
+    "sah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza_large/sah4.bvh",
+    "tuned_msah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105269/sponza_large/tuned_msah4.bvh",
+    "matched_msah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105269/sponza_large/tuned_msah4.bvh",
+    "finalist": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105269/sponza_large/finalist.bvh"
+  }
+}

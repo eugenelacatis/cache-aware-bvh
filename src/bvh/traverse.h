@@ -5,6 +5,7 @@
 // kernels, and a hook for the node-access trace.
 // Plain C++ marked HD, so the same code runs in CUDA kernels and CPU tests.
 
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 
@@ -45,25 +46,76 @@ HD inline bool intersectBox(const Box& b, const RayInv& ri, float tmin, float tm
     return tmin <= tmax;
 }
 
-// Moller-Trumbore. Returns true and t when the ray hits `tri` within (tmin, tmax).
+template <typename Real>
+struct TriangleIntersection {
+    Real det, u, v, t;
+};
+
+template <typename Real>
+HD inline TriangleIntersection<Real> triangleIntersection(const Triangle& tri, const Ray& r,
+                                                         Real (&e1)[3], Real (&e2)[3], Real (&s)[3]) {
+    for (int a = 0; a < 3; ++a) {
+        e1[a] = Real(tri.v1[a]) - tri.v0[a];
+        e2[a] = Real(tri.v2[a]) - tri.v0[a];
+        s[a] = Real(r.org[a]) - tri.v0[a];
+    }
+    Real p[3] = {r.dir[1] * e2[2] - r.dir[2] * e2[1], r.dir[2] * e2[0] - r.dir[0] * e2[2],
+                 r.dir[0] * e2[1] - r.dir[1] * e2[0]};
+    Real q[3] = {s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2],
+                 s[0] * e1[1] - s[1] * e1[0]};
+    return {
+        e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2],
+        s[0] * p[0] + s[1] * p[1] + s[2] * p[2],
+        r.dir[0] * q[0] + r.dir[1] * q[1] + r.dir[2] * q[2],
+        e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2],
+    };
+}
+
+HD inline float maxAbsComponent(const float (&v)[3]) {
+    return fmaxf(fabsf(v[0]), fmaxf(fabsf(v[1]), fabsf(v[2])));
+}
+
+// Moller-Trumbore with double-precision rechecking when float cancellation
+// can change an edge or distance test. This also keeps CPU and GPU hit
+// classification consistent when CUDA contracts multiply-adds.
 HD inline bool intersectTriangle(const Triangle& tri, const Ray& r, float tmin, float tmax, float& t) {
     float e1[3], e2[3], s[3];
-    for (int a = 0; a < 3; ++a) {
-        e1[a] = tri.v1[a] - tri.v0[a];
-        e2[a] = tri.v2[a] - tri.v0[a];
-        s[a] = r.org[a] - tri.v0[a];
+    const auto hit = triangleIntersection(tri, r, e1, e2, s);
+    const float sign = copysignf(1.0f, hit.det);
+    const float det = fabsf(hit.det);
+    const float u = hit.u * sign;
+    const float v = hit.v * sign;
+    const float w = (det - u) - v;
+    // Each triple product has six terms. Bound rounding using the largest
+    // absolute factor of each vector, including both subtractions for w.
+    const float edge1 = maxAbsComponent(e1);
+    const float edge2 = maxAbsComponent(e2);
+    const float origin = maxAbsComponent(s);
+    const float direction = maxAbsComponent(r.dir);
+    const float scale = 32.0f * FLT_EPSILON;
+    const float detError = scale * edge1 * edge2 * direction;
+    if (det > 1e-12f + detError) {
+        const float edgeError = detError + scale * origin * (edge1 + edge2) * direction;
+        const float minEdge = fminf(u, fminf(v, w));
+        if (minEdge < -edgeError) return false;
+        if (minEdge > edgeError) {
+            t = hit.t / hit.det;
+            const float tError = (scale * origin * edge1 * edge2 + fabsf(t) * detError)
+                / (det - detError) + 2.0f * FLT_EPSILON * fabsf(t);
+            if (t < tmin - tError || t > tmax + tError) return false;
+            if (t > tmin + tError && t < tmax - tError) return true;
+        }
     }
-    float p[3] = {r.dir[1] * e2[2] - r.dir[2] * e2[1], r.dir[2] * e2[0] - r.dir[0] * e2[2],
-                  r.dir[0] * e2[1] - r.dir[1] * e2[0]};
-    float det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
-    if (fabsf(det) < 1e-12f) return false;
-    float invDet = 1.0f / det;
-    float u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * invDet;
-    if (u < 0.0f || u > 1.0f) return false;
-    float q[3] = {s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]};
-    float v = (r.dir[0] * q[0] + r.dir[1] * q[1] + r.dir[2] * q[2]) * invDet;
-    if (v < 0.0f || u + v > 1.0f) return false;
-    t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * invDet;
+
+    double exactE1[3], exactE2[3], exactS[3];
+    const auto precise = triangleIntersection(tri, r, exactE1, exactE2, exactS);
+    if (fabs(precise.det) < 1e-12) return false;
+    const double exactU = precise.u / precise.det;
+    const double exactV = precise.v / precise.det;
+    if (exactU < 0.0 || exactV < 0.0 || exactU + exactV > 1.0) return false;
+    const double exactT = precise.t / precise.det;
+    if (exactT <= tmin || exactT >= tmax) return false;
+    t = static_cast<float>(exactT);
     return t > tmin && t < tmax;
 }
 

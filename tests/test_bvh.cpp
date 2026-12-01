@@ -597,6 +597,26 @@ static void testT8StrictGap() {
                 mMsah.ememSectors / mMem.ememSectors, mSah.ememSectors / mMem.ememSectors);
 }
 
+static void testDistantTriangleEdge() {
+    // T8 ray 573059 missed on the CPU but hit on CUDA with float-only arithmetic.
+    Triangle tri{};
+    const float vertices[3][3] = {
+        {-4.4991417f, 658.43036f, 4182.0127f},
+        {-4.62686f, 658.99274f, 4182.336f},
+        {-4.6639924f, 659.44116f, 4181.407f},
+    };
+    std::copy_n(vertices[0], 3, tri.v0);
+    std::copy_n(vertices[1], 3, tri.v1);
+    std::copy_n(vertices[2], 3, tri.v2);
+    Ray ray{{2245.0295f, 1797.1877f, 4969.4995f}, 0.0f,
+            {-0.85173005f, -0.43079308f, -0.2982837f}, 6854.294f};
+    float t = 0.0f;
+    CHECK(!intersectTriangle(tri, ray, ray.tmin, ray.tmax, t), "distant ray outside an edge must miss");
+    ray.org[1] = std::nextafter(ray.org[1], -INFINITY);
+    CHECK(intersectTriangle(tri, ray, ray.tmin, ray.tmax, t), "adjacent ray inside the edge must hit");
+    CHECK(std::fabs(t - 2641.31f) < 0.01f, "unexpected hit distance %g", double(t));
+}
+
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<Triangle> tris = randomTriangles(3000, 1);
@@ -607,6 +627,7 @@ int main(int argc, char** argv) {
     std::printf("traversal vs brute force\n");
     testTraversalMatchesBruteForce<2>(tris, rays);
     testTraversalMatchesBruteForce<4>(tris, rays);
+    testDistantTriangleEdge();
     std::printf("tiny scene (root is one leaf)\n");
     std::vector<Triangle> few(3, tris[0]);  // three overlapping copies, shifted
     for (uint32_t k = 1; k < 3; ++k) {

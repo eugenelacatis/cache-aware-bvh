@@ -42,7 +42,12 @@ esac
 if [[ $mode == layout-first ]]; then
     arms=(msah msah_sector sector_repartition sector_cold)
 elif [[ $mode == layout-first-full ]]; then
-    arms=(msah msah_sector sector_cold)
+    full_arm=${CUDA_LEAF_FULL_ARM:-sector_cold}
+    case $full_arm in
+        sector_repartition|sector_cold) ;;
+        *) printf 'Unknown layout-first arm %s\n' "$full_arm" >&2; exit 2 ;;
+    esac
+    arms=(msah msah_sector "$full_arm")
 fi
 source_work=$(jq -r .work_dir "$reference/run.json")
 work="$build/matched-work/$(basename "$out")"
@@ -66,10 +71,10 @@ jq -n \
     --arg layout_tool "$(digest "$layout")" --arg layout_optimizer "$(digest tools/leaf_sector_order.py)" \
     --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" --argjson vary_counts "$vary_counts" \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
-    --argjson passes "$passes" \
+    --argjson passes "$passes" --arg arm "${full_arm:-}" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,timing_warmups:$warmups,timed_launches:$launches,
-      profile_warmups:$profile_warmups,vary_leaf_counts:$vary_counts,repartition_passes:$passes,
+      profile_warmups:$profile_warmups,vary_leaf_counts:$vary_counts,repartition_passes:$passes,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"
@@ -107,7 +112,7 @@ for scene_index in "${!scenes[@]}"; do
     if [[ $mode == layout-first* ]]; then
         search_tree=$sector_tree
         searches=(sector_repartition sector_cold)
-        if [[ $mode == layout-first-full ]]; then searches=(sector_cold); fi
+        if [[ $mode == layout-first-full ]]; then searches=("$full_arm"); fi
     fi
     for variant in "${searches[@]}"; do
         groups=$reuse

@@ -15,6 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import cabvh  # noqa: E402
+from group_bvh4_leaves import WINDOW, reorder_leaves  # noqa: E402
 
 BIN = Path(os.environ.get("CABVH_BIN", ROOT / "build"))
 if not (BIN / "bvh_tests").exists() or not (BIN / "tracedump").exists():
@@ -89,3 +90,30 @@ def test_trace(files, mode, code):
     _, _, refs = tree.leaves()
     blocks = trace.leaf_refs(tree)[ev["kind"] == cabvh.TRI_BLOCK]
     assert len(blocks) > 0 and np.all(np.isin(blocks, refs))
+
+
+@pytest.mark.parametrize("order", ["frequency", "phase"])
+def test_grouped_leaf_order_preserves_payload_and_windows(files, tmp_path, order):
+    source, _, traces = files
+    destination = tmp_path / f"{order}.bvh"
+    reorder_leaves(source, traces["closest"], destination, order)
+    before = cabvh.read_tree(source)
+    after = cabvh.read_tree(destination)
+    assert before.header.tobytes() == after.header.tobytes()
+    assert before.nodes["box"].tobytes() == after.nodes["box"].tobytes()
+    assert before.nodes["p"].tobytes() == after.nodes["p"].tobytes()
+    internal_or_empty = ~cabvh.is_leaf(before.nodes["child"]) | cabvh.is_empty(before.nodes["child"])
+    assert np.array_equal(before.nodes["child"][internal_or_empty], after.nodes["child"][internal_or_empty])
+    _, _, original_refs = before.leaves()
+    _, _, reordered_refs = after.leaves()
+
+    def window_ids(refs):
+        rank = np.argsort(cabvh.leaf_sector(refs))
+        windows = np.empty(len(refs), dtype=np.int64)
+        windows[rank] = np.arange(len(refs)) // WINDOW
+        return windows
+
+    assert len(original_refs) > WINDOW and not np.array_equal(original_refs, reordered_refs)
+    assert np.array_equal(window_ids(original_refs), window_ids(reordered_refs))
+    for old, new in zip(original_refs, reordered_refs, strict=True):
+        assert before.leaf_triangles(old).tobytes() == after.leaf_triangles(new).tobytes()

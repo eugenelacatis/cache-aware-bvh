@@ -69,6 +69,8 @@ The [fixed-tree source captures](../results/rtx5070-bvh4-stack-pressure/summary.
 
 The [stack-slot ablations](../results/rtx5070-bvh4-stack-pressure/summary.md) found 6.55% fewer Bistro DRAM reads at 16 slots with a 21.68% slowdown. Fourteen slots saved 3.68% with a 9.15% slowdown. Thirteen slots preserved the seven-block shared-memory limit and met the speed gate on calibration, with only 0.90% fewer Bistro DRAM reads. Retain 12 slots as the reference.
 
+`scripts/bvh4_configs/grouped-leaf-order.json` tests whether leaves that rays access together benefit from sharing a sector. Keep each saved MSAH node, leaf membership, and 64-leaf packing window. Within each window, order leaves by a MinHash of the 32-ray groups that access them. Compare with the saved spatial order and an order based only on visit frequency. Use `--refine-ray-count 131072` with the independent ranking seed `104741` and keep the same one-million-ray GPU calibration sample for all arms. Verify identical geometry and GPU allocation. Compare the phase arm against both controls before advancing. This tests physical leaf grouping while preserving logical topology.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

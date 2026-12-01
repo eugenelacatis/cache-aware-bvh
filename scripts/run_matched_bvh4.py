@@ -32,6 +32,7 @@ DIAGNOSTIC_METRICS = (*OTHER_METRICS,
                       "sm__warps_active.avg.pct_of_peak_sustained_active")
 VALIDATOR = Path(__file__).resolve().parents[1] / "tools" / "validate_bvh4_study.py"
 REORDER = VALIDATOR.with_name("reorder_bvh4.py")
+GROUP_LEAVES = VALIDATOR.with_name("group_bvh4_leaves.py")
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class Variant:
     grouped_refine: bool = False
     subtree_merge_limit: int = 0
     refine_leaf_cap: int | None = None
+    leaf_order: str = "spatial"
 
     def traversal_flags(self):
         return [flag for enabled, flag in ((self.compact_gpu, "--compact-nodes"),
@@ -176,6 +178,27 @@ def grouped_refine_sample_settings(args):
             for role, seed in (("ranking", REFINE_RANKING_SEED), ("selection", REFINE_SELECTION_SEED))}
 
 
+def prepare_leaf_order_trace(args, base, work, anchor_name, anchor):
+    rays = work / "leaf-order-ranking.rays"
+    if not rays.is_file():
+        run(args.bin / "raygen", base, rays, str(args.refine_ray_count), str(REFINE_RANKING_SEED),
+            "--kind", "bounce")
+    trace = work / f"{anchor_name}.leaf-order.trace"
+    run(args.bin / "tracedump", anchor, rays, trace, "closest")
+    return trace, {
+        "anchor_path": str(anchor.resolve()),
+        "anchor_sha256": digest(anchor),
+        "ranking_seed": REFINE_RANKING_SEED,
+        "ranking_ray_count": args.refine_ray_count,
+        "ranking_rays_path": str(rays.resolve()),
+        "ranking_rays_sha256": digest(rays),
+        "trace_path": str(trace.resolve()),
+        "trace_sha256": digest(trace),
+        "tracedump_sha256": digest(args.bin / "tracedump"),
+        "tool_sha256": digest(GROUP_LEAVES),
+    }
+
+
 def reuse_trees(args, base, base_sha, work, report):
     manifest = json.loads((args.reuse_trees / "run.json").read_text())
     previous = [Variant(**item) for item in manifest["variants"]]
@@ -211,6 +234,8 @@ def reuse_trees(args, base, base_sha, work, report):
     missing = []
     shared_starts = {}
     saved_starts = {}
+    leaf_order_inputs = {}
+    leaf_order_traces = {}
     stats = {}
     verified = set()
     with (source_report / "trees.csv").open(newline="") as handle:
@@ -220,6 +245,24 @@ def reuse_trees(args, base, base_sha, work, report):
     for variant in args.variants:
         settings = variant.build_settings()
         name = sources.get(settings)
+        requested_leaf_order = variant.leaf_order != "spatial"
+        derive_leaf_order = False
+        if requested_leaf_order:
+            anchor = sources.get(replace(settings, leaf_order="spatial"))
+            if anchor is None:
+                raise ValueError(f"no exact saved spatial source for {variant.name}")
+            saved_layout = inputs.get("leaf_order_inputs", {}).get(name, {})
+            derive_leaf_order = not (
+                name is not None and saved_layout.get("anchor_sha256") == inputs["trees_sha256"][anchor] and
+                saved_layout.get("ranking_seed") == REFINE_RANKING_SEED and
+                saved_layout.get("ranking_ray_count") == args.refine_ray_count and
+                saved_layout.get("ranking_rays_sha256") and saved_layout.get("trace_sha256") and
+                saved_layout.get("tool_sha256") == digest(GROUP_LEAVES)
+            )
+            if derive_leaf_order:
+                if not args.build_missing_trees:
+                    raise ValueError(f"deriving {variant.name} from its saved spatial source requires --build-missing-trees")
+                name = anchor
         reorder = name is None and settings.breadth_first
         if reorder:
             name = sources.get(replace(settings, breadth_first=False))
@@ -251,13 +294,24 @@ def reuse_trees(args, base, base_sha, work, report):
         verified.add(name)
         destination = work / f"{variant.name}.bvh"
         build_time[variant.name] = 0.0
-        if reorder:
+        if derive_leaf_order:
+            if name not in leaf_order_traces:
+                leaf_order_traces[name] = prepare_leaf_order_trace(args, base, work, name, tree)
+            trace, provenance = leaf_order_traces[name]
+            started = time.perf_counter()
+            run("python3", GROUP_LEAVES, tree, trace, destination, "--order", variant.leaf_order)
+            build_time[variant.name] = time.perf_counter() - started
+            leaf_order_inputs[variant.name] = provenance
+        elif reorder:
             started = time.perf_counter()
             run("python3", REORDER, tree, destination)
             build_time[variant.name] = time.perf_counter() - started
         else:
             destination.symlink_to(tree.resolve())
-        reused[variant.name] = str(tree.resolve())
+        if not derive_leaf_order:
+            reused[variant.name] = str(tree.resolve())
+            if requested_leaf_order:
+                leaf_order_inputs[variant.name] = saved_layout
         stats[variant.name] = rows[name]
         if variant.uses_sa_reuse():
             training_inputs.update(saved_reuse)
@@ -282,6 +336,14 @@ def reuse_trees(args, base, base_sha, work, report):
                 stats.update(zip(built, reader, strict=True))
     if saved_starts:
         training_inputs["grouped_refine_starts"] = saved_starts
+    if leaf_order_inputs:
+        trace_hashes = {}
+        for provenance in leaf_order_inputs.values():
+            pair = (provenance["ranking_rays_sha256"], provenance["trace_sha256"])
+            original = trace_hashes.setdefault(provenance["anchor_sha256"], pair)
+            if original != pair:
+                raise ValueError("leaf-order variants on the same source must share one ranking trace")
+        training_inputs["leaf_order_inputs"] = leaf_order_inputs
     with (report / "trees.csv").open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(header)
@@ -552,7 +614,7 @@ def main():
     parser.add_argument("--reuse-seed", type=int, default=104747,
                         help="seed for separate surface-area reuse rays (default: 104747)")
     parser.add_argument("--refine-ray-count", type=int, default=TRAINING_RAY_COUNT,
-                        help="ray count for each independent grouped refinement sample")
+                        help="ray count for each independent grouped refinement or leaf-order sample")
     parser.add_argument("--seed", type=int, default=104759)
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--compact", action="store_true", help="rebuild and profile for 64-byte GPU nodes")
@@ -614,10 +676,19 @@ def main():
             if variant.refine_mib is not None and variant.compact_cost and not (variant.compact_refine or
                                                                                variant.grouped_refine):
                 parser.error("FP32 replay requires a full-precision starting build")
+            if variant.leaf_order not in ("spatial", "frequency", "phase"):
+                parser.error(f"{variant.name}: unknown leaf order {variant.leaf_order!r}")
+            if variant.leaf_order != "spatial" and not (args.reuse_trees and variant.compact_gpu and
+                                                        variant.grouped_dense_gpu and variant.breadth_first and
+                                                        variant.lazy_stack):
+                parser.error(f"{variant.name}: leaf ordering requires a saved compact, grouped, BFS, lazy-stack tree")
+    offline_seeds = set()
     if any(variant.grouped_refine for variant in args.variants):
-        refine_seeds = {REFINE_RANKING_SEED, REFINE_SELECTION_SEED}
-        if args.seed in refine_seeds or (args.verify and args.seed + 1 in refine_seeds):
-            parser.error("grouped refinement requires samples independent of profiling and verification rays")
+        offline_seeds.update((REFINE_RANKING_SEED, REFINE_SELECTION_SEED))
+    if any(variant.leaf_order != "spatial" for variant in args.variants):
+        offline_seeds.add(REFINE_RANKING_SEED)
+    if args.seed in offline_seeds or (args.verify and args.seed + 1 in offline_seeds):
+        parser.error("grouped refinement and leaf ordering require samples independent of profiling and verification rays")
     confirmation_run = any(variant.name == "finalist" for variant in args.variants)
     args.record_clocks = args.record_clocks or confirmation_run
     scenes = {}

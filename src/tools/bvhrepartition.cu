@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cinttypes>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -35,20 +36,29 @@ struct Sample {
     thrust::device_vector<uint64_t> offsets;
     thrust::device_vector<uint64_t> keys;
     thrust::device_vector<float> cutoffs;
+    thrust::device_vector<uint64_t> leafOffsets;
+    thrust::device_vector<uint64_t> leafGroups;
 
-    RayVisits view() const { return {deviceData(rays), deviceData(offsets), deviceData(keys), deviceData(cutoffs)}; }
+    RayVisits view() const {
+        return {deviceData(rays), deviceData(offsets), deviceData(keys), deviceData(cutoffs),
+                deviceData(leafOffsets), deviceData(leafGroups)};
+    }
 };
 
+template <class Record>
 Sample collect(const std::vector<Ray>& rays, Box sceneBox, const thrust::device_vector<CompactNode4>& nodes,
-               const thrust::device_vector<unsigned char>& triangles, const thrust::device_vector<uint8_t>& eligible) {
+               const thrust::device_vector<unsigned char>& triangles, const thrust::device_vector<uint8_t>& eligible,
+               const thrust::device_vector<BoundaryNeighbors>& neighbors) {
     Sample sample{thrust::device_vector<Ray>(rays.begin(), rays.end()), thrust::device_vector<uint64_t>(nodes.size() + 1),
-                  {}, {}};
+                  {}, {}, {}, {}};
     thrust::device_vector<uint32_t> counts(nodes.size() + 1, 0);
+    thrust::device_vector<uint32_t> leafCounts(neighbors.empty() ? 0 : neighbors.size() + 1, 0);
     const auto rayCount = static_cast<uint32_t>(rays.size());
     const uint32_t blocks = (rayCount + kTraceThreads - 1) / kTraceThreads;
-    VisitProbe probe{deviceData(eligible), nullptr, deviceData(counts), nullptr, nullptr, 0};
-    recordVisits<<<blocks, kTraceThreads>>>(deviceData(nodes), deviceData(triangles), sceneBox,
-                                          deviceData(sample.rays), rayCount, probe);
+    VisitProbe probe{deviceData(eligible), nullptr, deviceData(counts), nullptr, nullptr, 0,
+                     deviceData(neighbors), deviceData(leafCounts), nullptr, nullptr};
+    recordVisits<Record><<<blocks, kTraceThreads>>>(deviceData(nodes), deviceData(triangles), sceneBox,
+                                                   deviceData(sample.rays), rayCount, probe);
     CUDA_CHECK(cudaGetLastError());
     thrust::exclusive_scan(counts.begin(), counts.end(), sample.offsets.begin(), uint64_t{0});
     const uint64_t total = sample.offsets.back();
@@ -59,11 +69,45 @@ Sample collect(const std::vector<Ray>& rays, Box sceneBox, const thrust::device_
     probe.offsets = deviceData(sample.offsets);
     probe.keys = deviceData(sample.keys);
     probe.cutoffs = deviceData(sample.cutoffs);
-    recordVisits<<<blocks, kTraceThreads>>>(deviceData(nodes), deviceData(triangles), sceneBox,
-                                          deviceData(sample.rays), rayCount, probe);
+    if (!neighbors.empty()) {
+        sample.leafOffsets.resize(leafCounts.size());
+        thrust::exclusive_scan(leafCounts.begin(), leafCounts.end(), sample.leafOffsets.begin(), uint64_t{0});
+        sample.leafGroups.resize(sample.leafOffsets.back());
+        thrust::fill(leafCounts.begin(), leafCounts.end(), 0u);
+        probe.leafOffsets = deviceData(sample.leafOffsets);
+        probe.leafGroups = deviceData(sample.leafGroups);
+    }
+    recordVisits<Record><<<blocks, kTraceThreads>>>(deviceData(nodes), deviceData(triangles), sceneBox,
+                                                   deviceData(sample.rays), rayCount, probe);
     CUDA_CHECK(cudaGetLastError());
     thrust::sort_by_key(sample.keys.begin(), sample.keys.end(), sample.cutoffs.begin());
+    if (!sample.leafGroups.empty()) thrust::sort(sample.leafGroups.begin(), sample.leafGroups.end());
     return sample;
+}
+
+std::vector<BoundaryNeighbors> collectBoundaryNeighbors(const std::vector<Node4>& nodes, std::size_t triangleBytes) {
+    constexpr uint32_t unitsPerSector = kSectorBytes / leafOffsetUnit<DenseTriangle>;
+    std::vector<uint32_t> refs(triangleBytes / sizeof(DenseTriangle), kEmptyRef);
+    for (const Node4& node : nodes) {
+        for (const uint32_t ref : node.child) {
+            if (refIsLeaf(ref) && !refIsEmpty(ref)) refs[packedLeafIndex(ref)] = ref;
+        }
+    }
+
+    std::vector<BoundaryNeighbors> neighbors(refs.size());
+    uint32_t previous = UINT32_MAX;
+    uint32_t previousEnd = 0;
+    for (uint32_t index = 0; index < refs.size(); ++index) {
+        if (refIsEmpty(refs[index])) continue;
+        const uint32_t offset = refLeafSector(refs[index]);
+        if (offset == previousEnd && offset % unitsPerSector != 0) {
+            neighbors[index].previous = previous;
+            neighbors[previous].next = index;
+        }
+        previous = index;
+        previousEnd = offset + refLeafCount(refs[index]) * kDenseUnitsPerTriangle;
+    }
+    return neighbors;
 }
 
 bool overlaps(const Box& a, const Box& b) {
@@ -114,7 +158,8 @@ std::vector<Pair> collectPairs(const TreeFile& tree, const std::vector<Node4>& p
         const auto firstShared = std::max(aStart, bStart);
         const auto pastShared = std::min(aEnd, bEnd);
         const auto shared = pastShared > firstShared ? pastShared - firstShared : 0;
-        pairs.push_back({leftNode, rightNode, group, left, right, leftBranch, rightBranch,
+        pairs.push_back({leftNode, rightNode, group, packedLeafIndex(packed[leftNode].child[left]),
+                         packedLeafIndex(packed[rightNode].child[right]), left, right, leftBranch, rightBranch,
                          static_cast<uint8_t>(aEnd - aStart), static_cast<uint8_t>(bEnd - bStart),
                          static_cast<uint8_t>(shared)});
         eligible[leftNode] = eligible[rightNode] = 1;
@@ -225,13 +270,16 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
 }
 
 bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
-                 uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, bool crossParents) {
+                 uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, bool crossParents, bool scoreNeighbors) {
     const auto started = std::chrono::steady_clock::now();
     const auto& h = tree.header();
     const auto* diskNodes = tree.nodes<4>();
     const auto triangleBytes = std::size_t(h.triSectorCount) * kSectorBytes;
     std::vector<uint8_t> eligible(h.nodeCount);
     std::vector<Pair> pairs;
+    std::vector<BoundaryNeighbors> neighbors;
+    std::vector<unsigned char> packedPayload;
+    std::vector<CompactNode4> compactNodes(h.nodeCount);
     {
         std::vector<Node4> packedNodes(diskNodes, diskNodes + h.nodeCount);
         std::vector<unsigned char> packedTriangles;
@@ -239,38 +287,70 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
             throw std::runtime_error("cannot map the grouped leaf layout");
         }
         pairs = collectPairs(tree, packedNodes, eligible, crossParents);
+        if (scoreNeighbors) {
+            neighbors = collectBoundaryNeighbors(packedNodes, packedTriangles.size());
+            packedPayload = std::move(packedTriangles);
+        }
+        for (uint32_t i = 0; i < h.nodeCount; ++i) {
+            if (!encodeNode(scoreNeighbors ? packedNodes[i] : diskNodes[i], compactNodes[i])) {
+                throw std::runtime_error("cannot encode compact node bounds");
+            }
+        }
     }
     if (pairs.empty()) {
         std::printf("cross_parents=%u pairs=0 applied=0\n", crossParents);
         return false;
     }
     if (pairs.size() > INT32_MAX) throw std::runtime_error("too many leaf pairs for a CUDA launch");
-    std::vector<CompactNode4> compactNodes(h.nodeCount);
-    for (uint32_t i = 0; i < h.nodeCount; ++i) {
-        if (!encodeNode(diskNodes[i], compactNodes[i])) throw std::runtime_error("cannot encode compact node bounds");
-    }
-
     thrust::device_vector<Pair> devicePairs(pairs.begin(), pairs.end());
     thrust::device_vector<uint8_t> deviceEligible(eligible.begin(), eligible.end());
     thrust::device_vector<CompactNode4> compact(compactNodes.begin(), compactNodes.end());
     thrust::device_vector<Node4> nodes(diskNodes, diskNodes + h.nodeCount);
     thrust::device_vector<unsigned char> triangles(tree.triSection(), tree.triSection() + triangleBytes);
-    const Sample training = collect(ranking, h.sceneBox, compact, triangles, deviceEligible);
-    const Sample selection = collect(validation, h.sceneBox, compact, triangles, deviceEligible);
+    const thrust::device_vector<BoundaryNeighbors> deviceNeighbors(neighbors.begin(), neighbors.end());
+    const thrust::device_vector<unsigned char> devicePacked(packedPayload.begin(), packedPayload.end());
+    auto sample = [&](const std::vector<Ray>& rays) {
+        return scoreNeighbors ? collect<DenseTriangle>(rays, h.sceneBox, compact, devicePacked, deviceEligible, deviceNeighbors)
+                              : collect<Triangle>(rays, h.sceneBox, compact, triangles, deviceEligible, deviceNeighbors);
+    };
+    const Sample training = sample(ranking);
+    const Sample selection = sample(validation);
     thrust::device_vector<Move> accepted(pairs.size());
     thrust::device_vector<unsigned long long> winners(h.nodeCount, 0);
     const auto blocks = static_cast<uint32_t>(pairs.size());
-    rankPairs<<<blocks, kRankThreads>>>(deviceData(devicePairs), deviceData(compact), deviceData(nodes),
-                                      deviceData(triangles), training.view(), selection.view(), reuseGroups, minVisits,
-                                      varyLeafCounts, deviceData(accepted), deviceData(winners));
+    auto rank = scoreNeighbors ? rankPairs<true> : rankPairs<false>;
+    rank<<<blocks, kRankThreads>>>(deviceData(devicePairs), deviceData(compact), deviceData(nodes), deviceData(triangles),
+        training.view(), selection.view(), reuseGroups, minVisits, varyLeafCounts, deviceData(deviceNeighbors),
+        deviceData(accepted), deviceData(winners));
     CUDA_CHECK(cudaGetLastError());
-    const thrust::host_vector<unsigned long long> choices = winners;
+    thrust::host_vector<unsigned long long> choices = winners;
     const thrust::host_vector<Move> selected = accepted;
+    std::vector<uint8_t> edited(neighbors.size());
+    if (scoreNeighbors) {
+        // Adjacent edits would change each other's observed sector visits.
+        // Prefer the higher-ranked edit and leave its neighbors in place.
+        const auto end = std::partition(choices.begin(), choices.end(), [](auto choice) { return choice != 0; });
+        std::sort(choices.begin(), end, std::greater<>{});
+        choices.erase(end, choices.end());
+    }
+    auto conflicts = [&](uint32_t leaf) {
+        const auto [previous, next] = neighbors[leaf];
+        return (previous != UINT32_MAX && edited[previous]) || (next != UINT32_MAX && edited[next]);
+    };
     std::vector<uint32_t> jobs;
     uint64_t savedSectors = 0, savedTriangleTests = 0;
+    uint32_t conflictsSkipped = 0;
     for (const auto choice : choices) {
         if (!choice) continue;
         const uint32_t job = UINT32_MAX - static_cast<uint32_t>(choice);
+        if (scoreNeighbors) {
+            const Pair& pair = pairs[job];
+            if (conflicts(pair.leftPackedLeaf) || conflicts(pair.rightPackedLeaf)) {
+                ++conflictsSkipped;
+                continue;
+            }
+            edited[pair.leftPackedLeaf] = edited[pair.rightPackedLeaf] = 1;
+        }
         const auto& move = selected[job];
         jobs.push_back(job);
         savedSectors += move.savedSectors;
@@ -287,9 +367,12 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         resized = writeEdits(tree, pairs, jobs, result);
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    std::printf("cross_parents=%u pairs=%zu ranking_visits=%zu selection_visits=%zu applied=%zu resized_pairs=%u reuse_groups=%u "
+    std::printf("cross_parents=%u score_packed_neighbors=%u pairs=%zu ranking_visits=%zu selection_visits=%zu "
+                "ranking_boundary_visits=%zu selection_boundary_visits=%zu applied=%zu conflicts_skipped=%u "
+                "resized_pairs=%u reuse_groups=%u "
                 "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIu64 " seconds=%.3f\n",
-                crossParents, pairs.size(), training.keys.size(), selection.keys.size(), jobs.size(), resized, reuseGroups,
+                crossParents, scoreNeighbors, pairs.size(), training.keys.size(), selection.keys.size(),
+                training.leafGroups.size(), selection.leafGroups.size(), jobs.size(), conflictsSkipped, resized, reuseGroups,
                 savedSectors, savedTriangleTests, seconds);
     return !jobs.empty();
 }
@@ -300,16 +383,20 @@ int main(int argc, char** argv) {
     if (argc < 5) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
-                             "[--vary-leaf-counts]\n", argv[0]);
+                             "[--vary-leaf-counts] [--score-packed-neighbors]\n", argv[0]);
         return EXIT_FAILURE;
     }
     try {
         uint32_t reuseGroups = 64, minVisits = 8, passes = 1, crossParentPasses = 0;
-        bool varyLeafCounts = false;
+        bool varyLeafCounts = false, scoreNeighbors = false;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--vary-leaf-counts") {
                 varyLeafCounts = true;
+                continue;
+            }
+            if (option == "--score-packed-neighbors") {
+                scoreNeighbors = true;
                 continue;
             }
             if (++i >= argc) throw std::runtime_error("missing option value");
@@ -326,6 +413,9 @@ int main(int argc, char** argv) {
             else throw std::runtime_error("unknown option or invalid count");
         }
 
+        if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
+            throw std::runtime_error("packed neighbor scoring requires fixed leaf counts and --reuse-groups 0");
+        }
         TreeFile tree;
         std::string error;
         RayHeader rankHeader, selectionHeader;
@@ -339,10 +429,10 @@ int main(int argc, char** argv) {
             throw std::runtime_error("expected distinct nonempty samples of the same ray kind within the score range");
         }
         for (uint32_t pass = 0; pass < passes; ++pass) {
-            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, false)) break;
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, false, scoreNeighbors)) break;
         }
         for (uint32_t pass = 0; pass < crossParentPasses; ++pass) {
-            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, true)) break;
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, true, scoreNeighbors)) break;
         }
         if (!validateTree(tree, error) || !writeTree(argv[4], tree, error)) throw std::runtime_error(error);
     } catch (const std::exception& error) {

@@ -14,6 +14,7 @@ mode=${4:-full}
 vary_counts=${CUDA_LEAF_VARY_COUNTS:-false}
 passes=${CUDA_LEAF_PASSES:-1}
 cross_passes=${CUDA_LEAF_CROSS_PASSES:-0}
+score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 [[ $passes =~ ^[1-9][0-9]*$ ]]
 [[ $cross_passes =~ ^(0|[1-9][0-9]*)$ ]]
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
@@ -21,6 +22,11 @@ case $vary_counts in
     true) search_flags+=(--vary-leaf-counts) ;;
     false) ;;
     *) printf 'CUDA_LEAF_VARY_COUNTS must be true or false\n' >&2; exit 2 ;;
+esac
+case $score_neighbors in
+    true) [[ $vary_counts == false && $mode == layout-first* ]] ;;
+    false) ;;
+    *) printf 'CUDA_LEAF_SCORE_NEIGHBORS must be true or false\n' >&2; exit 2 ;;
 esac
 [[ $reuse =~ ^[1-9][0-9]*$ ]]
 cd "$(dirname "$0")/.."
@@ -43,10 +49,12 @@ case $mode in
 esac
 if [[ $mode == layout-first ]]; then
     arms=(msah msah_sector sector_repartition sector_cold)
+    if [[ $score_neighbors == true ]]; then arms=(msah msah_sector sector_cold sector_neighbors); fi
 elif [[ $mode == layout-first-full ]]; then
     full_arm=${CUDA_LEAF_FULL_ARM:-sector_cold}
     case $full_arm in
         sector_repartition|sector_cold) ;;
+        sector_neighbors) [[ $score_neighbors == true ]] ;;
         *) printf 'Unknown layout-first arm %s\n' "$full_arm" >&2; exit 2 ;;
     esac
     arms=(msah msah_sector "$full_arm")
@@ -74,10 +82,11 @@ jq -n \
     --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" --argjson vary_counts "$vary_counts" \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
     --argjson passes "$passes" --argjson cross_passes "$cross_passes" --arg arm "${full_arm:-}" \
+    --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,timing_warmups:$warmups,timed_launches:$launches,
       profile_warmups:$profile_warmups,vary_leaf_counts:$vary_counts,repartition_passes:$passes,
-      cross_parent_passes:$cross_passes,full_arm:$arm,
+      cross_parent_passes:$cross_passes,score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"
@@ -115,13 +124,18 @@ for scene_index in "${!scenes[@]}"; do
     if [[ $mode == layout-first* ]]; then
         search_tree=$sector_tree
         searches=(sector_repartition sector_cold)
+        if [[ $score_neighbors == true ]]; then searches=(sector_cold sector_neighbors); fi
         if [[ $mode == layout-first-full ]]; then searches=("$full_arm"); fi
     fi
     for variant in "${searches[@]}"; do
         groups=$reuse
-        if [[ $variant == cold || $variant == sector_cold ]]; then groups=0; fi
+        options=("${search_flags[@]}")
+        case $variant in
+            cold|sector_cold) groups=0 ;;
+            sector_neighbors) groups=0; options+=(--score-packed-neighbors) ;;
+        esac
         "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$job/$variant.bvh" --reuse-groups "$groups" \
-            "${search_flags[@]}" \
+            "${options[@]}" \
             | tee "$report/$variant.log"
         if [[ $mode == layout-first* ]]; then continue; fi
         "$trace_bin/tracedump" "$job/$variant.bvh" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"

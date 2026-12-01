@@ -51,6 +51,8 @@ If grouped packing misses, use `scripts/bvh4_configs/cache-aware-node-order.json
 
 The [grouped calibration](../results/rtx5070-bvh4-selection-grouped-dense/summary.md) reached 1.10% fewer Bistro DRAM reads with the timing guard met. Use `scripts/bvh4_configs/grouped-cache-aware-node-order.json` to run the same node-order comparison on those saved grouped trees with the calibrated dense MSAH reference.
 
+The [matched node-order comparison](../results/rtx5070-bvh4-selection-grouped-node-order/summary.md) found similar Bistro traffic savings when both builders used breadth-first order. Use `scripts/bvh4_configs/surface-area-reuse.json` to compare measured internal-node miss fractions at 24 and 48 MiB with the existing threshold and cache-disabled controls. `bvhbuild --reuse-trace` estimates miss fractions from a binary trace and keeps the input surface-area probabilities. Use `--reuse-ray-count 262144 --reuse-seed 104747` for the separate offline reuse sample so it can exercise capacity misses on Bistro. Pass the grouped node-order run to `--reuse-trees` together with `--build-missing-trees` to keep the saved controls. Hold leaf costs, box-test costs, and GPU traversal settings fixed, then screen the new builds against the same grouped breadth-first MSAH.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

@@ -25,7 +25,8 @@ void printUsage(const char* prog) {
                  "  --compact-node-cost          Cost 4-wide nodes as 64 bytes for compact GPU traversal\n"
                  "  --packed-triangle-cost       Cost leaves as aligned 40-byte triangles (msah4 or mem4)\n"
                  "  --p-trace <sah2.trace>        Measure P(n) from a 2-wide trace file\n"
-                 "  --reuse-cache-mib <N>        Cost mem4 using LRU replay of --p-trace at this capacity\n"
+                 "  --reuse-trace <sah2.trace>    Measure reuse while retaining the input probabilities\n"
+                 "  --reuse-cache-mib <N>         Cost mem4 using LRU replay of the provided trace\n"
                  "  --triangle-test-cost <N>    Add N sector-equivalents per expected triangle test\n"
                  "  --box-test-cost <N>         Add N sector-equivalents per expected child box test\n"
                  "  --node-reuse-only          Charge full expected leaf traffic under mem4\n"
@@ -118,6 +119,7 @@ int main(int argc, char** argv) {
     bool compactNodeCost = false;
     bool packedTriangleCost = false;
     std::string pTracePath;
+    std::string reuseTracePath;
     uint32_t reuseSectors = 0;
     double triangleTestCost = 0.0;
     double boxTestCost = 0.0;
@@ -163,6 +165,8 @@ int main(int argc, char** argv) {
             packedTriangleCost = true;
         } else if (arg == "--p-trace") {
             pTracePath = needVal("--p-trace");
+        } else if (arg == "--reuse-trace") {
+            reuseTracePath = needVal("--reuse-trace");
         } else if (arg == "--reuse-cache-mib") {
             char* end = nullptr;
             const auto mib = std::strtoul(needVal("--reuse-cache-mib"), &end, 10);
@@ -214,8 +218,13 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--packed-triangle-cost requires --kind msah4 or mem4\n");
         return EXIT_FAILURE;
     }
-    if (reuseSectors && (targetKind != TreeKind::MemoryAware || pTracePath.empty())) {
-        std::fprintf(stderr, "--reuse-cache-mib requires --kind mem4 and --p-trace\n");
+    if (!reuseTracePath.empty() && (!pTracePath.empty() || !reuseSectors)) {
+        std::fprintf(stderr, "--reuse-trace requires --reuse-cache-mib and is exclusive with --p-trace\n");
+        return EXIT_FAILURE;
+    }
+    const std::string& tracePath = reuseTracePath.empty() ? pTracePath : reuseTracePath;
+    if (reuseSectors && (targetKind != TreeKind::MemoryAware || tracePath.empty())) {
+        std::fprintf(stderr, "--reuse-cache-mib requires --kind mem4 and a binary trace\n");
         return EXIT_FAILURE;
     }
     if ((triangleTestCost > 0.0 || boxTestCost > 0.0) &&
@@ -268,13 +277,13 @@ int main(int argc, char** argv) {
     }
 
     ReuseProfile reuse;
-    if (!pTracePath.empty()) {
+    if (!tracePath.empty()) {
         TraceHeader th{};
         std::vector<TraceEvent> events;
-        if (!readTrace(pTracePath, th, events, error) ||
+        if (!readTrace(tracePath, th, events, error) ||
             (reuseSectors && !measureReuse(binaryTree, th, events, reuseSectors, reuse, error)) ||
-            !applyMeasuredP(binaryTree, th, events, error)) {
-            std::fprintf(stderr, "%s: %s\n", pTracePath.c_str(), error.c_str());
+            (!pTracePath.empty() && !applyMeasuredP(binaryTree, th, events, error))) {
+            std::fprintf(stderr, "%s: %s\n", tracePath.c_str(), error.c_str());
             return EXIT_FAILURE;
         }
     }

@@ -1,0 +1,10 @@
+{
+  "base_manifest": "../../results/rtx5070-bvh4-selection-grouped-node-order/confirmation.json",
+  "variants": [
+    {"from": "stock_msah4", "name": "msah_sa_8"},
+    {"from": "tuned_msah4", "name": "msah_grouped_bfs"},
+    {"from": "finalist", "name": "mem_grouped_tau"},
+    {"from": "finalist", "name": "mem_grouped_reuse24", "tau": "", "reuse_mib": 24},
+    {"from": "finalist", "name": "mem_grouped_reuse48", "tau": "", "reuse_mib": 48}
+  ]
+}

@@ -18,6 +18,8 @@ from ncu_metrics import ALIASES, DRAM_METRICS, OTHER_METRICS, format_metrics, se
 
 
 TAUS = ("0.1", "0.03", "0.01", "0.003", "0.001", "0.0003")
+TRAINING_RAY_COUNT = 32768
+REUSE_SAMPLE_FIELDS = ("reuse_seed", "reuse_ray_count", "reuse_rays_sha256", "reuse_trace_sha256")
 FIELDS = (
     "scene", "round", "variant", "objective", "p_source", "leaf_cap", "tau",
     "seed", "rays", "dram_read_bytes", "mean_ms", "boxes_per_ray", "tris_tested_per_ray", "tree_bytes",
@@ -63,6 +65,9 @@ class Variant:
     def build_settings(self):
         return replace(self, name="", compact_gpu=False, packed_gpu=False, dense_gpu=False,
                        grouped_dense_gpu=False, lazy_stack=False)
+
+    def uses_sa_reuse(self):
+        return self.source == "sa" and self.reuse_mib > 0
 
 
 def run(*command):
@@ -155,7 +160,7 @@ def configured_variants(path):
     return result
 
 
-def reuse_trees(args, base_sha, work, report):
+def reuse_trees(args, base, base_sha, work, report):
     manifest = json.loads((args.reuse_trees / "run.json").read_text())
     previous = [Variant(**item) for item in manifest["variants"]]
     source_report = args.reuse_trees / work.name
@@ -163,60 +168,127 @@ def reuse_trees(args, base_sha, work, report):
     if base_sha != inputs["base_sha256"] or args.training_seed != inputs["training_seed"]:
         raise ValueError(f"scene {work.name} differs from the saved base tree or training seed")
     source_work = Path(manifest["work_dir"]) / work.name
+    training_inputs = {"training_rays_sha256": inputs["training_rays_sha256"]}
+    training_trace = inputs.get("training_trace_sha256")
+    if training_trace is None and (source_work / "train.trace").is_file():
+        training_trace = digest(source_work / "train.trace")
+    if training_trace is not None:
+        training_inputs["training_trace_sha256"] = training_trace
+    saved_reuse = {key: inputs[key] for key in REUSE_SAMPLE_FIELDS if key in inputs}
+    if not saved_reuse and training_trace is not None:
+        # Older SA reuse runs used the ordinary training trace.
+        saved_reuse = dict(reuse_seed=args.training_seed, reuse_ray_count=TRAINING_RAY_COUNT,
+                           reuse_rays_sha256=inputs["training_rays_sha256"], reuse_trace_sha256=training_trace)
+    reuse_seed, reuse_count = reuse_sample_settings(args)
+    matching_reuse = (len(saved_reuse) == len(REUSE_SAMPLE_FIELDS) and
+                      (saved_reuse["reuse_seed"], saved_reuse["reuse_ray_count"]) == (reuse_seed, reuse_count))
     sources = {}
     for variant in previous:
         sources.setdefault(variant.build_settings(), variant.name)
     reused = {}
     build_time = {}
+    missing = []
+    stats = {}
     verified = set()
     with (source_report / "trees.csv").open(newline="") as handle:
         reader = csv.reader(handle)
         header = next(reader)
         rows = dict(zip((variant.name for variant in previous), reader, strict=True))
+    for variant in args.variants:
+        settings = variant.build_settings()
+        name = sources.get(settings)
+        reorder = name is None and settings.breadth_first
+        if reorder:
+            name = sources.get(replace(settings, breadth_first=False))
+        if name is not None and variant.uses_sa_reuse() and not matching_reuse:
+            if not args.build_missing_trees:
+                raise ValueError(f"saved reuse inputs differ for {variant.name}")
+            name = None
+        if name is None:
+            if not args.build_missing_trees:
+                raise ValueError(f"no saved tree matches the build settings for {variant.name}")
+            missing.append(variant)
+            continue
+        tree = source_work / f"{name}.bvh"
+        if name not in verified and digest(tree) != inputs["trees_sha256"][name]:
+            raise ValueError(f"saved tree checksum changed: {tree}")
+        verified.add(name)
+        destination = work / f"{variant.name}.bvh"
+        build_time[variant.name] = 0.0
+        if reorder:
+            started = time.perf_counter()
+            run("python3", REORDER, tree, destination)
+            build_time[variant.name] = time.perf_counter() - started
+        else:
+            destination.symlink_to(tree.resolve())
+        reused[variant.name] = str(tree.resolve())
+        stats[variant.name] = rows[name]
+        if variant.uses_sa_reuse():
+            training_inputs.update(saved_reuse)
+    if missing:
+        new_times, new_inputs = build_trees(args, base, work, missing, pinned_inputs=training_inputs)
+        build_time.update(new_times)
+        training_inputs.update(new_inputs)
+        with (work / "trees.csv").open(newline="") as handle:
+            reader = csv.reader(handle)
+            if next(reader) != header:
+                raise ValueError(f"scene {work.name} uses different tree statistics columns from the saved run")
+            stats.update(zip((variant.name for variant in missing), reader, strict=True))
     with (report / "trees.csv").open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(header)
-        for variant in args.variants:
-            settings = variant.build_settings()
-            name = sources.get(settings)
-            reorder = name is None and settings.breadth_first
-            if reorder:
-                name = sources.get(replace(settings, breadth_first=False))
-            if name is None:
-                raise ValueError(f"no saved tree matches the build settings for {variant.name}")
-            tree = source_work / f"{name}.bvh"
-            if name not in verified and digest(tree) != inputs["trees_sha256"][name]:
-                raise ValueError(f"saved tree checksum changed: {tree}")
-            verified.add(name)
-            destination = work / f"{variant.name}.bvh"
-            build_time[variant.name] = 0.0
-            if reorder:
-                started = time.perf_counter()
-                run("python3", REORDER, tree, destination)
-                build_time[variant.name] = time.perf_counter() - started
-            else:
-                destination.symlink_to(tree.resolve())
-            reused[variant.name] = str(tree.resolve())
-            writer.writerow(rows[name])
-    return inputs["training_rays_sha256"], build_time, reused
+        writer.writerows(stats[variant.name] for variant in args.variants)
+    return build_time, {**training_inputs, "reused_trees": reused}
 
 
-def build_trees(args, base, work, report):
+def reuse_sample_settings(args):
+    if args.reuse_ray_count is None:
+        return args.training_seed, TRAINING_RAY_COUNT
+    return args.reuse_seed, args.reuse_ray_count
+
+
+def build_trees(args, base, work, variants, pinned_inputs=None):
+    pinned_inputs = pinned_inputs or {}
     train = work / "train.rays"
     trace = work / "train.trace"
-    run(args.bin / "raygen", base, train, "32768", str(args.training_seed), "--kind", "bounce")
+    run(args.bin / "raygen", base, train, str(TRAINING_RAY_COUNT), str(args.training_seed), "--kind", "bounce")
+    training_sha = digest(train)
+    if training_sha != pinned_inputs.get("training_rays_sha256", training_sha):
+        raise ValueError(f"scene {work.name} training ray checksum differs from the saved run")
     run(args.bin / "tracedump", base, train, trace, "closest")
+    training_trace_sha = digest(trace)
+    training_inputs = {"training_rays_sha256": training_sha, "training_trace_sha256": training_trace_sha}
+    if any(variant.uses_sa_reuse() for variant in variants):
+        reuse_seed, reuse_count = reuse_sample_settings(args)
+        reuse_rays, reuse_trace = train, trace
+        reuse_rays_sha, reuse_trace_sha = training_sha, training_trace_sha
+        if args.reuse_ray_count is not None:
+            reuse_rays, reuse_trace = work / "reuse.rays", work / "reuse.trace"
+            run(args.bin / "raygen", base, reuse_rays, str(reuse_count), str(reuse_seed), "--kind", "bounce")
+            run(args.bin / "tracedump", base, reuse_rays, reuse_trace, "closest")
+            reuse_rays_sha, reuse_trace_sha = digest(reuse_rays), digest(reuse_trace)
+        with reuse_rays.open("rb") as handle:
+            count, seed = struct.unpack("<12xI8xQ", handle.read(32))
+        if (count, seed) != (reuse_count, reuse_seed):
+            raise ValueError(f"scene {work.name} generated unexpected cache reuse ray inputs")
+        training_inputs.update(reuse_seed=seed, reuse_ray_count=count,
+                               reuse_rays_sha256=reuse_rays_sha, reuse_trace_sha256=reuse_trace_sha)
+    for key, value in training_inputs.items():
+        if value != pinned_inputs.get(key, value):
+            raise ValueError(f"scene {work.name} {key} differs from the saved run")
     replay = work / "replay.rays"
-    if any(variant.refine_mib is not None for variant in args.variants):
+    if any(variant.refine_mib is not None for variant in variants):
         run(args.bin / "raygen", base, replay, "32768", "104743", "--kind", "bounce")
     build_time = {}
-    for variant in args.variants:
+    for variant in variants:
         started = time.perf_counter()
         flags = ["--p-trace", trace] if variant.source == "measured" else []
         if variant.tau:
             flags.extend(("--tau", variant.tau))
         if variant.reuse_mib:
             flags.extend(("--reuse-cache-mib", str(variant.reuse_mib)))
+            if variant.uses_sa_reuse():
+                flags.extend(("--reuse-trace", reuse_trace))
         if variant.triangle_cost:
             flags.extend(("--triangle-test-cost", str(variant.triangle_cost)))
         if variant.box_cost:
@@ -241,8 +313,7 @@ def build_trees(args, base, work, report):
         if variant.breadth_first:
             run("python3", REORDER, ordered_input, tree)
         build_time[variant.name] = time.perf_counter() - started
-    copyfile(work / "trees.csv", report / "trees.csv")
-    return digest(train), build_time
+    return build_time, training_inputs
 
 
 def prepare(args, source, work, report):
@@ -256,23 +327,22 @@ def prepare(args, source, work, report):
     camera = ["--interior"] if work.name in args.camera_interior else []
     run(args.bin / "raygen", base, rays, str(args.rays), str(args.seed), "--kind", args.ray_kind, *camera)
     base_sha = digest(base)
-    reuse_metadata = {}
     if args.reuse_trees:
-        training_sha, build_time, reused = reuse_trees(args, base_sha, work, report)
-        reuse_metadata["reused_trees"] = reused
+        build_time, training_inputs = reuse_trees(args, base, base_sha, work, report)
     else:
-        training_sha, build_time = build_trees(args, base, work, report)
+        build_time, training_inputs = build_trees(args, base, work, args.variants)
+        copyfile(work / "trees.csv", report / "trees.csv")
     preparation_time = time.perf_counter() - preparation_start - sum(build_time.values())
     (report / "inputs.json").write_text(json.dumps({
         "base_tree": str(base.resolve()), "base_sha256": base_sha,
         "input_sha256": base_sha if source == base else digest(source),
-        "training_rays_sha256": training_sha, "profile_rays_sha256": digest(rays),
+        "profile_rays_sha256": digest(rays),
         "training_seed": args.training_seed, "profile_seed": args.seed,
         "profile_ray_kind": args.ray_kind,
         "preparation_seconds": preparation_time, "build_seconds": build_time,
         "trees_sha256": {variant.name: digest(work / f"{variant.name}.bvh") for variant in args.variants},
         "traversal_sha256": {variant.name: traversal_digest(work / f"{variant.name}.bvh") for variant in args.variants},
-        **reuse_metadata,
+        **training_inputs,
     }, indent=2) + "\n")
     if args.verify:
         verify_rays = work / "verify.rays"
@@ -391,6 +461,10 @@ def main():
     parser.add_argument("--profile-rounds", type=int)
     parser.add_argument("--rays", type=int, default=1_000_000)
     parser.add_argument("--training-seed", type=int, default=104729)
+    parser.add_argument("--reuse-ray-count", type=int,
+                        help="generate this many separate bounce rays for surface-area reuse builds")
+    parser.add_argument("--reuse-seed", type=int, default=104747,
+                        help="seed for separate surface-area reuse rays (default: 104747)")
     parser.add_argument("--seed", type=int, default=104759)
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--compact", action="store_true", help="rebuild and profile for 64-byte GPU nodes")
@@ -402,9 +476,16 @@ def main():
                         help="place this scene's camera inside its bounds")
     parser.add_argument("--configurations", type=Path, help="JSON variant list, saved manifest, or baseline recipe")
     parser.add_argument("--reuse-trees", type=Path, help="use checksum-verified BVHs from a completed run directory")
+    parser.add_argument("--build-missing-trees", action="store_true",
+                        help="with --reuse-trees, build variants without a matching saved BVH")
     args = parser.parse_args()
+    if args.build_missing_trees and not args.reuse_trees:
+        parser.error("--build-missing-trees requires --reuse-trees")
     if args.rounds < 1 or args.rays < 1 or args.seed == args.training_seed:
         parser.error("use positive rounds and ray count, and different training and profiling seeds")
+    if args.reuse_ray_count is not None and (not 0 < args.reuse_ray_count < 2**32 or
+                                            not 0 <= args.reuse_seed < 2**64 or args.reuse_seed == args.seed):
+        parser.error("use a positive reuse ray count, a valid reuse seed, and different reuse and profiling seeds")
     if args.profile_rounds is None:
         args.profile_rounds = args.rounds
     if not 1 <= args.profile_rounds <= args.rounds:

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Calibrate CUDA repartitioning and shared-sector placement on the archived RTX 5070 inputs.
+# Compare CUDA repartitioning and shared-sector placement on pinned RTX 5070 inputs.
 set -euo pipefail
 
 if (( $# < 2 || $# > 4 )); then
-    printf 'Usage: %s BUILD_DIR OUTPUT_DIR [REUSE_GROUPS] [quick|layout-first|layout-first-full|full]\n' "$0" >&2
+    printf 'Usage: %s BUILD_DIR OUTPUT_DIR [REUSE_GROUPS] [quick|layout-first|layout-first-full|primary-quick|full]\n' "$0" >&2
     exit 2
 fi
 
@@ -15,8 +15,12 @@ vary_counts=${CUDA_LEAF_VARY_COUNTS:-false}
 passes=${CUDA_LEAF_PASSES:-1}
 cross_passes=${CUDA_LEAF_CROSS_PASSES:-0}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
+profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
+layout_first=false
+if [[ $mode == layout-first* || $mode == primary-quick ]]; then layout_first=true; fi
 [[ $passes =~ ^[1-9][0-9]*$ ]]
 [[ $cross_passes =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
 case $vary_counts in
     true) search_flags+=(--vary-leaf-counts) ;;
@@ -24,7 +28,7 @@ case $vary_counts in
     *) printf 'CUDA_LEAF_VARY_COUNTS must be true or false\n' >&2; exit 2 ;;
 esac
 case $score_neighbors in
-    true) [[ $vary_counts == false && $mode == layout-first* ]] ;;
+    true) [[ $vary_counts == false && $layout_first == true ]] ;;
     false) ;;
     *) printf 'CUDA_LEAF_SCORE_NEIGHBORS must be true or false\n' >&2; exit 2 ;;
 esac
@@ -38,19 +42,27 @@ scenes=(t8_small t8_large bistro_exterior)
 arms=(msah msah_sector repartition repartition_sector cold_sector)
 metric=dram__bytes_op_read.sum
 rounds=3 warmups=5 launches=20 ray_count=1000000 profile_warmups=1
+tree_name=msah_grouped_bfs sector_name=mem_grouped_sector4096
 case $mode in
     quick|layout-first)
         scenes=(bistro_exterior)
         rounds=3 warmups=4 launches=8 ray_count=262144 profile_warmups=4
         ;;
     layout-first-full) scenes=(bistro_exterior) ;;
+    primary-quick)
+        reference=$(realpath "${CUDA_LEAF_REFERENCE:?primary-quick requires a prepared run in CUDA_LEAF_REFERENCE}")
+        scenes=(dragon sponza_2x2x1)
+        rounds=3 warmups=4 launches=8 ray_count=262144 profile_warmups=4
+        tree_name=tuned_msah4 sector_name=msah_sector
+        [[ $(jq -r '.rays' "$reference/run.json") == "$ray_count" ]]
+        ;;
     full) ;;
     *) printf 'Unknown benchmark mode %s\n' "$mode" >&2; exit 2 ;;
 esac
 if [[ $mode == layout-first ]]; then
     arms=(msah msah_sector sector_repartition sector_cold)
     if [[ $score_neighbors == true ]]; then arms=(msah msah_sector sector_cold sector_neighbors); fi
-elif [[ $mode == layout-first-full ]]; then
+elif [[ $layout_first == true ]]; then
     full_arm=${CUDA_LEAF_FULL_ARM:-sector_cold}
     case $full_arm in
         sector_repartition|sector_cold) ;;
@@ -81,17 +93,23 @@ jq -n \
     --arg layout_tool "$(digest "$layout")" --arg layout_optimizer "$(digest tools/leaf_sector_order.py)" \
     --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" --argjson vary_counts "$vary_counts" \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
+    --argjson profile_launches "$profile_launches" \
     --argjson passes "$passes" --argjson cross_passes "$cross_passes" --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
       mode:$mode,profile_rays:$profile_rays,timing_warmups:$warmups,timed_launches:$launches,
-      profile_warmups:$profile_warmups,vary_leaf_counts:$vary_counts,repartition_passes:$passes,
+      profile_warmups:$profile_warmups,profile_launches:$profile_launches,
+      vary_leaf_counts:$vary_counts,repartition_passes:$passes,
       cross_parent_passes:$cross_passes,score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
       traversal_flags:["--compact-nodes","--grouped-dense-triangles","--lazy-stack"]}' >"$out/run.json"
 
 printf 'scene,round,variant,dram_read_bytes,mean_ms,tree_bytes,boxes_per_ray,tris_tested_per_ray,timing_order,profile_order\n' >"$out/matched.csv"
+if (( profile_launches > 1 )); then
+    printf 'scene,round,variant,launch,dram_read_bytes\n' >"$out/profile-launches.csv"
+fi
+if [[ $mode == primary-quick ]]; then cp "$reference/run.json" "$out/reference.json"; fi
 
 for scene_index in "${!scenes[@]}"; do
     scene=${scenes[scene_index]}
@@ -100,18 +118,25 @@ for scene_index in "${!scenes[@]}"; do
     job="$work/$scene"
     report="$out/$scene"
     mkdir "$job" "$report"
-    ranking=$(jq -r .leaf_order_inputs.mem_grouped_sector4096.ranking_rays_path "$input")
-    selection=$(jq -r .leaf_order_inputs.mem_grouped_sector4096.selection_rays_path "$input")
+    rank_path=".leaf_order_inputs.$sector_name"
+    ranking=$(jq -r "$rank_path.ranking_rays_path" "$input")
+    selection=$(jq -r "$rank_path.selection_rays_path" "$input")
     rays="$source/calibration.rays"
-    tree="$source/msah_grouped_bfs.bvh"
-    sector_tree="$source/mem_grouped_sector4096.bvh"
-    check_digest "$ranking" "$(jq -r .leaf_order_inputs.mem_grouped_sector4096.ranking_rays_sha256 "$input")"
-    check_digest "$selection" "$(jq -r .leaf_order_inputs.mem_grouped_sector4096.selection_rays_sha256 "$input")"
+    tree="$source/$tree_name.bvh"
+    sector_tree="$source/$sector_name.bvh"
+    check_digest "$ranking" "$(jq -r "$rank_path.ranking_rays_sha256" "$input")"
+    check_digest "$selection" "$(jq -r "$rank_path.selection_rays_sha256" "$input")"
     check_digest "$rays" "$(jq -r .profile_rays_sha256 "$input")"
-    check_digest "$tree" "$(jq -r .trees_sha256.msah_grouped_bfs "$input")"
-    check_digest "$sector_tree" "$(jq -r .trees_sha256.mem_grouped_sector4096 "$input")"
-    check_digest "$trace_bin/tracedump" "$(jq -r .leaf_order_inputs.mem_grouped_sector4096.tracedump_sha256 "$input")"
-    if (( ray_count != 1000000 )); then
+    check_digest "$tree" "$(jq -r ".trees_sha256.$tree_name" "$input")"
+    check_digest "$sector_tree" "$(jq -r ".trees_sha256.$sector_name" "$input")"
+    check_digest "$trace_bin/tracedump" "$(jq -r "$rank_path.tracedump_sha256" "$input")"
+    if [[ $mode == primary-quick ]]; then
+        check_digest "$(jq -r .base_tree "$input")" "$(jq -r .base_sha256 "$input")"
+        check_digest "$source/verify.rays" "$(jq -r .verification_rays_sha256 "$input")"
+        check_digest "$source/bruteforce.rays" "$(jq -r .brute_force_rays_sha256 "$input")"
+        cp "$input" "$report/reference-inputs.json"
+    fi
+    if [[ $mode == quick || $mode == layout-first ]]; then
         rays="$job/quick.rays"
         "$trace_bin/raygen" "$(jq -r .base_tree "$input")" "$rays" "$ray_count" "$(jq -r .profile_seed "$input")" \
             --kind bounce >"$job/raygen.log"
@@ -121,11 +146,11 @@ for scene_index in "${!scenes[@]}"; do
 
     search_tree=$tree
     searches=(repartition cold)
-    if [[ $mode == layout-first* ]]; then
+    if [[ $layout_first == true ]]; then
         search_tree=$sector_tree
         searches=(sector_repartition sector_cold)
         if [[ $score_neighbors == true ]]; then searches=(sector_cold sector_neighbors); fi
-        if [[ $mode == layout-first-full ]]; then searches=("$full_arm"); fi
+        if [[ $mode != layout-first ]]; then searches=("$full_arm"); fi
     fi
     for variant in "${searches[@]}"; do
         groups=$reuse
@@ -137,7 +162,7 @@ for scene_index in "${!scenes[@]}"; do
         "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$job/$variant.bvh" --reuse-groups "$groups" \
             "${options[@]}" \
             | tee "$report/$variant.log"
-        if [[ $mode == layout-first* ]]; then continue; fi
+        if [[ $layout_first == true ]]; then continue; fi
         "$trace_bin/tracedump" "$job/$variant.bvh" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"
         "$trace_bin/tracedump" "$job/$variant.bvh" "$selection" "$job/$variant-selection.trace" closest >>"$job/$variant-trace.log"
         python3 "$layout" "$job/$variant.bvh" "$job/$variant-ranking.trace" "$job/${variant}_sector.bvh" \
@@ -166,13 +191,21 @@ for scene_index in "${!scenes[@]}"; do
         for (( i=0; i<${#arms[@]}; ++i )); do
             arm=${arms[(scene_index + 2*round + ${#arms[@]} - i) % ${#arms[@]}]}
             ncu --cache-control none --clock-control base -k regex:bvhTraceKernel \
-                --launch-skip "$profile_warmups" --launch-count 1 \
+                --launch-skip "$profile_warmups" --launch-count "$profile_launches" \
                 --csv --print-metric-name name --print-units base --metrics "$metric" \
-                "$trace_bin/bvhtrace" "$job/$arm.bvh" "$rays" "${flags[@]}" --warmup "$profile_warmups" --iters 1 \
+                "$trace_bin/bvhtrace" "$job/$arm.bvh" "$rays" "${flags[@]}" \
+                --warmup "$profile_warmups" --iters "$profile_launches" \
                 >"$job/$arm-ncu-$round.log"
-            bytes[$arm]=$(awk -F '","' -v metric="$metric" '$13 == metric && $14 == "byte" {
-                result = $15; gsub(/[",]/, "", result); count++
-            } END { if (count != 1 || result !~ /^[0-9]+$/ || result <= 0) exit 1; print result }' "$job/$arm-ncu-$round.log")
+            samples=$(awk -F '","' -v metric="$metric" -v expected="$profile_launches" '$13 == metric && $14 == "byte" {
+                result = $15; gsub(/[",]/, "", result)
+                if (result !~ /^[0-9]+$/ || result <= 0) exit 1
+                count++
+                print result
+            } END { if (count != expected) exit 1 }' "$job/$arm-ncu-$round.log")
+            bytes[$arm]=$(sort -n <<<"$samples" | sed -n "$(((profile_launches + 1) / 2))p")
+            if (( profile_launches > 1 )); then
+                awk -v prefix="$scene,$round,$arm" '{print prefix "," NR "," $1}' <<<"$samples" >>"$out/profile-launches.csv"
+            fi
             printf '%s,%s,%s,%s,%s,%s,%s\n' "$scene" "$round" "$arm" "${bytes[$arm]}" "${times[$arm]}" \
                 "${order[$arm]}" "$((i + 1))" >>"$out/matched.csv"
         done

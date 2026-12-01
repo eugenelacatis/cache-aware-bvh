@@ -23,3 +23,13 @@ Both binaries used the same build flags apart from the shared-stack slot count. 
 | Bistro Exterior | −6.55% | +21.68% |
 
 The table gives medians of three direct paired rounds. A separate diagnostic capture on Bistro showed 30.82% fewer local L1 load-sector misses at 16 slots. This stack change missed the speed gate on every scene. [Paired measurements](slots16/matched.csv) · [Local L1 diagnostics](slots16/diagnostics.csv) · [Build and input provenance](slots16/run.json)
+
+## Fixed-tree comparison at 14 slots
+
+With 55 registers and a 464-byte stack frame per thread, the 14-slot kernel allocated 15,360 shared bytes per block. It reduced Bistro local L1 load-sector misses by 14.58% in the diagnostic capture. The three paired rounds still missed the timing limit on all three scenes. [Paired measurements](slots14/matched.csv) · [Local L1 diagnostics](slots14/diagnostics.csv) · [Build and input provenance](slots14/run.json)
+
+| Calibration scene | DRAM read change | Kernel-time change |
+| --- | ---: | ---: |
+| T8 small | +0.14% | +6.37% |
+| T8 large | −1.97% | +6.03% |
+| Bistro Exterior | −3.68% | +9.15% |

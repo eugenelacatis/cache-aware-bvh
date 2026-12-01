@@ -1,0 +1,7 @@
+scene,arm,stack_slots,metric,unit,value
+t8_small,stack14,14,l1tex__t_sectors_pipe_lsu_mem_local_op_ld_lookup_miss.sum,sector,13150911
+t8_small,stack12,12,l1tex__t_sectors_pipe_lsu_mem_local_op_ld_lookup_miss.sum,sector,14421043
+t8_large,stack14,14,l1tex__t_sectors_pipe_lsu_mem_local_op_ld_lookup_miss.sum,sector,16184566
+t8_large,stack12,12,l1tex__t_sectors_pipe_lsu_mem_local_op_ld_lookup_miss.sum,sector,17759451
+bistro_exterior,stack14,14,l1tex__t_sectors_pipe_lsu_mem_local_op_ld_lookup_miss.sum,sector,120829733
+bistro_exterior,stack12,12,l1tex__t_sectors_pipe_lsu_mem_local_op_ld_lookup_miss.sum,sector,141457479

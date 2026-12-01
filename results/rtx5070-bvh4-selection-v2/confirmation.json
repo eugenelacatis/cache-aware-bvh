@@ -1,0 +1,72 @@
+[
+  {
+    "name": "stock_msah4",
+    "objective": "msah4",
+    "source": "sa",
+    "cap": 8,
+    "tau": "",
+    "reuse_mib": 0,
+    "triangle_cost": 0.0,
+    "compact_cost": false,
+    "compact_gpu": false,
+    "refine_mib": null,
+    "box_cost": 0.0,
+    "node_reuse_only": false
+  },
+  {
+    "name": "sah4",
+    "objective": "sah4",
+    "source": "sa",
+    "cap": 8,
+    "tau": "",
+    "reuse_mib": 0,
+    "triangle_cost": 0.0,
+    "compact_cost": false,
+    "compact_gpu": false,
+    "refine_mib": null,
+    "box_cost": 0.0,
+    "node_reuse_only": false
+  },
+  {
+    "name": "tuned_msah4",
+    "objective": "msah4",
+    "source": "sa",
+    "cap": 8,
+    "tau": "",
+    "reuse_mib": 0,
+    "triangle_cost": 0.0,
+    "compact_cost": false,
+    "compact_gpu": true,
+    "refine_mib": null,
+    "box_cost": 0.0,
+    "node_reuse_only": false
+  },
+  {
+    "name": "matched_msah4",
+    "objective": "msah4",
+    "source": "measured",
+    "cap": 8,
+    "tau": "",
+    "reuse_mib": 0,
+    "triangle_cost": 0.0,
+    "compact_cost": true,
+    "compact_gpu": true,
+    "refine_mib": null,
+    "box_cost": 0.0,
+    "node_reuse_only": false
+  },
+  {
+    "name": "finalist",
+    "objective": "mem4",
+    "source": "measured",
+    "cap": 8,
+    "tau": "0.003",
+    "reuse_mib": 0,
+    "triangle_cost": 0.0,
+    "compact_cost": true,
+    "compact_gpu": true,
+    "refine_mib": null,
+    "box_cost": 0.0,
+    "node_reuse_only": false
+  }
+]

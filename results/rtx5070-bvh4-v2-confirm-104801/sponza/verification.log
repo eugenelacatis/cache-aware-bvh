@@ -1,0 +1,30 @@
+
+variant=stock_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104801/sponza/stock_msah4.bvh (msah4, width 4, 17812928 B) | 32768 bounce rays (closest-hit): 0.378 ms +/- 0.001 ms (86.60 Mrays/s), 16279 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 85.917 ms (0.00 Mrays/s)
+120 hits; 243 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=sah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104801/sponza/sah4.bvh (sah4, width 4, 19682976 B) | 32768 bounce rays (closest-hit): 0.399 ms +/- 0.002 ms (82.17 Mrays/s), 16279 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 68.985 ms (0.00 Mrays/s)
+120 hits; 243 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=tuned_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104801/sponza/tuned_msah4.bvh (msah4, width 4, 15347456 B) | 32768 bounce rays (closest-hit): 0.362 ms +/- 0.002 ms (90.61 Mrays/s), 16279 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 95.368 ms (0.00 Mrays/s)
+120 hits; 243 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=matched_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104801/sponza/matched_msah4.bvh (msah4, width 4, 14030208 B) | 32768 bounce rays (closest-hit): 0.379 ms +/- 0.001 ms (86.36 Mrays/s), 16279 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 80.711 ms (0.00 Mrays/s)
+120 hits; 243 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=finalist
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104801/sponza/finalist.bvh (mem4, width 4, 14029728 B) | 32768 bounce rays (closest-hit): 0.372 ms +/- 0.003 ms (88.06 Mrays/s), 16279 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 92.569 ms (0.00 Mrays/s)
+120 hits; 243 of 256 rays match CPU traversal exactly; 0 mismatches

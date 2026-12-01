@@ -1,0 +1,30 @@
+
+variant=stock_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza/stock_msah4.bvh (msah4, width 4, 17812928 B) | 32768 bounce rays (closest-hit): 0.301 ms +/- 0.003 ms (108.79 Mrays/s), 16332 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 89.446 ms (0.00 Mrays/s)
+124 hits; 236 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=sah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza/sah4.bvh (sah4, width 4, 19682976 B) | 32768 bounce rays (closest-hit): 0.316 ms +/- 0.002 ms (103.81 Mrays/s), 16332 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 79.026 ms (0.00 Mrays/s)
+124 hits; 236 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=tuned_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza/tuned_msah4.bvh (msah4, width 4, 15347456 B) | 32768 bounce rays (closest-hit): 0.303 ms +/- 0.001 ms (108.29 Mrays/s), 16332 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 87.550 ms (0.00 Mrays/s)
+124 hits; 236 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=matched_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza/matched_msah4.bvh (msah4, width 4, 14030208 B) | 32768 bounce rays (closest-hit): 0.309 ms +/- 0.002 ms (105.96 Mrays/s), 16332 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 64.786 ms (0.00 Mrays/s)
+124 hits; 236 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=finalist
+NVIDIA GeForce RTX 5070 | build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza/finalist.bvh (mem4, width 4, 14029728 B) | 32768 bounce rays (closest-hit): 0.310 ms +/- 0.003 ms (105.61 Mrays/s), 16332 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 86.978 ms (0.00 Mrays/s)
+124 hits; 236 of 256 rays match CPU traversal exactly; 0 mismatches

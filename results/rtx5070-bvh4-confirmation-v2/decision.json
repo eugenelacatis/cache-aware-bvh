@@ -1,0 +1,10 @@
+{
+  "passed": false,
+  "traffic_passed": false,
+  "speed_passed": false,
+  "confirmation_seeds": [
+    104789,
+    104801,
+    104803
+  ]
+}

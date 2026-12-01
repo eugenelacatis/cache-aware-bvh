@@ -1,0 +1,25 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/sponza_2x2x1_sah2.bvh",
+  "base_sha256": "5db6be27c149605c7ae810789f709bc0ee3d97c3c8834478890772d74d200be3",
+  "input_sha256": "5db6be27c149605c7ae810789f709bc0ee3d97c3c8834478890772d74d200be3",
+  "training_rays_sha256": "c39458a7fedd9e9d7639394a53528faf869f513b2be777e507a83483d9be7f2c",
+  "profile_rays_sha256": "72e2f21b57fafd0427ef52d36aad0802c0bc37bd8e980910531d2b3694b0636d",
+  "training_seed": 104729,
+  "profile_seed": 104803,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 1.0593786219978938,
+  "build_seconds": {
+    "stock_msah4": 0.40846197299833875,
+    "sah4": 0.411069663001399,
+    "tuned_msah4": 0.4033433580007113,
+    "matched_msah4": 0.4092700130022422,
+    "finalist": 0.42179165100242244
+  },
+  "trees_sha256": {
+    "stock_msah4": "d886f07d09d7ecaedb1759aa35b37160ba77d1c01ccb478608996d106d58134c",
+    "sah4": "84c76996f4ae0da3137d49a1d0f0fb2bb15441669f6869d1f1fd99efffaba721",
+    "tuned_msah4": "d886f07d09d7ecaedb1759aa35b37160ba77d1c01ccb478608996d106d58134c",
+    "matched_msah4": "4412941c5fabece93d1df8309aa5037a7c72535b55de500eab23ea6290615692",
+    "finalist": "5ecaf60dde646ba595361d0f7a8d2a8022a2ac66a9493c15e3b415e55696e847"
+  }
+}

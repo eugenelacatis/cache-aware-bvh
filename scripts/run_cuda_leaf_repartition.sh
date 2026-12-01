@@ -28,6 +28,7 @@ vertex_window_kib=${CUDA_LEAF_VERTEX_WINDOW_KIB:-8192}
 vertex_windows=${CUDA_LEAF_VERTEX_WINDOWS:-false}
 vertex_swap_passes=${CUDA_LEAF_VERTEX_SWAP_PASSES:-0}
 indexed_cost=${CUDA_LEAF_INDEXED_COST:-false}
+joint_node_kib=${CUDA_LEAF_JOINT_NODE_KIB:-0}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -42,11 +43,13 @@ if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; f
 [[ $placement_reuse =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $placement_tile =~ ^[1-9][0-9]*$ ]]
 [[ $persist_kib =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $joint_node_kib =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
 if (( merge_passes > 0 || split_passes > 0 || placement_passes > 0 || treelet_passes > 0 || persist_kib > 0 )) && [[ $layout_first != true ]]; then
     printf 'Merge, split, placement, persistence, and treelet arms require a layout-first or primary benchmark mode\n' >&2
     exit 2
 fi
+if (( joint_node_kib > 0 )); then indexed_cost=true; fi
 case $indexed_cost in
     true) vertex_windows=true ;;
     false) ;;
@@ -61,7 +64,7 @@ case $vertex_windows in
     *) printf 'CUDA_LEAF_VERTEX_WINDOWS must be true or false\n' >&2; exit 2 ;;
 esac
 if [[ -n $vertex_tracer && ( $layout_first != true || $persist_kib != 0 ) ]]; then
-    printf 'The vertex prototype uses layout-first or primary mode with the default L2 policy\n' >&2
+    printf 'Vertex runs require layout-first or primary mode. Use CUDA_LEAF_JOINT_NODE_KIB for joint node and leaf persistence\n' >&2
     exit 2
 fi
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
@@ -139,7 +142,9 @@ case $mode in
         if (( prepared_rays > ray_count )); then ray_input=reference_prefix; fi
         ;;
 esac
-if [[ -n $vertex_tracer ]]; then
+if (( joint_node_kib > 0 )); then
+    arms=(msah msah_vertex sector_cost_vertex msah_joint_persist_vertex sector_cost_persist_vertex sector_joint_persist_vertex)
+elif [[ -n $vertex_tracer ]]; then
     arms=(msah msah_vertex sector_cold_vertex sector_window_vertex)
     if [[ $vertex_windows == true ]]; then
         arms+=(sector_encoded_vertex)
@@ -188,6 +193,9 @@ check_digest() { printf '%s  %s\n' "$2" "$1" | sha256sum --check --status; }
 trace_flags_for() {
     trace_flags=("${flags[@]}")
     case $1 in
+        *_persist_vertex)
+            trace_flags+=(--vertex-reuse --persist-node-kib "$joint_node_kib" --persist-leaf-kib "$vertex_window_kib")
+            ;;
         *_persist) trace_flags+=(--persist-leaf-kib "$persist_kib") ;;
         *_vertex) trace_flags+=(--vertex-reuse) ;;
     esac
@@ -221,6 +229,7 @@ jq -n \
     --arg vertex_tracer "$vertex_tracer" --argjson vertex_window_kib "$vertex_window_kib" \
     --argjson vertex_windows "$vertex_windows" --argjson vertex_swap_passes "$vertex_swap_passes" \
     --argjson indexed_cost "$indexed_cost" \
+    --argjson joint_node_kib "$joint_node_kib" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
@@ -236,6 +245,7 @@ jq -n \
       vertex_windows:$vertex_windows,
       vertex_swap_passes:$vertex_swap_passes,
       indexed_vertex_cost:$indexed_cost,
+      joint_node_persist_kib:$joint_node_kib,
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
@@ -331,6 +341,18 @@ PY
                 groups=0
                 options+=(--indexed-vertex-payload-cost --pack-vertex-windows-kib "$vertex_window_kib"
                           --placement-reuse-groups "$placement_reuse")
+                ;;
+            msah_joint_persist_vertex)
+                ln -s "$tree" "$edited_tree"
+                continue
+                ;;
+            sector_cost_persist_vertex)
+                ln -s "$job/sector_cost_vertex.bvh" "$edited_tree"
+                continue
+                ;;
+            sector_joint_persist_vertex)
+                search_input="$job/sector_cost_vertex.bvh"
+                options=(--passes 0 --pack-node-windows-kib "$joint_node_kib" --placement-reuse-groups "$placement_reuse")
                 ;;
             sector_cold_persist)
                 ln -s "$job/sector_cold.bvh" "$edited_tree"

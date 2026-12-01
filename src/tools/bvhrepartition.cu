@@ -27,6 +27,7 @@
 #include "leaf_placement.cuh"
 #include "leaf_split.cuh"
 #include "leaf_treelet.cuh"
+#include "node_placement.cuh"
 
 namespace {
 
@@ -693,6 +694,99 @@ bool refineTreelets(TreeFile& tree, const std::vector<Ray>& ranking, const std::
     return applied != 0;
 }
 
+bool packNodeWindows(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
+                     uint32_t reuseGroups, uint32_t budgetKiB) {
+    const auto started = std::chrono::steady_clock::now();
+    const auto& header = tree.header();
+    const uint32_t count = header.nodeCount;
+    const uint32_t windowCount = (count + kNodeWindow - 1) / kNodeWindow;
+    const uint32_t fullWindows = count / kNodeWindow;
+    const auto budgetNodes = std::min<std::size_t>(std::size_t(budgetKiB) * 1024 / sizeof(CompactNode4), count);
+    const auto capacity = budgetNodes / kNodeWindow;
+    if (fullWindows <= 1 || capacity == 0 || budgetNodes == count) return false;
+
+    const auto* original = tree.nodes<4>();
+    std::vector<Node4> packed(original, original + count);
+    std::vector<unsigned char> payload;
+    if (!packTriangleLeaves<DenseTriangle>(packed, tree.triSection(), std::size_t(header.triSectorCount) * kSectorBytes,
+                                          payload, true)) throw std::runtime_error("cannot map the grouped leaf layout");
+    std::vector<CompactNode4> compact(count);
+    for (uint32_t node = 0; node < count; ++node) {
+        if (!encodeNode(packed[node], compact[node])) throw std::runtime_error("cannot encode compact node bounds");
+    }
+    const thrust::device_vector<CompactNode4> deviceNodes(compact.begin(), compact.end());
+    const thrust::device_vector<unsigned char> deviceTriangles(payload.begin(), payload.end());
+    const thrust::device_vector<uint8_t> eligible(count, 1), noLeaves;
+    const Sample training = collect<DenseTriangle>(ranking, header.sceneBox, deviceNodes, deviceTriangles, eligible, noLeaves);
+    const Sample selection = collect<DenseTriangle>(validation, header.sceneBox, deviceNodes, deviceTriangles, eligible, noLeaves);
+    thrust::device_vector<NodeCharges> deviceCharges(count);
+    thrust::device_vector<uint64_t> scores(windowCount);
+    rankNodeWindows<<<windowCount, kNodeWindow>>>(count, training.view(), selection.view(), reuseGroups,
+                                                deviceData(deviceCharges), deviceData(scores));
+    CUDA_CHECK(cudaGetLastError());
+
+    // Keep node zero and its window in place. A partial window stays outside
+    // the promoted group so the suffix contains the planned number of nodes.
+    thrust::device_vector<uint32_t> ranked(fullWindows - 1);
+    thrust::sequence(ranked.begin(), ranked.end(), 1u);
+    thrust::stable_sort_by_key(scores.begin() + 1, scores.begin() + fullWindows, ranked.begin(), thrust::greater<uint64_t>{});
+    const thrust::host_vector<uint32_t> byScore = ranked;
+    const thrust::host_vector<NodeCharges> charges = deviceCharges;
+    const auto promoted = std::min(capacity, byScore.size());
+    std::vector<uint8_t> resident(windowCount, 0);
+    for (std::size_t i = 0; i < promoted; ++i) resident[byScore[i]] = 1;
+    std::vector<uint32_t> order(windowCount);
+    std::iota(order.begin(), order.end(), 0u);
+    constexpr uint32_t sectorsPerNode = sizeof(CompactNode4) / kSectorBytes;
+    auto suffixRepeats = [&] {
+        std::pair<uint64_t, uint64_t> totals{};
+        std::size_t remaining = budgetNodes;
+        for (auto it = order.rbegin(); it != order.rend() && remaining != 0; ++it) {
+            const uint32_t first = *it * kNodeWindow;
+            const uint32_t end = std::min(first + kNodeWindow, count);
+            const auto take = std::min<std::size_t>(remaining, end - first);
+            for (std::size_t node = end - take; node < end; ++node) {
+                totals.first += uint64_t(std::max(charges[node].ranking, 1u) - 1) * sectorsPerNode;
+                totals.second += uint64_t(std::max(charges[node].selection, 1u) - 1) * sectorsPerNode;
+            }
+            remaining -= take;
+        }
+        return totals;
+    };
+    const auto before = suffixRepeats();
+    std::stable_partition(order.begin(), order.end(), [&](uint32_t window) { return !resident[window]; });
+    const auto after = suffixRepeats();
+    const bool keep = after.first > before.first && after.second > before.second;
+    const auto selectionCharges = std::accumulate(charges.begin(), charges.end(), uint64_t{0},
+        [](uint64_t total, NodeCharges item) { return total + item.selection * uint64_t(sectorsPerNode); });
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    std::printf("node_windows=%u budget_bytes=%zu promoted_windows=%zu selection_node_sector_charges=%" PRIu64
+                " ranking_sector_repeats=%" PRIu64 "->%" PRIu64
+                " selection_sector_repeats=%" PRIu64 "->%" PRIu64 " applied=%u seconds=%.3f\n",
+                windowCount, budgetNodes * sizeof(CompactNode4), promoted, selectionCharges, before.first, after.first,
+                before.second, after.second, keep, seconds);
+    if (!keep) return false;
+
+    std::vector<uint32_t> remap(count);
+    std::vector<Node4> reordered;
+    reordered.reserve(count);
+    for (const uint32_t window : order) {
+        const uint32_t first = window * kNodeWindow;
+        const uint32_t end = std::min(first + kNodeWindow, count);
+        for (uint32_t node = first; node < end; ++node) {
+            remap[node] = static_cast<uint32_t>(reordered.size());
+            reordered.push_back(original[node]);
+        }
+    }
+    for (auto& node : reordered) {
+        for (auto& ref : node.child) {
+            if (!refIsLeaf(ref)) ref = remap[refNode(ref)];
+        }
+    }
+    std::memcpy(tree.bytes.data() + header.nodeOffset, reordered.data(), reordered.size() * sizeof(Node4));
+    return true;
+}
+
 bool packHotLeafBlocks(TreeFile& tree, const std::vector<PlacementSlot>& slots,
                        const thrust::device_vector<PlacementSlot>& deviceSlots,
                        const thrust::device_vector<BoundaryNeighbors>& neighbors,
@@ -992,6 +1086,7 @@ int main(int argc, char** argv) {
                              "[--score-packed-neighbors|--vertex-payload-cost|--indexed-vertex-payload-cost] "
                              "[--treelet-passes N] [--pack-hot-leaves] "
                              "[--pack-persistent-kib N|--pack-vertex-windows-kib N] "
+                             "[--pack-node-windows-kib N] "
                              "[--sector-placement-passes N] [--vertex-placement-passes N] "
                              "[--placement-reuse-groups N] [--placement-tile-leaves N]\n", argv[0]);
         return EXIT_FAILURE;
@@ -999,6 +1094,7 @@ int main(int argc, char** argv) {
     try {
         uint32_t reuseGroups = 64, minVisits = 8, passes = 1, crossParentPasses = 0, mergePasses = 0, boxesPerTriangle = 4;
         uint32_t placementPasses = 0, vertexPlacementPasses = 0, placementReuse = 4, persistLeafKiB = 0;
+        uint32_t persistNodeKiB = 0;
         uint32_t treeletPasses = 0, splitPasses = 0;
         uint32_t placementTile = kGroupedDenseWindow;
         bool varyLeafCounts = false, scoreNeighbors = false, hotPacking = false;
@@ -1040,7 +1136,8 @@ int main(int argc, char** argv) {
             else if (option == "--pack-persistent-kib" || option == "--pack-vertex-windows-kib") {
                 persistLeafKiB = number;
                 vertexWindows = option == "--pack-vertex-windows-kib";
-            } else if (option == "--sector-placement-passes") placementPasses = number;
+            } else if (option == "--pack-node-windows-kib") persistNodeKiB = number;
+            else if (option == "--sector-placement-passes") placementPasses = number;
             else if (option == "--vertex-placement-passes") vertexPlacementPasses = number;
             else if (option == "--placement-reuse-groups") placementReuse = number;
             else if (option == "--placement-tile-leaves" && number >= kGroupedDenseWindow &&
@@ -1049,7 +1146,7 @@ int main(int argc, char** argv) {
         }
 
         if (passes == 0 && crossParentPasses == 0 && mergePasses == 0 && splitPasses == 0 && placementPasses == 0 &&
-            vertexPlacementPasses == 0 && treeletPasses == 0 && !hotPacking && !persistLeafKiB) {
+            vertexPlacementPasses == 0 && treeletPasses == 0 && !hotPacking && !persistLeafKiB && !persistNodeKiB) {
             throw std::runtime_error("at least one CUDA refinement pass is required");
         }
         if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
@@ -1100,6 +1197,7 @@ int main(int argc, char** argv) {
             placeLeafSectors(tree, ranking, selection, placementReuse, kGroupedDenseWindow, false, persistLeafKiB,
                              vertexWindows);
         }
+        if (persistNodeKiB) packNodeWindows(tree, ranking, selection, placementReuse, persistNodeKiB);
         if (!validateTree(tree, error) || !writeTree(argv[4], tree, error)) throw std::runtime_error(error);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

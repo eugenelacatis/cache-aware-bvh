@@ -94,6 +94,7 @@ void printUsage(const char* prog) {
                  "  --grouped-dense-triangles  Group 40-byte leaves in sector-aligned windows (experimental)\n"
                  "  --vertex-reuse        Reuse exact vertices within grouped leaves (experimental)\n"
                  "  --persist-leaf-kib <N>  Prefer the first N KiB of grouped leaves in L2 (experimental)\n"
+                 "  --persist-node-kib <N>  Prefer the last N KiB of compact nodes in L2 (experimental)\n"
                  "  --lazy-stack          Initialize spill slots only when pushed (experimental)\n"
                  "  --scene <label>       Scene label written to CSV (default: tree filename)\n"
                  "  --csv <path>          Append benchmark row to CSV\n",
@@ -182,7 +183,7 @@ int main(int argc, char** argv) {
     bool denseTriangles = false;
     bool groupedDenseTriangles = false;
     bool vertexReuse = false;
-    uint32_t persistLeafKiB = 0;
+    uint32_t persistLeafKiB = 0, persistNodeKiB = 0;
     bool lazyStack = false;
     std::string sceneLabel = treePath;
     std::string csvPath;
@@ -223,12 +224,13 @@ int main(int argc, char** argv) {
             groupedDenseTriangles = true;
         } else if (arg == "--vertex-reuse") {
             vertexReuse = true;
-        } else if (arg == "--persist-leaf-kib") {
-            const char* value = needVal("--persist-leaf-kib");
+        } else if (arg == "--persist-leaf-kib" || arg == "--persist-node-kib") {
+            const char* value = needVal(arg.c_str());
             const char* end = value + std::strlen(value);
-            const auto [last, error] = std::from_chars(value, end, persistLeafKiB);
+            auto& kib = arg == "--persist-leaf-kib" ? persistLeafKiB : persistNodeKiB;
+            const auto [last, error] = std::from_chars(value, end, kib);
             if (error != std::errc{} || last != end) {
-                std::fprintf(stderr, "--persist-leaf-kib expects an unsigned KiB count\n");
+                std::fprintf(stderr, "%s expects an unsigned KiB count\n", arg.c_str());
                 return EXIT_FAILURE;
             }
         } else if (arg == "--lazy-stack") {
@@ -250,6 +252,10 @@ int main(int argc, char** argv) {
     }
     if (persistLeafKiB && !groupedDenseTriangles) {
         std::fprintf(stderr, "--persist-leaf-kib requires --grouped-dense-triangles\n");
+        return EXIT_FAILURE;
+    }
+    if (persistNodeKiB && !compactNodes) {
+        std::fprintf(stderr, "--persist-node-kib requires --compact-nodes\n");
         return EXIT_FAILURE;
     }
     if (vertexReuse && !(compactNodes && groupedDenseTriangles && lazyStack)) {
@@ -350,30 +356,35 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaMemcpy(dRays, rays.data(), rays.size() * sizeof(Ray), cudaMemcpyHostToDevice));
 
     cudaStream_t traceStream = nullptr;
-    if (persistLeafKiB) {
-        const auto requestedBytes = std::size_t(persistLeafKiB) * 1024;
-        const auto windowBytes = std::min(requestedBytes, deviceBytes - deviceHeader.triOffset);
+    if (persistLeafKiB || persistNodeKiB) {
+        const auto requestedNodes = std::size_t(persistNodeKiB) * 1024;
+        const auto requestedLeaves = std::size_t(persistLeafKiB) * 1024;
+        const auto requestedBytes = requestedNodes + requestedLeaves;
+        const auto nodeWindow = std::min(requestedNodes, std::size_t(deviceHeader.triOffset - deviceHeader.nodeOffset));
+        const auto leafWindow = std::min(requestedLeaves, deviceBytes - deviceHeader.triOffset);
+        const auto windowBytes = nodeWindow + leafWindow;
         if (requestedBytes > std::size_t(prop.persistingL2CacheMaxSize) ||
             windowBytes > std::size_t(prop.accessPolicyMaxWindowSize)) {
-            std::fprintf(stderr, "requested leaf window exceeds the CUDA device's L2 persistence limits\n");
+            std::fprintf(stderr, "requested window exceeds the CUDA device's L2 persistence limits\n");
             return EXIT_FAILURE;
         }
         CUDA_CHECK(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, requestedBytes));
         std::size_t setAside = 0;
         CUDA_CHECK(cudaDeviceGetLimit(&setAside, cudaLimitPersistingL2CacheSize));
         if (setAside < windowBytes) {
-            std::fprintf(stderr, "CUDA set aside %zu bytes for a %zu-byte leaf window\n", setAside, windowBytes);
+            std::fprintf(stderr, "CUDA set aside %zu bytes for a %zu-byte window\n", setAside, windowBytes);
             return EXIT_FAILURE;
         }
         CUDA_CHECK(cudaStreamCreate(&traceStream));
         cudaStreamAttrValue policy{};
-        policy.accessPolicyWindow.base_ptr = dTree + deviceHeader.triOffset;
+        policy.accessPolicyWindow.base_ptr = dTree + deviceHeader.triOffset - nodeWindow;
         policy.accessPolicyWindow.num_bytes = windowBytes;
         policy.accessPolicyWindow.hitRatio = 1.0f;
         policy.accessPolicyWindow.hitProp = cudaAccessPropertyPersisting;
         policy.accessPolicyWindow.missProp = cudaAccessPropertyNormal;
         CUDA_CHECK(cudaStreamSetAttribute(traceStream, cudaStreamAttributeAccessPolicyWindow, &policy));
-        std::fprintf(stderr, "L2 leaf window=%zu bytes set_aside=%zu bytes\n", windowBytes, setAside);
+        std::fprintf(stderr, "L2 leaf window=%zu bytes node window=%zu bytes set_aside=%zu bytes\n",
+                     leafWindow, nodeWindow, setAside);
     }
 
     auto trace = [&] {

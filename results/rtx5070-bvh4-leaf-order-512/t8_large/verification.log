@@ -1,0 +1,18 @@
+
+variant=msah_grouped_bfs
+NVIDIA GeForce RTX 5070 | build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order-512/t8_large/msah_grouped_bfs.bvh (msah4, width 4, 4742464 B) | 32768 bounce rays (closest-hit): 0.079 ms +/- 0.002 ms (413.77 Mrays/s), 2290 hits
+  CPU verification: 0 mismatches
+256 rays x 86016 triangles in 18.132 ms (0.01 Mrays/s)
+15 hits; 249 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_grouped_frequency512
+NVIDIA GeForce RTX 5070 | build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order-512/t8_large/msah_grouped_frequency512.bvh (msah4, width 4, 4742464 B) | 32768 bounce rays (closest-hit): 0.079 ms +/- 0.001 ms (417.01 Mrays/s), 2290 hits
+  CPU verification: 0 mismatches
+256 rays x 86016 triangles in 17.402 ms (0.01 Mrays/s)
+15 hits; 249 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_phase512
+NVIDIA GeForce RTX 5070 | build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order-512/t8_large/mem_grouped_phase512.bvh (msah4, width 4, 4742464 B) | 32768 bounce rays (closest-hit): 0.079 ms +/- 0.001 ms (412.54 Mrays/s), 2290 hits
+  CPU verification: 0 mismatches
+256 rays x 86016 triangles in 17.254 ms (0.01 Mrays/s)
+15 hits; 249 of 256 rays match CPU traversal exactly; 0 mismatches

@@ -1,0 +1,9 @@
+{
+  "base_manifest": "../../results/rtx5070-bvh4-leaf-order-512/run.json",
+  "variants": [
+    {"from": "msah_grouped_bfs"},
+    {"from": "mem_grouped_phase512"},
+    {"from": "msah_grouped_frequency512", "name": "msah_grouped_frequency4096", "leaf_order_tile": 4096},
+    {"from": "mem_grouped_phase512", "name": "mem_grouped_phase4096", "leaf_order_tile": 4096}
+  ]
+}

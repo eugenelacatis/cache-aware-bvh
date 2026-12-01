@@ -18,6 +18,8 @@ constexpr int kShortStack = 12;
 
 // Uses the sibling vertex layout with a different intersection loop.
 struct FastSiblingVertexTriangle {};
+// Shares the ray-direction bound across the deferred-ID loop and dense leaves.
+struct PreparedSiblingVertexTriangle {};
 
 struct Hit {
     float t;
@@ -84,7 +86,8 @@ HD inline float maxAbsComponent(const float (&v)[3]) {
 // can change an edge or distance test. This also keeps CPU and GPU hit
 // classification consistent when CUDA contracts multiply-adds.
 template <class Record>
-HD inline bool intersectTriangle(const Record& tri, const Ray& r, float tmin, float tmax, float& t) {
+HD inline bool intersectTriangleWithDirection(const Record& tri, const Ray& r, float tmin, float tmax,
+                                              float direction, float& t) {
     float e1[3], e2[3], s[3];
     const auto hit = triangleIntersection(tri, r, e1, e2, s);
     const float sign = copysignf(1.0f, hit.det);
@@ -97,7 +100,6 @@ HD inline bool intersectTriangle(const Record& tri, const Ray& r, float tmin, fl
     const float edge1 = maxAbsComponent(e1);
     const float edge2 = maxAbsComponent(e2);
     const float origin = maxAbsComponent(s);
-    const float direction = maxAbsComponent(r.dir);
     const float scale = 32.0f * FLT_EPSILON;
     const float detError = scale * edge1 * edge2 * direction;
     if (det > 1e-12f + detError) {
@@ -129,6 +131,11 @@ HD inline bool intersectTriangle(const Record& tri, const Ray& r, float tmin, fl
     return t > tmin && t < tmax;
 }
 
+template <class Record>
+HD inline bool intersectTriangle(const Record& tri, const Ray& ray, float tmin, float tmax, float& t) {
+    return intersectTriangleWithDirection(tri, ray, tmin, tmax, maxAbsComponent(ray.dir), t);
+}
+
 template <class Record = Triangle>
 HD inline const Record* leafTriangles(const unsigned char* triSection, uint32_t ref) {
     return reinterpret_cast<const Record*>(triSection + uint64_t(refLeafSector(ref)) * leafOffsetUnit<Record>);
@@ -153,15 +160,21 @@ HD inline void intersectIndexedLeaf(const uint32_t* ids, const uint32_t* indexWo
     }
 }
 
+template <bool PreparedDirection = false>
 HD inline void intersectIndexedLeafDeferredId(const uint32_t* ids, const uint32_t* indexWords, const float* vertices,
-                                             uint32_t firstIndices, uint32_t triangleCount, const Ray& ray, Hit& hit) {
+                                             uint32_t firstIndices, uint32_t triangleCount, const Ray& ray, Hit& hit,
+                                             float direction = 0.0f) {
     if (triangleCount == 0) return;
     uint32_t winningIndex = triangleCount;
     uint32_t index = 0;
     uint32_t indices = firstIndices;
     while (true) {
         float t;
-        if (intersectTriangle(loadIndexedTriangle(vertices, indices), ray, ray.tmin, hit.t, t)) {
+        const auto triangle = loadIndexedTriangle(vertices, indices);
+        const bool intersects = PreparedDirection
+            ? intersectTriangleWithDirection(triangle, ray, ray.tmin, hit.t, direction, t)
+            : intersectTriangle(triangle, ray, ray.tmin, hit.t, t);
+        if (intersects) {
             hit.t = t;
             winningIndex = index;
         }
@@ -180,9 +193,9 @@ HD inline void intersectVertexDictionary(const unsigned char* triSection, uint32
     intersectIndexedLeaf(ids, indexWords, vertices, kFirstDictionaryIndices, triangleCount, ray, hit);
 }
 
-template <bool DeferId = false>
+template <bool DeferId = false, bool PreparedDirection = false>
 HD inline void intersectMixedVertexLeaf(const unsigned char* triSection, uint32_t ref, uint32_t triangleCount,
-                                        const Ray& ray, Hit& hit) {
+                                        const Ray& ray, Hit& hit, float direction = 0.0f) {
     const uint32_t* ids;
     const uint32_t* remainingIndices;
     const float* vertices;
@@ -201,7 +214,8 @@ HD inline void intersectMixedVertexLeaf(const unsigned char* triSection, uint32_
         firstIndices = kFirstDictionaryIndices;
     }
     if constexpr (DeferId) {
-        intersectIndexedLeafDeferredId(ids, remainingIndices, vertices, firstIndices, triangleCount, ray, hit);
+        intersectIndexedLeafDeferredId<PreparedDirection>(
+            ids, remainingIndices, vertices, firstIndices, triangleCount, ray, hit, direction);
     } else {
         intersectIndexedLeaf(ids, remainingIndices, vertices, firstIndices, triangleCount, ray, hit);
     }
@@ -310,6 +324,8 @@ struct LazyShortStack : ShortStack<ShortSlots, Stride> {
 template <class Node>
 HD inline const Box& childBox(const Node& node, int child) { return node.box[child]; }
 
+struct DirectChildOrder4;
+
 template <int W, bool AllHit, class Record = Triangle, class DeviceChildOrder = void,
           class Probe, class Stack, class Node>
 HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSection,
@@ -318,37 +334,53 @@ HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSecti
     RayInv ri = makeRayInv(ray);
     float tEnter;
     if (!intersectBox(sceneBox, ri, ray.tmin, ray.tmax, tEnter)) return hit;
+    constexpr bool preparedDirection = std::is_same_v<Record, PreparedSiblingVertexTriangle>;
+    const float direction = preparedDirection ? maxAbsComponent(ray.dir) : 0.0f;
 
-    stack.push(0, tEnter);  // root
+    constexpr bool directOrder = std::is_same_v<DeviceChildOrder, DirectChildOrder4>;
+    uint32_t ref = directOrder ? 0 : kEmptyRef;
+    float tNode = tEnter;
+    if constexpr (!directOrder) stack.push(0, tEnter);
 
-    while (!stack.empty()) {
-        uint32_t ref;
-        float tNode;
-        stack.pop(ref, tNode);
-        if (!AllHit && tNode > hit.t) continue;
+    while (true) {
+        if (!directOrder || refIsEmpty(ref)) {
+            if (stack.empty()) break;
+            stack.pop(ref, tNode);
+        }
+        if (!AllHit && tNode > hit.t) {
+            if constexpr (directOrder) ref = kEmptyRef;
+            continue;
+        }
 
         if (refIsLeaf(ref)) {
-            probe.leaf(ref);
-            const uint32_t n = refLeafCount(ref);
-            constexpr bool fastSiblingVertices = std::is_same_v<Record, FastSiblingVertexTriangle>;
+            const uint32_t leafRef = ref;
+            if constexpr (directOrder) ref = kEmptyRef;
+            probe.leaf(leafRef);
+            const uint32_t n = refLeafCount(leafRef);
+            constexpr bool fastSiblingVertices =
+                preparedDirection || std::is_same_v<Record, FastSiblingVertexTriangle>;
             constexpr bool siblingVertices = fastSiblingVertices || std::is_same_v<Record, SiblingVertexTriangle>;
             constexpr bool indexedVertices = siblingVertices || std::is_same_v<Record, VertexDictionaryTriangle>;
             if constexpr (siblingVertices) {
-                if (refLeafSector(ref) & (kSiblingVertexFlag | kVertexDictionaryFlag)) {
-                    intersectMixedVertexLeaf<fastSiblingVertices>(triSection, ref, n, ray, hit);
+                if (refLeafSector(leafRef) & (kSiblingVertexFlag | kVertexDictionaryFlag)) {
+                    intersectMixedVertexLeaf<fastSiblingVertices, preparedDirection>(
+                        triSection, leafRef, n, ray, hit, direction);
                     continue;
                 }
             } else if constexpr (indexedVertices) {
-                if (refLeafSector(ref) & kVertexDictionaryFlag) {
-                    intersectVertexDictionary(triSection, ref, n, ray, hit);
+                if (refLeafSector(leafRef) & kVertexDictionaryFlag) {
+                    intersectVertexDictionary(triSection, leafRef, n, ray, hit);
                     continue;
                 }
             }
             using RawRecord = std::conditional_t<indexedVertices, DenseTriangle, Record>;
-            const auto* tris = leafTriangles<RawRecord>(triSection, ref);
+            const auto* tris = leafTriangles<RawRecord>(triSection, leafRef);
             for (uint32_t i = 0; i < n; ++i) {
                 float t;
-                if (intersectTriangle(tris[i], ray, ray.tmin, hit.t, t)) {
+                const bool intersects = preparedDirection
+                    ? intersectTriangleWithDirection(tris[i], ray, ray.tmin, hit.t, direction, t)
+                    : intersectTriangle(tris[i], ray, ray.tmin, hit.t, t);
+                if (intersects) {
                     hit.t = t;
                     hit.triId = tris[i].id;
                 }
@@ -358,7 +390,10 @@ HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSecti
 
         const auto& node = nodes[refNode(ref)];
         const float tFar = AllHit ? ray.tmax : hit.t;
-        if constexpr (!std::is_void_v<DeviceChildOrder>) {
+        if constexpr (directOrder) {
+            DeviceChildOrder{}(node, refNode(ref), ri, ray.tmin, tFar, probe, stack, ref, tNode);
+            continue;
+        } else if constexpr (!std::is_void_v<DeviceChildOrder>) {
             DeviceChildOrder{}(node, refNode(ref), ri, ray.tmin, tFar, probe, stack);
             continue;
         }

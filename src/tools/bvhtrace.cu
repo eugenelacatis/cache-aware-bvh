@@ -20,12 +20,9 @@
 #include "bvh_io.h"
 #include "compact_node.h"
 #include "cuda_check.h"
+#include "ordered_children.cuh"
 #include "packed_triangles.h"
 #include "traverse.h"
-
-#ifdef CABVH_TRACE_REGISTER_CHILD_ORDER
-#include "ordered_children.cuh"
-#endif
 
 namespace {
 
@@ -47,46 +44,63 @@ using GpuChildOrder =
 
 }  // namespace
 
-template <int W, bool AllHit, class Record, bool LazyStack, class Node>
+template <int W, bool AllHit, class Record, bool LazyStack, int Block, int Slots, class ChildOrder, class Node>
 __global__ void bvhTraceKernel(const Node* __restrict__ nodes,
                                const unsigned char* __restrict__ triSection, Box sceneBox,
                                const Ray* __restrict__ rays, uint32_t rayCount, Hit* __restrict__ hits) {
-    __shared__ uint32_t sRef[kTraceShortStack * kTraceBlock];
-    __shared__ float sT[kTraceShortStack * kTraceBlock];
+    __shared__ uint32_t sRef[Slots * Block];
+    __shared__ float sT[Slots * Block];
 
-    const uint32_t i = blockIdx.x * kTraceBlock + threadIdx.x;
+    const uint32_t i = blockIdx.x * Block + threadIdx.x;
     if (i >= rayCount) return;
 
     if constexpr (LazyStack) {
-        LazyShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x};
+        LazyShortStack<Slots, Block> stack{sRef + threadIdx.x, sT + threadIdx.x};
         NoProbe probe;
-        hits[i] = traverseWithStack<W, AllHit, Record, GpuChildOrder<W>>(nodes, triSection, sceneBox, rays[i], probe, stack);
+        hits[i] = traverseWithStack<W, AllHit, Record, ChildOrder>(nodes, triSection, sceneBox, rays[i], probe, stack);
     } else {
-        ShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
+        ShortStack<Slots, Block> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
         NoProbe probe;
-        hits[i] = traverseWithStack<W, AllHit, Record, GpuChildOrder<W>>(nodes, triSection, sceneBox, rays[i], probe, stack);
+        hits[i] = traverseWithStack<W, AllHit, Record, ChildOrder>(nodes, triSection, sceneBox, rays[i], probe, stack);
     }
 }
 
-template <int W, bool AllHit, class Record, bool LazyStack, class Node>
+template <bool AllHit, int Block, int Slots>
+__global__ __maxnreg__(72) void bvhTraceKernelDirect(const CompactNode4* __restrict__ nodes,
+                                                    const unsigned char* __restrict__ triSection, Box sceneBox,
+                                                    const Ray* __restrict__ rays, uint32_t rayCount,
+                                                    Hit* __restrict__ hits) {
+    __shared__ uint32_t sRef[Slots * Block];
+    __shared__ float sT[Slots * Block];
+
+    const uint32_t i = blockIdx.x * Block + threadIdx.x;
+    if (i >= rayCount) return;
+
+    LazyShortStack<Slots, Block> stack{sRef + threadIdx.x, sT + threadIdx.x};
+    NoProbe probe;
+    hits[i] = traverseWithStack<4, AllHit, PreparedSiblingVertexTriangle, DirectChildOrder4>(
+        nodes, triSection, sceneBox, rays[i], probe, stack);
+}
+
+template <int W, bool AllHit, class Record, bool LazyStack, int Block, int Slots, class ChildOrder, class Node>
 __global__ void bvhCountKernel(const Node* __restrict__ nodes,
                                const unsigned char* __restrict__ triSection, Box sceneBox,
                                const Ray* __restrict__ rays, uint32_t rayCount, RayStats* __restrict__ stats) {
-    __shared__ uint32_t sRef[kTraceShortStack * kTraceBlock];
-    __shared__ float sT[kTraceShortStack * kTraceBlock];
+    __shared__ uint32_t sRef[Slots * Block];
+    __shared__ float sT[Slots * Block];
 
-    const uint32_t i = blockIdx.x * kTraceBlock + threadIdx.x;
+    const uint32_t i = blockIdx.x * Block + threadIdx.x;
     if (i >= rayCount) return;
 
     if constexpr (LazyStack) {
-        LazyShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x};
+        LazyShortStack<Slots, Block> stack{sRef + threadIdx.x, sT + threadIdx.x};
         CountProbe probe;
-        traverseWithStack<W, AllHit, Record, GpuChildOrder<W>>(nodes, triSection, sceneBox, rays[i], probe, stack);
+        traverseWithStack<W, AllHit, Record, ChildOrder>(nodes, triSection, sceneBox, rays[i], probe, stack);
         stats[i] = probe.stats;
     } else {
-        ShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
+        ShortStack<Slots, Block> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
         CountProbe probe;
-        traverseWithStack<W, AllHit, Record, GpuChildOrder<W>>(nodes, triSection, sceneBox, rays[i], probe, stack);
+        traverseWithStack<W, AllHit, Record, ChildOrder>(nodes, triSection, sceneBox, rays[i], probe, stack);
         stats[i] = probe.stats;
     }
 }
@@ -100,6 +114,7 @@ void printUsage(const char* prog) {
                  "  --mode closest|all    Traversal mode (default: closest)\n"
                  "  --warmup <N>          Warm-up kernel launches before timing (default: 1)\n"
                  "  --iters <N>           Timed kernel launches (default: 5)\n"
+                 "  --queue-timing        Queue timed launches before waiting for completion\n"
                  "  --profile-range <N>   Capture N consecutive launches after warm-up in one CUDA profiling range\n"
                  "  --stats               Run a separate pass to measure boxesVisited and trianglesTested\n"
                  "  --verify              Compare GPU hits against CPU traversal\n"
@@ -111,6 +126,12 @@ void printUsage(const char* prog) {
                  "  --sibling-vertex-reuse  Store a shared vertex table for individually culled sibling leaves\n"
                  "  --sibling-indexed-only  Share tables only between leaves already individually indexed\n"
                  "  --sibling-fast-decode  Fetch the winning triangle ID once per indexed leaf\n"
+                 "  --sibling-prepared-decode  Reuse the ray-direction bound in the fast sibling decoder\n"
+                 "  --sibling-register-child-order  Sort hits in registers with the prepared decoder\n"
+                 "  --sibling-direct-child-order  Visit the nearest child directly with the prepared decoder\n"
+                 "  --sibling-block-threads <64|96|128>  Threads per fast sibling block (default: %d)\n"
+                 "  --sibling-stack-slots <8|10|12|13>  Shared short-stack slots per fast sibling thread (default: %d)\n"
+                 "    Tuned pairs are 64/12, 64/13, 96/12, and 128 with any listed stack size\n"
                  "  --sibling-max-leaves <2..4>  Maximum leaves in each shared table (default: 2)\n"
                  "  --sibling-fill-tails  Use shared-block padding for a nearby leaf\n"
                  "  --persist-leaf-kib <N>  Prefer the first N KiB of grouped leaves in L2 (experimental)\n"
@@ -118,7 +139,7 @@ void printUsage(const char* prog) {
                  "  --lazy-stack          Initialize spill slots only when pushed (experimental)\n"
                  "  --scene <label>       Scene label written to CSV (default: tree filename)\n"
                  "  --csv <path>          Append benchmark row to CSV\n",
-                 prog);
+                 prog, kTraceBlock, kTraceShortStack);
 }
 
 const char* treeKindStr(uint32_t k) {
@@ -140,40 +161,68 @@ const char* rayKindStr(uint32_t k) {
     }
 }
 
-template <int W, class Node = typename NodeOf<W>::type, class Record = Triangle>
+template <int W, class Node = typename NodeOf<W>::type, class Record = Triangle,
+          int Block = kTraceBlock, int Slots = kTraceShortStack, bool LazyOnly = false, class ChildOrder = GpuChildOrder<W>>
 void launchTrace(const unsigned char* dTree, const TreeHeader& h, const Ray* dRays, uint32_t rayCount, Hit* dHits,
                  bool allHit, bool lazyStack, cudaStream_t stream) {
-    const uint32_t grid = (rayCount + kTraceBlock - 1) / kTraceBlock;
+    const uint32_t grid = (rayCount + Block - 1) / Block;
     const auto* dNodes = reinterpret_cast<const Node*>(dTree + h.nodeOffset);
     const unsigned char* dTri = dTree + h.triOffset;
     auto launch = [&](auto mode) {
         constexpr bool AllHit = decltype(mode)::value;
-        if (lazyStack) {
-            bvhTraceKernel<W, AllHit, Record, true><<<grid, kTraceBlock, 0, stream>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
-        } else {
-            bvhTraceKernel<W, AllHit, Record, false><<<grid, kTraceBlock, 0, stream>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
+        if constexpr (std::is_same_v<ChildOrder, DirectChildOrder4>) {
+            bvhTraceKernelDirect<AllHit, Block, Slots><<<grid, Block, 0, stream>>>(
+                dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
+        } else if (LazyOnly || lazyStack) {
+            bvhTraceKernel<W, AllHit, Record, true, Block, Slots, ChildOrder><<<grid, Block, 0, stream>>>(
+                dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
+        } else if constexpr (!LazyOnly) {
+            bvhTraceKernel<W, AllHit, Record, false, Block, Slots, ChildOrder><<<grid, Block, 0, stream>>>(
+                dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
         }
     };
     if (allHit) launch(std::true_type{});
     else launch(std::false_type{});
 }
 
-template <int W, class Node = typename NodeOf<W>::type, class Record = Triangle>
+template <int W, class Node = typename NodeOf<W>::type, class Record = Triangle,
+          int Block = kTraceBlock, int Slots = kTraceShortStack, bool LazyOnly = false, class ChildOrder = GpuChildOrder<W>>
 void launchCount(const unsigned char* dTree, const TreeHeader& h, const Ray* dRays, uint32_t rayCount,
                  RayStats* dStats, bool allHit, bool lazyStack, cudaStream_t stream) {
-    const uint32_t grid = (rayCount + kTraceBlock - 1) / kTraceBlock;
+    const uint32_t grid = (rayCount + Block - 1) / Block;
     const auto* dNodes = reinterpret_cast<const Node*>(dTree + h.nodeOffset);
     const unsigned char* dTri = dTree + h.triOffset;
     auto launch = [&](auto mode) {
         constexpr bool AllHit = decltype(mode)::value;
-        if (lazyStack) {
-            bvhCountKernel<W, AllHit, Record, true><<<grid, kTraceBlock, 0, stream>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dStats);
-        } else {
-            bvhCountKernel<W, AllHit, Record, false><<<grid, kTraceBlock, 0, stream>>>(dNodes, dTri, h.sceneBox, dRays, rayCount, dStats);
+        if (LazyOnly || lazyStack) {
+            bvhCountKernel<W, AllHit, Record, true, Block, Slots, ChildOrder><<<grid, Block, 0, stream>>>(
+                dNodes, dTri, h.sceneBox, dRays, rayCount, dStats);
+        } else if constexpr (!LazyOnly) {
+            bvhCountKernel<W, AllHit, Record, false, Block, Slots, ChildOrder><<<grid, Block, 0, stream>>>(
+                dNodes, dTri, h.sceneBox, dRays, rayCount, dStats);
         }
     };
     if (allHit) launch(std::true_type{});
     else launch(std::false_type{});
+}
+
+template <int Block, int Slots, class Launch>
+bool trySiblingLaunch(int block, int slots, const Launch& launch) {
+    if (block != Block || slots != Slots) return false;
+    launch(std::integral_constant<int, Block>{}, std::integral_constant<int, Slots>{});
+    return true;
+}
+
+template <class Launch>
+bool selectSiblingLaunch(int block, int slots, const Launch& launch) {
+    return trySiblingLaunch<kTraceBlock, kTraceShortStack>(block, slots, launch) ||
+           trySiblingLaunch<64, 12>(block, slots, launch) ||
+           trySiblingLaunch<64, 13>(block, slots, launch) ||
+           trySiblingLaunch<96, 12>(block, slots, launch) ||
+           trySiblingLaunch<128, 8>(block, slots, launch) ||
+           trySiblingLaunch<128, 10>(block, slots, launch) ||
+           trySiblingLaunch<128, 12>(block, slots, launch) ||
+           trySiblingLaunch<128, 13>(block, slots, launch);
 }
 
 template <int W>
@@ -196,6 +245,7 @@ int main(int argc, char** argv) {
     bool allHit = false;
     int warmup = 1;
     int iters = 5;
+    bool queueTiming = false;
     uint32_t profileLaunches = 0;
     bool collectStats = false;
     bool verifyHits = false;
@@ -207,8 +257,14 @@ int main(int argc, char** argv) {
     bool siblingVertexReuse = false;
     bool siblingIndexedOnly = false;
     bool siblingFastDecode = false;
+    bool siblingPreparedDecode = false;
+    bool siblingRegisterChildOrder = false;
+    bool siblingDirectChildOrder = false;
     bool siblingFillTails = false;
+    bool siblingLaunchRequested = false;
     uint32_t siblingMaxLeaves = 2;
+    int siblingBlock = kTraceBlock;
+    int siblingStack = kTraceShortStack;
     uint32_t persistLeafKiB = 0, persistNodeKiB = 0;
     bool lazyStack = false;
     std::string sceneLabel = treePath;
@@ -244,6 +300,8 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "--profile-range expects a positive launch count\n");
                 return EXIT_FAILURE;
             }
+        } else if (arg == "--queue-timing") {
+            queueTiming = true;
         } else if (arg == "--stats") {
             collectStats = true;
         } else if (arg == "--verify") {
@@ -264,6 +322,22 @@ int main(int argc, char** argv) {
             siblingIndexedOnly = true;
         } else if (arg == "--sibling-fast-decode") {
             siblingFastDecode = true;
+        } else if (arg == "--sibling-prepared-decode") {
+            siblingPreparedDecode = true;
+        } else if (arg == "--sibling-register-child-order") {
+            siblingRegisterChildOrder = true;
+        } else if (arg == "--sibling-direct-child-order") {
+            siblingDirectChildOrder = true;
+        } else if (arg == "--sibling-block-threads" || arg == "--sibling-stack-slots") {
+            const char* value = needVal(arg.c_str());
+            const char* end = value + std::strlen(value);
+            int& setting = arg == "--sibling-block-threads" ? siblingBlock : siblingStack;
+            const auto [last, error] = std::from_chars(value, end, setting);
+            if (error != std::errc{} || last != end || setting <= 0) {
+                std::fprintf(stderr, "%s expects a positive integer\n", arg.c_str());
+                return EXIT_FAILURE;
+            }
+            siblingLaunchRequested = true;
         } else if (arg == "--sibling-fill-tails") {
             siblingFillTails = true;
         } else if (arg == "--sibling-max-leaves") {
@@ -318,6 +392,30 @@ int main(int argc, char** argv) {
     }
     if (siblingFastDecode && !siblingVertexReuse) {
         std::fprintf(stderr, "--sibling-fast-decode requires --sibling-vertex-reuse\n");
+        return EXIT_FAILURE;
+    }
+    if (siblingPreparedDecode && (!siblingVertexReuse || siblingFastDecode)) {
+        std::fprintf(stderr, "--sibling-prepared-decode requires --sibling-vertex-reuse and excludes --sibling-fast-decode\n");
+        return EXIT_FAILURE;
+    }
+    if (siblingRegisterChildOrder && !siblingPreparedDecode) {
+        std::fprintf(stderr, "--sibling-register-child-order requires --sibling-prepared-decode\n");
+        return EXIT_FAILURE;
+    }
+    if (siblingDirectChildOrder && !siblingPreparedDecode) {
+        std::fprintf(stderr, "--sibling-direct-child-order requires --sibling-prepared-decode\n");
+        return EXIT_FAILURE;
+    }
+    if (siblingDirectChildOrder && siblingRegisterChildOrder) {
+        std::fprintf(stderr, "choose either --sibling-direct-child-order or --sibling-register-child-order\n");
+        return EXIT_FAILURE;
+    }
+    if (siblingLaunchRequested && !siblingFastDecode) {
+        std::fprintf(stderr, "sibling launch tuning requires --sibling-fast-decode\n");
+        return EXIT_FAILURE;
+    }
+    if (!selectSiblingLaunch(siblingBlock, siblingStack, [](auto, auto) {})) {
+        std::fprintf(stderr, "unsupported sibling launch pair %d/%d (threads/stack slots)\n", siblingBlock, siblingStack);
         return EXIT_FAILURE;
     }
     if ((siblingFillTails || siblingMaxLeaves > 2) && !siblingVertexReuse) {
@@ -389,6 +487,10 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "invalid source triangle leaf for vertex reuse\n");
                 return EXIT_FAILURE;
             }
+            if ((siblingPreparedDecode || siblingLaunchRequested) && vertexLayout != VertexPackingResult::SiblingDictionary) {
+                std::fprintf(stderr, "sibling decoder experiments require a shared sibling vertex layout\n");
+                return EXIT_FAILURE;
+            }
             const bool packed = vertexLayout != VertexPackingResult::ExistingLayout || (denseTriangles
                 ? packTriangleLeaves<DenseTriangle>(remappedNodes, triangleData, triangleBytes,
                                                     packedLeaves, groupedDenseTriangles)
@@ -405,6 +507,9 @@ int main(int argc, char** argv) {
                     vertexLayout == VertexPackingResult::Dictionary ? "per-leaf" : "dense";
                 std::fprintf(stderr, "vertex_layout=%s sibling_pairs=%zu sibling_groups=%zu filled_tails=%zu triangle_bytes=%zu\n",
                              layout, siblingPairs, siblingGroups, filledTails, triangleBytes);
+            }
+            if (siblingLaunchRequested) {
+                std::fprintf(stderr, "sibling_block_threads=%d sibling_stack_slots=%d\n", siblingBlock, siblingStack);
             }
         }
         const void* nodeData = sourceNodes;
@@ -468,10 +573,21 @@ int main(int argc, char** argv) {
     }
 
     auto trace = [&] {
-        if (vertexLayout == VertexPackingResult::SiblingDictionary && siblingFastDecode)
-            launchTrace<4, CompactNode4, FastSiblingVertexTriangle>(
+        if (siblingDirectChildOrder)
+            launchTrace<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true,
+                        DirectChildOrder4>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
+        else if (siblingRegisterChildOrder)
+            launchTrace<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true,
+                        RegisterChildOrder4>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
+        else if (siblingPreparedDecode)
+            launchTrace<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true, void>(
                 dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
-        else if (vertexLayout == VertexPackingResult::SiblingDictionary)
+        else if (vertexLayout == VertexPackingResult::SiblingDictionary && siblingFastDecode) {
+            selectSiblingLaunch(siblingBlock, siblingStack, [&](auto block, auto slots) {
+                launchTrace<4, CompactNode4, FastSiblingVertexTriangle, decltype(block)::value, decltype(slots)::value, true>(
+                    dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
+            });
+        } else if (vertexLayout == VertexPackingResult::SiblingDictionary)
             launchTrace<4, CompactNode4, SiblingVertexTriangle>(
                 dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
         else if (vertexLayout == VertexPackingResult::Dictionary)
@@ -490,6 +606,15 @@ int main(int argc, char** argv) {
         else launchTrace<4>(dTree, h, dRays, rayCount, dHits, allHit, lazyStack, traceStream);
     };
 
+    struct TimingEvents {
+        cudaEvent_t start, stop;
+    };
+    std::vector<TimingEvents> events(queueTiming ? iters : 1);
+    for (auto& event : events) {
+        CUDA_CHECK(cudaEventCreate(&event.start));
+        CUDA_CHECK(cudaEventCreate(&event.stop));
+    }
+
     for (int w = 0; w < warmup; ++w) {
         trace();
         CUDA_CHECK(cudaGetLastError());
@@ -506,24 +631,31 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaProfilerStop());
     }
 
-    cudaEvent_t evStart, evStop;
-    CUDA_CHECK(cudaEventCreate(&evStart));
-    CUDA_CHECK(cudaEventCreate(&evStop));
-
     std::vector<double> iterMs(static_cast<std::size_t>(iters), 0.0);
+    auto readTiming = [&](const TimingEvents& event, int it) {
+        float ms = 0.0f;
+        CUDA_CHECK(cudaEventElapsedTime(&ms, event.start, event.stop));
+        iterMs[static_cast<std::size_t>(it)] = double(ms);
+    };
     for (int it = 0; it < iters; ++it) {
-        CUDA_CHECK(cudaEventRecord(evStart, traceStream));
+        const auto& event = events[queueTiming ? it : 0];
+        CUDA_CHECK(cudaEventRecord(event.start, traceStream));
         trace();
         CUDA_CHECK(cudaGetLastError());
-        CUDA_CHECK(cudaEventRecord(evStop, traceStream));
-        CUDA_CHECK(cudaEventSynchronize(evStop));
-        float ms = 0.0f;
-        CUDA_CHECK(cudaEventElapsedTime(&ms, evStart, evStop));
-        iterMs[static_cast<std::size_t>(it)] = double(ms);
+        CUDA_CHECK(cudaEventRecord(event.stop, traceStream));
+        if (!queueTiming) {
+            CUDA_CHECK(cudaEventSynchronize(event.stop));
+            readTiming(event, it);
+        }
     }
-
-    CUDA_CHECK(cudaEventDestroy(evStart));
-    CUDA_CHECK(cudaEventDestroy(evStop));
+    if (queueTiming) {
+        CUDA_CHECK(cudaEventSynchronize(events.back().stop));
+        for (int it = 0; it < iters; ++it) readTiming(events[it], it);
+    }
+    for (const auto& event : events) {
+        CUDA_CHECK(cudaEventDestroy(event.start));
+        CUDA_CHECK(cudaEventDestroy(event.stop));
+    }
 
     const double meanMs = std::accumulate(iterMs.begin(), iterMs.end(), 0.0) / double(iters);
     const double minMs = *std::min_element(iterMs.begin(), iterMs.end());
@@ -537,10 +669,21 @@ int main(int argc, char** argv) {
     if (collectStats) {
         RayStats* dStats = nullptr;
         CUDA_CHECK(cudaMalloc(&dStats, rays.size() * sizeof(RayStats)));
-        if (vertexLayout == VertexPackingResult::SiblingDictionary && siblingFastDecode)
-            launchCount<4, CompactNode4, FastSiblingVertexTriangle>(
+        if (siblingDirectChildOrder)
+            launchCount<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true,
+                        DirectChildOrder4>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
+        else if (siblingRegisterChildOrder)
+            launchCount<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true,
+                        RegisterChildOrder4>(dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
+        else if (siblingPreparedDecode)
+            launchCount<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true, void>(
                 dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
-        else if (vertexLayout == VertexPackingResult::SiblingDictionary)
+        else if (vertexLayout == VertexPackingResult::SiblingDictionary && siblingFastDecode) {
+            selectSiblingLaunch(siblingBlock, siblingStack, [&](auto block, auto slots) {
+                launchCount<4, CompactNode4, FastSiblingVertexTriangle, decltype(block)::value, decltype(slots)::value, true>(
+                    dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
+            });
+        } else if (vertexLayout == VertexPackingResult::SiblingDictionary)
             launchCount<4, CompactNode4, SiblingVertexTriangle>(
                 dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
         else if (vertexLayout == VertexPackingResult::Dictionary)

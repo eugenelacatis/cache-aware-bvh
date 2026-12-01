@@ -52,7 +52,7 @@ def prepare(args, scene, work, base, output):
     elif args.experiment == "shared-next":
         sibling = (*TRAVERSAL, "--sibling-vertex-reuse")
         arms["baseline"] = (start, sibling)
-        for change in args.shared_change:
+        for change in args.shared_change or ():
             if change == "persist":
                 window = ("--persist-leaf-kib", str(args.persist_kib))
                 arms["shared_persist"] = (start, (*sibling, *window))
@@ -70,6 +70,27 @@ def prepare(args, scene, work, base, output):
                 if change == "combined-persist":
                     layout = (*layout, "--persist-leaf-kib", str(args.persist_kib))
                 arms[change.replace("-", "_")] = (start, layout)
+        for label, layout, budgets in (
+            ("decoder_l2", (), args.decoder_window_kib),
+            ("packed_decoder_l2", ("--sibling-max-leaves", "4", "--sibling-fill-tails"),
+             args.packed_decoder_window_kib),
+        ):
+            for kib in budgets:
+                arm = (*sibling, *layout, "--sibling-fast-decode", "--persist-leaf-kib", str(kib))
+                arms[f"{label}_{kib}"] = (start, arm)
+        layout = (*sibling, "--sibling-max-leaves", "4", "--sibling-fill-tails")
+        for threads, slots, kib in args.packed_decoder_launch:
+            arm = (*layout, "--sibling-fast-decode", "--persist-leaf-kib", str(kib),
+                   "--sibling-block-threads", str(threads), "--sibling-stack-slots", str(slots))
+            arms[f"packed_decoder_{threads}t_{slots}s_l2_{kib}"] = (start, arm)
+        for label, ordering, budgets in (
+            ("packed_prepared", (), args.packed_prepared_window_kib),
+            ("packed_ordered", ("--sibling-register-child-order",), args.packed_ordered_window_kib),
+            ("packed_direct", ("--sibling-direct-child-order",), args.packed_direct_window_kib),
+        ):
+            for kib in budgets:
+                arm = (*layout, "--sibling-prepared-decode", *ordering, "--persist-leaf-kib", str(kib))
+                arms[f"{label}_l2_{kib}"] = (start, arm)
     elif args.experiment == "overlap":
         _, mesh, grid = SCENES[scene]
         modified_base = output / "overlap_sah2.bvh"
@@ -130,6 +151,11 @@ def benchmark(args, scene, seed, work, output, arms):
     (output / "verification.log").write_text("".join(verify))
 
     rng = random.Random(seed)
+    timing_flags = ("--queue-timing",) if args.queue_timing else ()
+    timing_sequence, profiling_sequence = list(profiled), list(profiled)
+    if args.balanced_order:
+        rng.shuffle(timing_sequence)
+        rng.shuffle(profiling_sequence)
     with (output / "paired.csv").open("w", newline="") as handle:
         fields = ("round", "arm", "dram_bytes_per_ray", *TIMING_FIELDS, "timing_order", "profile_order")
         writer = csv.DictWriter(handle, fields)
@@ -138,18 +164,25 @@ def benchmark(args, scene, seed, work, output, arms):
             print(f"{scene}: all arms have identical trees and tracer options", flush=True)
             return
         for round_index in range(1, args.rounds + 1):
-            order = list(profiled)
-            rng.shuffle(order)
+            if args.balanced_order:
+                shift = (round_index - 1) % len(profiled)
+                order = timing_sequence[shift:] + timing_sequence[:shift]
+            else:
+                order = list(profiled)
+                rng.shuffle(order)
             timing_order = {arm: index for index, arm in enumerate(order, 1)}
             times = {}
             for arm in order:
                 tree, flags = arms[arm]
                 timing = output / f"{arm}-{round_index}-timing.csv"
-                run(tracer, tree, rays, *flags, "--warmup", str(args.warmup), "--iters", str(args.launches),
+                run(tracer, tree, rays, *flags, *timing_flags, "--warmup", str(args.warmup), "--iters", str(args.launches),
                     "--stats", "--scene", scene, "--csv", timing)
                 with timing.open() as report:
                     times[arm] = next(csv.DictReader(report))
-            rng.shuffle(order)
+            if args.balanced_order:
+                order = profiling_sequence[shift:] + profiling_sequence[:shift]
+            else:
+                rng.shuffle(order)
             for profile_order, arm in enumerate(order, 1):
                 tree, flags = arms[arm]
                 raw = run(args.ncu, "--cache-control", "none", "--clock-control", "base", "--csv",
@@ -193,14 +226,18 @@ def summarize(output, scenes):
                     for field in ("dram_bytes_per_ray", "mean_ms", "tree_bytes")
                 }
                 dram = deltas["dram_bytes_per_ray"]
+                times = deltas["mean_ms"]
                 row = {"scene": scene, "arm": arm, "control": control,
                        "identical_inputs": identical, "rounds": 0 if identical else len(dram),
                        **{f"{field}_pct": statistics.median(values) for field, values in deltas.items()},
                        "dram_min_pct": min(dram), "dram_max_pct": max(dram),
+                       "time_min_pct": min(times), "time_max_pct": max(times),
+                       "rounds_within_time_limit": sum(value <= 1 for value in times) if not identical else 0,
                        "rounds_over_one_pct": sum(value < -1 for value in dram)}
                 rows.append(row)
                 print(f"{scene} {arm} vs {control}  DRAM {row['dram_bytes_per_ray_pct']:+.2f}%"
-                      f"  time {row['mean_ms_pct']:+.2f}%", flush=True)
+                      f"  time {row['mean_ms_pct']:+.2f}%  worst {row['time_max_pct']:+.2f}%"
+                      f"  within +1% {row['rounds_within_time_limit']}/{row['rounds']}", flush=True)
     with (output / "summary.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, list(rows[0]))
         writer.writeheader()
@@ -217,6 +254,10 @@ def main():
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--warmup", type=int, default=48)
     parser.add_argument("--launches", type=int, default=64)
+    parser.add_argument("--queue-timing", action="store_true",
+                        help="queue all timed launches in each batch before waiting on their CUDA events")
+    parser.add_argument("--balanced-order", action="store_true",
+                        help="rotate fixed randomized arm orders to balance positions across rounds")
     parser.add_argument("--train-rays", type=int, default=131072)
     parser.add_argument("--overlap-weight", type=float, default=0.5)
     parser.add_argument("--include-selective-siblings", action="store_true",
@@ -227,6 +268,18 @@ def main():
                         help="compare the selected change with the existing sibling packing")
     parser.add_argument("--persist-kib", type=int, default=9216,
                         help="leaf cache budget used by the matched persistence arms")
+    parser.add_argument("--decoder-window-kib", action="append", type=int, default=[], metavar="KIB",
+                        help="test the fast decoder with this leaf cache budget, repeatable")
+    parser.add_argument("--packed-decoder-window-kib", action="append", type=int, default=[], metavar="KIB",
+                        help="test larger tables, filled padding, and the fast decoder with this budget")
+    parser.add_argument("--packed-decoder-launch", action="append", type=int, nargs=3, default=[],
+                        metavar=("THREADS", "SLOTS", "KIB"), help="test a fast decoder launch configuration")
+    parser.add_argument("--packed-prepared-window-kib", action="append", type=int, default=[], metavar="KIB",
+                        help="test the prepared decoder with this leaf cache budget")
+    parser.add_argument("--packed-ordered-window-kib", action="append", type=int, default=[], metavar="KIB",
+                        help="test register child sorting with the prepared decoder and this leaf cache budget")
+    parser.add_argument("--packed-direct-window-kib", action="append", type=int, default=[], metavar="KIB",
+                        help="test direct child descent with the prepared decoder and this leaf cache budget")
     parser.add_argument("--ncu", default="ncu")
     parser.add_argument("--metric", default="dram__bytes_op_read.sum")
     stage = parser.add_mutually_exclusive_group()
@@ -256,11 +309,22 @@ def main():
         args.include_selective_siblings = previous["settings"].get("include_selective_siblings", False)
         args.shared_change = previous["settings"].get("shared_change")
         args.persist_kib = previous["settings"].get("persist_kib", 9216)
+        args.decoder_window_kib = previous["settings"].get("decoder_window_kib", [])
+        args.packed_decoder_window_kib = previous["settings"].get("packed_decoder_window_kib", [])
+        args.packed_decoder_launch = previous["settings"].get("packed_decoder_launch", [])
+        args.packed_prepared_window_kib = previous["settings"].get("packed_prepared_window_kib", [])
+        args.packed_ordered_window_kib = previous["settings"].get("packed_ordered_window_kib", [])
+        args.packed_direct_window_kib = previous["settings"].get("packed_direct_window_kib", [])
+    windows = (*args.decoder_window_kib, *args.packed_decoder_window_kib, *args.packed_prepared_window_kib,
+               *args.packed_ordered_window_kib, *args.packed_direct_window_kib,
+               *(kib for _, _, kib in args.packed_decoder_launch))
     if args.experiment == "shared-next":
-        if not args.shared_change or args.persist_kib < 1:
-            parser.error("shared-next requires at least one --shared-change and a positive --persist-kib")
-    elif args.shared_change:
-        parser.error("--shared-change requires the shared-next experiment")
+        if not (args.shared_change or windows) or any(kib < 1 for kib in (args.persist_kib, *windows)):
+            parser.error("shared-next requires at least one change and positive cache budgets")
+        if any(min(threads, slots) < 1 for threads, slots, _ in args.packed_decoder_launch):
+            parser.error("block size and stack slots must be positive")
+    elif args.shared_change or windows:
+        parser.error("shared layout and decoder changes require the shared-next experiment")
     references = {scene: Path(overrides.get(scene, origins[scene])).resolve() for scene in scenes}
     metadata = {"settings": vars(args), "scenes": scenes, "references": references,
                 "revision": run("git", "-C", ROOT, "rev-parse", "HEAD").strip(),

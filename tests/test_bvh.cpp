@@ -755,6 +755,180 @@ static void testVertexDictionaryTraversal() {
     CHECK(hit.triId == 11 && hit.t == 1.0f, "later indices must account for a repeated first vertex");
 }
 
+static void testSiblingVertexTraversal() {
+    const Triangle triangles[] = {
+        {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 10, {}},
+        {{0, 0, 0}, {1, 0, 0}, {0, -1, 0}, 20, {}},
+        {{3, 0, 0}, {4, 0, 0}, {3, 1, 0}, 30, {}},
+    };
+    const Box scene{{0, -1, 0}, {4, 1, 0}};
+    Node4 root{};
+    root.box[0] = {{0, 0, 0}, {1, 1, 0}};
+    root.box[1] = {{0, -1, 0}, {1, 0, 0}};
+    root.box[2] = {{3, 0, 0}, {4, 1, 0}};
+    root.child[3] = kEmptyRef;
+    const uint32_t stride = leafSectors(1) * kSectorBytes;
+    std::vector<unsigned char> source(3 * stride);
+    for (uint32_t i = 0; i < 3; ++i) {
+        root.child[i] = makeLeafRef(i * leafSectors(1), 1);
+        std::memcpy(source.data() + i * stride, &triangles[i], sizeof(Triangle));
+    }
+
+    std::vector<Node4> nodes{root};
+    std::vector<unsigned char> packed;
+    std::size_t pairs = 0;
+    const auto layout = packSiblingVertexLeaves(nodes, source.data(), source.size(), &packed, &pairs);
+    if (layout != VertexPackingResult::SiblingDictionary || pairs != 1) {
+        CHECK(false, "the two edge-sharing leaves should share one dictionary");
+        return;
+    }
+    std::vector<Node4> denseNodes{root};
+    std::vector<unsigned char> dense;
+    CHECK(packTriangleLeaves<DenseTriangle>(denseNodes, source.data(), source.size(), dense, true) &&
+              packed.size() < dense.size(), "the shared table should shrink the same tree's triangle section");
+    CHECK(std::memcmp(nodes[0].box, root.box, sizeof(root.box)) == 0,
+          "packing should preserve the independent bounding boxes");
+    CHECK((refLeafSector(nodes[0].child[0]) & kSiblingVertexFlag) != 0 &&
+              (refLeafSector(nodes[0].child[1]) & kSiblingVertexFlag) != 0 &&
+              (refLeafSector(nodes[0].child[2]) & kSiblingVertexFlag) == 0,
+          "the unrelated leaf should remain independently packed");
+    std::array<uint32_t, 2> tableOffsets{};
+    for (uint32_t i = 0; i < 2; ++i) {
+        const uint32_t ref = nodes[0].child[i];
+        const auto offset = siblingLeafByteOffset(ref);
+        uint32_t word;
+        std::memcpy(&word, packed.data() + offset, sizeof(word));
+        tableOffsets[i] = offset + siblingVertexByteDistance(word);
+        std::vector<uint32_t> sectors;
+        visitPackedLeafSectors(packed.data(), ref, layout, [&](uint32_t sector) { sectors.push_back(sector); });
+        CHECK(sectors.size() == 2 && sectors[0] + 1 == sectors[1],
+              "a single visited leaf should account for its metadata and referenced vertex sectors once");
+    }
+    CHECK(tableOffsets[0] == tableOffsets[1], "both sibling leaf references should address the same vertices");
+
+    const float origins[][2] = {{0.25f, 0.25f}, {0.25f, -0.25f}, {3.25f, 0.25f}, {2.0f, 0.5f}};
+    const uint32_t ids[] = {10, 20, 30, UINT32_MAX};
+    for (std::size_t i = 0; i < std::size(ids); ++i) {
+        const Ray ray{{origins[i][0], origins[i][1], 1}, 0, {0, 0, -1}, 2};
+        CountProbe expectedProbe, actualProbe, deferredProbe;
+        LocalStack expectedStack, actualStack, deferredStack;
+        const Hit expected = traverseWithStack<4, false>(&root, source.data(), scene, ray, expectedProbe, expectedStack);
+        const Hit actual = traverseWithStack<4, false, SiblingVertexTriangle>(nodes.data(), packed.data(),
+                                                                            scene, ray, actualProbe, actualStack);
+        const Hit deferred = traverseWithStack<4, false, FastSiblingVertexTriangle>(
+            nodes.data(), packed.data(), scene, ray, deferredProbe, deferredStack);
+        CHECK(expected.triId == ids[i] && actual.triId == expected.triId && actual.t == expected.t,
+              "shared vertex lookup changed the closest hit for ray %zu", i);
+        CHECK(actualProbe.stats.trianglesTested == expectedProbe.stats.trianglesTested,
+              "each ray should only test triangles in the leaves it enters");
+        CHECK(deferred.triId == actual.triId && deferred.t == actual.t &&
+                  deferredProbe.stats.trianglesTested == actualProbe.stats.trianglesTested,
+              "deferring triangle IDs should preserve hits and traversal work");
+    }
+
+    root.child[1] = root.child[2];
+    root.child[2] = kEmptyRef;
+    nodes = {root};
+    CHECK(packSiblingVertexLeaves(nodes, source.data(), source.size(), &packed, &pairs) ==
+              VertexPackingResult::ExistingLayout && pairs == 0 && nodes[0].child[1] == root.child[1],
+          "an unprofitable pair should leave the tree available for independent packing");
+
+    Triangle duplicate = triangles[0];
+    duplicate.id = 20;
+    std::memcpy(source.data() + stride, &duplicate, sizeof(duplicate));
+    root.child[1] = makeLeafRef(leafSectors(1), 1);
+    root.child[2] = makeLeafRef(2 * leafSectors(1), 1);
+    root.box[1] = root.box[0];
+    nodes = {root};
+    CHECK(packSiblingVertexLeaves(nodes, source.data(), source.size(), &packed, &pairs) ==
+              VertexPackingResult::SiblingDictionary && pairs == 1,
+          "the duplicate vertices should make a partially filled shared block");
+    const auto baseBytes = packed.size();
+    std::size_t tails = 0;
+    nodes = {root};
+    const auto tailLayout = packSiblingVertexLeaves(nodes, source.data(), source.size(), &packed,
+                                                   &pairs, false, 2, nullptr, &tails);
+    CHECK(tailLayout == VertexPackingResult::SiblingDictionary && tails == 1 &&
+              packed.size() + kSectorBytes == baseBytes,
+          "the independent leaf should use the shared block's tail and shrink allocation");
+    const uint32_t moved = nodes[0].child[2];
+    std::size_t sectors = 0;
+    visitPackedLeafSectors(packed.data(), moved, tailLayout, [&](uint32_t) { ++sectors; });
+    CHECK(sectors == 2, "moving the leaf into a tail must preserve its isolated sector count");
+    const Ray movedRay{{3.25f, 0.25f, 1}, 0, {0, 0, -1}, 2};
+    CountProbe movedProbe;
+    LocalStack movedStack;
+    const auto movedHit = traverseWithStack<4, false, FastSiblingVertexTriangle>(
+        nodes.data(), packed.data(), scene, movedRay, movedProbe, movedStack);
+    CHECK(movedHit.triId == 30 && movedHit.t == 1 && movedProbe.stats.trianglesTested == 1,
+          "the relocated leaf should preserve its hit and culling with the fast decoder");
+}
+
+static void testMultiSiblingVertexTraversal() {
+    const Triangle triangles[] = {
+        {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 10, {}},
+        {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 20, {}},
+        {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 30, {}},
+        {{3, 0, 0}, {4, 0, 0}, {3, 1, 0}, 40, {}},
+    };
+    const Box scene{{-1, -1, 0}, {4, 1, 0}};
+    Node4 root{};
+    root.box[0] = {{0, 0, 0}, {1, 1, 0}};
+    root.box[1] = {{-1, 0, 0}, {1, 1, 0}};
+    root.box[2] = {{0, -1, 0}, {1, 1, 0}};
+    root.box[3] = {{3, 0, 0}, {4, 1, 0}};
+    const auto stride = leafSectors(1) * kSectorBytes;
+    std::vector<unsigned char> source(4 * stride);
+    for (uint32_t i = 0; i < 4; ++i) {
+        root.child[i] = makeLeafRef(i * leafSectors(1), 1);
+        std::memcpy(source.data() + i * stride, &triangles[i], sizeof(Triangle));
+    }
+
+    std::vector<Node4> pairNodes{root}, groupNodes{root};
+    std::vector<unsigned char> pairPayload, groupPayload;
+    std::size_t pairs = 0, groups = 0;
+    const auto pairLayout = packSiblingVertexLeaves(pairNodes, source.data(), source.size(), &pairPayload, &pairs);
+    CHECK(pairLayout == VertexPackingResult::SiblingDictionary && pairs == 1,
+          "pair mode should produce the original two-leaf table");
+    const auto groupLayout = packSiblingVertexLeaves(groupNodes, source.data(), source.size(), &groupPayload,
+                                                     &pairs, false, 4, &groups);
+    if (groupLayout != VertexPackingResult::SiblingDictionary || groups != 1 || pairs != 0) {
+        CHECK(false, "the three matching leaves should replace the pair and one separate leaf");
+        return;
+    }
+    CHECK(groupPayload.size() < pairPayload.size() && std::memcmp(groupNodes[0].box, root.box, sizeof(root.box)) == 0,
+          "the larger table should reduce allocation and retain each bounding box");
+    std::array<uint32_t, 3> dictionaryOffsets{};
+    for (uint32_t i = 0; i < 3; ++i) {
+        const auto ref = groupNodes[0].child[i];
+        const auto bytes = siblingLeafByteOffset(ref);
+        CHECK((refLeafSector(ref) & kSiblingVertexFlag) != 0, "all three leaves should share the table");
+        uint32_t index;
+        std::memcpy(&index, groupPayload.data() + bytes, sizeof(index));
+        dictionaryOffsets[i] = static_cast<uint32_t>(int64_t(bytes) + siblingVertexByteDistance(index));
+        uint32_t sectors = 0;
+        visitPackedLeafSectors(groupPayload.data(), ref, groupLayout, [&](uint32_t) { ++sectors; });
+        CHECK(sectors <= 2, "no grouped leaf should overshoot its isolated sector budget");
+    }
+    CHECK(dictionaryOffsets[0] == dictionaryOffsets[1] && dictionaryOffsets[1] == dictionaryOffsets[2],
+          "all three independently tested leaves should address the same vertices");
+    CHECK((refLeafSector(groupNodes[0].child[3]) & kSiblingVertexFlag) == 0,
+          "the unrelated leaf should stay on the independent decoder");
+
+    const float origins[][2] = {{0.25f, 0.25f}, {3.25f, 0.25f}, {-0.25f, 0.25f}, {0.25f, -0.25f}};
+    for (const auto& origin : origins) {
+        const Ray ray{{origin[0], origin[1], 1}, 0, {0, 0, -1}, 2};
+        CountProbe expectedProbe, observedProbe;
+        LocalStack expectedStack, observedStack;
+        const auto expected = traverseWithStack<4, false>(&root, source.data(), scene, ray, expectedProbe, expectedStack);
+        const auto observed = traverseWithStack<4, false, SiblingVertexTriangle>(groupNodes.data(), groupPayload.data(),
+                                                                               scene, ray, observedProbe, observedStack);
+        CHECK(expected.triId == observed.triId && expected.t == observed.t &&
+                  expectedProbe.stats.trianglesTested == observedProbe.stats.trianglesTested,
+              "sharing three leaf vertex sets should preserve hits and culling");
+    }
+}
+
 static void testSectorReplay() {
     SectorCache cache(4, 2);
     CHECK(!cache.touch(0) && !cache.touch(1), "initial sectors must miss");
@@ -1207,6 +1381,8 @@ int main(int argc, char** argv) {
     testCompactNodes();
     testGroupedTrianglePacking();
     testVertexDictionaryTraversal();
+    testSiblingVertexTraversal();
+    testMultiSiblingVertexTraversal();
     testSectorReplay();
     testRayGroupReuse();
     testReferenceCollapseEnumeration();

@@ -20,6 +20,8 @@ struct RefineOptions {
     bool spillAware = false;
     // Repartition adjacent internal nodes under grouped replay without changing leaves.
     bool treeletRegroup = false;
+    // Rebuild observed hot branches from their primitive sets.
+    bool rebuildBranches = false;
 };
 
 struct RefineWork {
@@ -41,6 +43,8 @@ struct TreeletRegroupEdit {
 struct RefineStats {
     uint64_t initialMisses = 0;
     uint64_t finalMisses = 0;
+    uint64_t initialRequestedSectors = 0;
+    uint64_t finalRequestedSectors = 0;
     uint64_t bestMissesBeforeWorkGuard = 0;
     uint32_t initialSectors = 0;
     uint32_t finalSectors = 0;
@@ -58,6 +62,12 @@ struct RefineStats {
     uint32_t otherWorkGuardFailures = 0;
     uint64_t trainingSpills = 0;
     uint64_t rankedSpills = 0;  // Pushes attributed to the first training batch's disjoint subtrees.
+    uint32_t rebuiltBranchesScored = 0;
+    uint32_t rebuiltBranchProposals = 0;
+    uint32_t rebuildNodeGuardFailures = 0;
+    uint32_t rebuildBoxGuardFailures = 0;
+    uint32_t rebuildSpillGuardFailures = 0;
+    uint32_t rebuildPeakGuardFailures = 0;
     RefineWork initialWork;
     RefineWork finalWork;
     std::vector<TreeletRegroupEdit> regroupEdits;

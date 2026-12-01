@@ -36,6 +36,20 @@ double surfaceArea(const Box& box) {
     return 2.0 * (x * y + y * z + z * x);
 }
 
+double overlapArea(const Box& left, const Box& right) {
+    Box overlap;
+    for (int axis = 0; axis < 3; ++axis) {
+        overlap.lo[axis] = std::max(left.lo[axis], right.lo[axis]);
+        overlap.hi[axis] = std::min(left.hi[axis], right.hi[axis]);
+        if (overlap.lo[axis] > overlap.hi[axis]) return 0.0;
+        // Adjacent boxes touching face to face are a useful partition. Keep
+        // intersections involving flat bounds so coplanar geometry counts.
+        if (overlap.lo[axis] == overlap.hi[axis] &&
+            left.lo[axis] < left.hi[axis] && right.lo[axis] < right.hi[axis]) return 0.0;
+    }
+    return surfaceArea(overlap);
+}
+
 struct Primitive {
     Box box;
     std::array<double, 3> centroid;
@@ -72,7 +86,7 @@ struct Split {
     double weightedArea = std::numeric_limits<double>::infinity();
 };
 
-Split findSplit(PrimitiveIter first, PrimitiveIter last) {
+Split findSplit(PrimitiveIter first, PrimitiveIter last, double overlapWeight) {
     auto lo = first->centroid;
     auto hi = lo;
     for (auto p = first + 1; p != last; ++p) {
@@ -83,6 +97,7 @@ Split findSplit(PrimitiveIter first, PrimitiveIter last) {
     }
 
     Split best;
+    double bestScore = std::numeric_limits<double>::infinity();
     for (int axis = 0; axis < 3; ++axis) {
         if (lo[axis] == hi[axis]) continue;
         const double scale = kBinCount / (hi[axis] - lo[axis]);
@@ -102,7 +117,16 @@ Split findSplit(PrimitiveIter first, PrimitiveIter last) {
             if (below.count == 0 || right.count == 0) continue;
             const double weightedArea = below.count * surfaceArea(below.bounds) +
                                         right.count * surfaceArea(right.bounds);
-            if (weightedArea < best.weightedArea) best = {axis, i - 1, lo[axis], scale, weightedArea};
+            double score = weightedArea;
+            if (overlapWeight > 0.0) {
+                // Scale the overlap penalty by the smaller child's work, a
+                // proxy for the extra work of visiting both children.
+                score += overlapWeight * std::min(below.count, right.count) * overlapArea(below.bounds, right.bounds);
+            }
+            if (score < bestScore) {
+                best = {axis, i - 1, lo[axis], scale, weightedArea};
+                bestScore = score;
+            }
         }
     }
     return best;
@@ -111,6 +135,7 @@ Split findSplit(PrimitiveIter first, PrimitiveIter last) {
 struct Builder {
     const std::vector<Triangle>& triangles;
     double rootArea;
+    double overlapWeight;
     std::vector<Node2> nodes;
     std::vector<unsigned char> triSection;
 
@@ -134,8 +159,9 @@ struct Builder {
         if (count == 1) return emitLeaf(first, last);
 
         const double area = surfaceArea(bounds);
-        const Split split = depth < kSahDepth && area > 0.0 ? findSplit(first, last) : Split{};
-        // Compare SAH costs multiplied by the parent area to avoid division.
+        const Split split = depth < kSahDepth && area > 0.0 ? findSplit(first, last, overlapWeight) : Split{};
+        // Use the selected split's SAH cost for the leaf decision. Multiply
+        // both sides by the parent area to avoid division.
         if (count <= kMaxLeafTris && (split.axis < 0 || kTraversalCost * area + split.weightedArea >= count * area))
             return emitLeaf(first, last);
 
@@ -165,7 +191,12 @@ struct Builder {
 
 }  // namespace
 
-bool buildBinarySah(const std::vector<Triangle>& triangles, TreeFile& out, std::string& error) {
+bool buildBinarySah(const std::vector<Triangle>& triangles, TreeFile& out, std::string& error,
+                    double splitOverlapWeight) {
+    if (!std::isfinite(splitOverlapWeight) || splitOverlapWeight < 0.0 || splitOverlapWeight > 1.0) {
+        error = "split overlap weight must be finite and in [0, 1]";
+        return false;
+    }
     if (triangles.empty()) {
         error = "cannot build a BVH without triangles";
         return false;
@@ -197,7 +228,7 @@ bool buildBinarySah(const std::vector<Triangle>& triangles, TreeFile& out, std::
     }
 
     const Box sceneBox = boundsOf(primitives.begin(), primitives.end());
-    Builder builder{triangles, surfaceArea(sceneBox), {}, {}};
+    Builder builder{triangles, surfaceArea(sceneBox), splitOverlapWeight, {}, {}};
     const uint32_t root = builder.emit(primitives.begin(), primitives.end(), sceneBox, 0);
     if (root == kEmptyRef) {
         error = "triangle section exceeds the leaf sector address range";

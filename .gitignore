@@ -21,6 +21,11 @@ build/
 # Local benchmark results
 /results/
 
+# Local paper and reproduction bundle
+/output/pdf/cache-aware-bvh.pdf
+/output/pdf/cache-aware-bvh-latex.zip
+/output/pdf/cache-aware-bvh-source/
+
 # Python test and interpreter caches
 __pycache__/
 .pytest_cache/

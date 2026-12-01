@@ -32,6 +32,7 @@ void printUsage(const char* prog) {
                  "  --triangle-test-cost <N>    Add N sector-equivalents per expected triangle test\n"
                  "  --box-test-cost <N>         Add N sector-equivalents per expected child box test\n"
                  "  --node-reuse-only          Charge full expected leaf traffic under mem4\n"
+                 "  --split-overlap-weight <0..1>  Penalize overlapping binary child bounds (default: 0)\n"
                  "  --grid <Nx,Ny,Nz>             Tile input mesh as distinct translated geometry\n"
                  "  --grid-gap <float>            Gap fraction between tiled copies (default: 0.05)\n"
                  "  --t8-gadgets <N>              Gadget count when input is --t8 (default: 16)\n"
@@ -127,6 +128,7 @@ int main(int argc, char** argv) {
     double reuseWeight = 1.0;
     double triangleTestCost = 0.0;
     double boxTestCost = 0.0;
+    double splitOverlapWeight = 0.0;
     bool nodeReuseOnly = false;
     bool hasGrid = false;
     uint32_t gx = 1, gy = 1, gz = 1;
@@ -209,6 +211,15 @@ int main(int argc, char** argv) {
             else boxTestCost = cost;
         } else if (arg == "--node-reuse-only") {
             nodeReuseOnly = true;
+        } else if (arg == "--split-overlap-weight") {
+            char* end = nullptr;
+            const char* value = needVal("--split-overlap-weight");
+            splitOverlapWeight = std::strtod(value, &end);
+            if (end == value || *end || !std::isfinite(splitOverlapWeight) ||
+                splitOverlapWeight < 0.0 || splitOverlapWeight > 1.0) {
+                std::fprintf(stderr, "--split-overlap-weight requires a finite value in [0, 1]\n");
+                return EXIT_FAILURE;
+            }
         } else if (arg == "--grid") {
             if (!parseGrid(needVal("--grid"), gx, gy, gz)) {
                 std::fprintf(stderr, "invalid --grid spec (expected Nx,Ny,Nz or NxxNyxNz)\n");
@@ -277,6 +288,10 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--grid requires a mesh input, not an existing .bvh\n");
             return EXIT_FAILURE;
         }
+        if (splitOverlapWeight > 0.0) {
+            std::fprintf(stderr, "--split-overlap-weight requires building a binary tree from triangles\n");
+            return EXIT_FAILURE;
+        }
         if (!readTree(inputArg, binaryTree, error)) {
             std::fprintf(stderr, "%s: %s\n", inputArg.c_str(), error.c_str());
             return EXIT_FAILURE;
@@ -301,7 +316,7 @@ int main(int argc, char** argv) {
             }
             triangles.swap(tiled);
         }
-        if (!buildBinarySah(triangles, binaryTree, error)) {
+        if (!buildBinarySah(triangles, binaryTree, error, splitOverlapWeight)) {
             std::fprintf(stderr, "%s: %s\n", inputArg.c_str(), error.c_str());
             return EXIT_FAILURE;
         }

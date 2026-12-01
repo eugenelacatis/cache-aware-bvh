@@ -9,7 +9,8 @@ int main(int argc, char** argv) {
     if (argc < 7) {
         std::fprintf(stderr, "usage: %s <tree.bvh> <train.rays> <replay.rays> <out.bvh> <cache MiB> <leaf cap>"
                              " [--compact-replay | --grouped-replay] [--observed-ranking] [--batch-edits <1..64>]"
-                             " [--subtree-merge-limit <1..%u>] [--spill-aware] [--treelet-regroup]\n",
+                             " [--subtree-merge-limit <1..%u>] [--spill-aware]"
+                             " [--treelet-regroup | --rebuild-branches]\n",
                      argv[0], kMaxSubtreeMergeLimit);
         return EXIT_FAILURE;
     }
@@ -33,6 +34,8 @@ int main(int argc, char** argv) {
             options.spillAware = true;
         } else if (flag == "--treelet-regroup") {
             options.treeletRegroup = true;
+        } else if (flag == "--rebuild-branches") {
+            options.rebuildBranches = true;
         } else if (flag == "--subtree-merge-limit" && i + 1 < argc) {
             const char* value = argv[++i];
             const auto limit = std::strtoul(value, &end, 10);
@@ -79,7 +82,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return EXIT_FAILURE;
     }
-    if (options.groupedReplay || options.treeletRegroup) {
+    if (options.groupedReplay || options.treeletRegroup || options.rebuildBranches) {
         std::printf("grouped replay: rounds=%u edits=%u selection_misses=%" PRIu64 "->%" PRIu64 "\n",
                     stats.rounds, stats.edits, stats.initialMisses, stats.finalMisses);
         std::printf("candidates=%u invalid=%u %s=%u excessive_work=%u"
@@ -98,7 +101,17 @@ int main(int argc, char** argv) {
             std::printf("geometry_guard_failures=%u triangle_guard_failures=%u other_work_guard_failures=%u\n",
                         stats.geometryGuardFailures, stats.triangleGuardFailures, stats.otherWorkGuardFailures);
         }
-        if (options.treeletRegroup) {
+        if (options.rebuildBranches) {
+            std::printf("branch_rebuild: scored=%u proposed=%u\n", stats.rebuiltBranchesScored,
+                        stats.rebuiltBranchProposals);
+            std::printf("selection_requested_sectors=%" PRIu64 "->%" PRIu64 "\n",
+                        stats.initialRequestedSectors, stats.finalRequestedSectors);
+            std::printf("node_guard_failures=%u box_guard_failures=%u triangle_guard_failures=%u"
+                        " overflow_guard_failures=%u peak_guard_failures=%u\n", stats.rebuildNodeGuardFailures,
+                        stats.rebuildBoxGuardFailures, stats.triangleGuardFailures, stats.rebuildSpillGuardFailures,
+                        stats.rebuildPeakGuardFailures);
+        }
+        if (options.treeletRegroup || options.rebuildBranches) {
             const auto& a = stats.initialWork;
             const auto& b = stats.finalWork;
             std::printf("gpu_tree_sectors=%u->%u\n", stats.initialSectors, stats.finalSectors);

@@ -108,6 +108,11 @@ void printUsage(const char* prog) {
                  "  --dense-triangles     Allow adjacent 40-byte leaf records to share sectors (experimental)\n"
                  "  --grouped-dense-triangles  Group 40-byte leaves in sector-aligned windows (experimental)\n"
                  "  --vertex-reuse        Reuse exact vertices within grouped leaves (experimental)\n"
+                 "  --sibling-vertex-reuse  Store a shared vertex table for individually culled sibling leaves\n"
+                 "  --sibling-indexed-only  Share tables only between leaves already individually indexed\n"
+                 "  --sibling-fast-decode  Fetch the winning triangle ID once per indexed leaf\n"
+                 "  --sibling-max-leaves <2..4>  Maximum leaves in each shared table (default: 2)\n"
+                 "  --sibling-fill-tails  Use shared-block padding for a nearby leaf\n"
                  "  --persist-leaf-kib <N>  Prefer the first N KiB of grouped leaves in L2 (experimental)\n"
                  "  --persist-node-kib <N>  Prefer the last N KiB of compact nodes in L2 (experimental)\n"
                  "  --lazy-stack          Initialize spill slots only when pushed (experimental)\n"
@@ -199,6 +204,11 @@ int main(int argc, char** argv) {
     bool denseTriangles = false;
     bool groupedDenseTriangles = false;
     bool vertexReuse = false;
+    bool siblingVertexReuse = false;
+    bool siblingIndexedOnly = false;
+    bool siblingFastDecode = false;
+    bool siblingFillTails = false;
+    uint32_t siblingMaxLeaves = 2;
     uint32_t persistLeafKiB = 0, persistNodeKiB = 0;
     bool lazyStack = false;
     std::string sceneLabel = treePath;
@@ -248,6 +258,22 @@ int main(int argc, char** argv) {
             groupedDenseTriangles = true;
         } else if (arg == "--vertex-reuse") {
             vertexReuse = true;
+        } else if (arg == "--sibling-vertex-reuse") {
+            siblingVertexReuse = true;
+        } else if (arg == "--sibling-indexed-only") {
+            siblingIndexedOnly = true;
+        } else if (arg == "--sibling-fast-decode") {
+            siblingFastDecode = true;
+        } else if (arg == "--sibling-fill-tails") {
+            siblingFillTails = true;
+        } else if (arg == "--sibling-max-leaves") {
+            const char* value = needVal(arg.c_str());
+            const char* end = value + std::strlen(value);
+            const auto [last, error] = std::from_chars(value, end, siblingMaxLeaves);
+            if (error != std::errc{} || last != end || siblingMaxLeaves < 2 || siblingMaxLeaves > 4) {
+                std::fprintf(stderr, "--sibling-max-leaves expects an integer from 2 to 4\n");
+                return EXIT_FAILURE;
+            }
         } else if (arg == "--persist-leaf-kib" || arg == "--persist-node-kib") {
             const char* value = needVal(arg.c_str());
             const char* end = value + std::strlen(value);
@@ -282,8 +308,24 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--persist-node-kib requires --compact-nodes\n");
         return EXIT_FAILURE;
     }
-    if (vertexReuse && !(compactNodes && groupedDenseTriangles && lazyStack)) {
-        std::fprintf(stderr, "--vertex-reuse requires --compact-nodes, --grouped-dense-triangles, and --lazy-stack\n");
+    if (vertexReuse && siblingVertexReuse) {
+        std::fprintf(stderr, "choose either --vertex-reuse or --sibling-vertex-reuse\n");
+        return EXIT_FAILURE;
+    }
+    if (siblingIndexedOnly && !siblingVertexReuse) {
+        std::fprintf(stderr, "--sibling-indexed-only requires --sibling-vertex-reuse\n");
+        return EXIT_FAILURE;
+    }
+    if (siblingFastDecode && !siblingVertexReuse) {
+        std::fprintf(stderr, "--sibling-fast-decode requires --sibling-vertex-reuse\n");
+        return EXIT_FAILURE;
+    }
+    if ((siblingFillTails || siblingMaxLeaves > 2) && !siblingVertexReuse) {
+        std::fprintf(stderr, "larger sibling groups and tail filling require --sibling-vertex-reuse\n");
+        return EXIT_FAILURE;
+    }
+    if ((vertexReuse || siblingVertexReuse) && !(compactNodes && groupedDenseTriangles && lazyStack)) {
+        std::fprintf(stderr, "vertex reuse requires --compact-nodes, --grouped-dense-triangles, and --lazy-stack\n");
         return EXIT_FAILURE;
     }
     denseTriangles = denseTriangles || groupedDenseTriangles;
@@ -322,7 +364,7 @@ int main(int argc, char** argv) {
     Hit* dHits = nullptr;
     TreeHeader deviceHeader = h;
     std::size_t deviceBytes = tree.bytes.size();
-    bool dictionaryPacked = false;
+    auto vertexLayout = VertexPackingResult::ExistingLayout;
     if (compactNodes || repackLeaves) {
         const Node4* sourceNodes = tree.nodes<4>();
         const unsigned char* triangleData = tree.triSection();
@@ -331,15 +373,23 @@ int main(int argc, char** argv) {
         std::vector<unsigned char> packedLeaves;
         if (repackLeaves) {
             remappedNodes.assign(sourceNodes, sourceNodes + h.nodeCount);
-            const auto layout = vertexReuse
-                ? packVertexDictionaryLeaves(remappedNodes, triangleData, triangleBytes, &packedLeaves)
-                : VertexPackingResult::ExistingLayout;
-            if (layout == VertexPackingResult::Invalid) {
+            std::size_t siblingPairs = 0;
+            std::size_t siblingGroups = 0;
+            std::size_t filledTails = 0;
+            if (siblingVertexReuse) {
+                vertexLayout = packSiblingVertexLeaves(remappedNodes, triangleData, triangleBytes,
+                                                       &packedLeaves, &siblingPairs, siblingIndexedOnly,
+                                                       siblingMaxLeaves, &siblingGroups,
+                                                       siblingFillTails ? &filledTails : nullptr);
+            }
+            if (vertexLayout == VertexPackingResult::ExistingLayout && (vertexReuse || siblingVertexReuse)) {
+                vertexLayout = packVertexDictionaryLeaves(remappedNodes, triangleData, triangleBytes, &packedLeaves);
+            }
+            if (vertexLayout == VertexPackingResult::Invalid) {
                 std::fprintf(stderr, "invalid source triangle leaf for vertex reuse\n");
                 return EXIT_FAILURE;
             }
-            dictionaryPacked = layout == VertexPackingResult::Dictionary;
-            const bool packed = dictionaryPacked || (denseTriangles
+            const bool packed = vertexLayout != VertexPackingResult::ExistingLayout || (denseTriangles
                 ? packTriangleLeaves<DenseTriangle>(remappedNodes, triangleData, triangleBytes,
                                                     packedLeaves, groupedDenseTriangles)
                 : packTriangleLeaves(remappedNodes, triangleData, triangleBytes, packedLeaves));
@@ -350,6 +400,12 @@ int main(int argc, char** argv) {
             sourceNodes = remappedNodes.data();
             triangleData = packedLeaves.data();
             triangleBytes = packedLeaves.size();
+            if (siblingVertexReuse) {
+                const char* layout = vertexLayout == VertexPackingResult::SiblingDictionary ? "sibling" :
+                    vertexLayout == VertexPackingResult::Dictionary ? "per-leaf" : "dense";
+                std::fprintf(stderr, "vertex_layout=%s sibling_pairs=%zu sibling_groups=%zu filled_tails=%zu triangle_bytes=%zu\n",
+                             layout, siblingPairs, siblingGroups, filledTails, triangleBytes);
+            }
         }
         const void* nodeData = sourceNodes;
         std::size_t nodeBytes = h.nodeCount * sizeof(Node4);
@@ -412,7 +468,13 @@ int main(int argc, char** argv) {
     }
 
     auto trace = [&] {
-        if (dictionaryPacked)
+        if (vertexLayout == VertexPackingResult::SiblingDictionary && siblingFastDecode)
+            launchTrace<4, CompactNode4, FastSiblingVertexTriangle>(
+                dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
+        else if (vertexLayout == VertexPackingResult::SiblingDictionary)
+            launchTrace<4, CompactNode4, SiblingVertexTriangle>(
+                dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
+        else if (vertexLayout == VertexPackingResult::Dictionary)
             launchTrace<4, CompactNode4, VertexDictionaryTriangle>(
                 dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
         else if (denseTriangles && compactNodes)
@@ -475,7 +537,13 @@ int main(int argc, char** argv) {
     if (collectStats) {
         RayStats* dStats = nullptr;
         CUDA_CHECK(cudaMalloc(&dStats, rays.size() * sizeof(RayStats)));
-        if (dictionaryPacked)
+        if (vertexLayout == VertexPackingResult::SiblingDictionary && siblingFastDecode)
+            launchCount<4, CompactNode4, FastSiblingVertexTriangle>(
+                dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
+        else if (vertexLayout == VertexPackingResult::SiblingDictionary)
+            launchCount<4, CompactNode4, SiblingVertexTriangle>(
+                dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
+        else if (vertexLayout == VertexPackingResult::Dictionary)
             launchCount<4, CompactNode4, VertexDictionaryTriangle>(
                 dTree, deviceHeader, dRays, rayCount, dStats, allHit, true, traceStream);
         else if (denseTriangles && compactNodes)

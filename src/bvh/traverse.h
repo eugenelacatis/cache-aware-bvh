@@ -16,6 +16,9 @@
 
 constexpr int kShortStack = 12;
 
+// Uses the sibling vertex layout with a different intersection loop.
+struct FastSiblingVertexTriangle {};
+
 struct Hit {
     float t;
     uint32_t triId;  // Triangle::id; UINT32_MAX when nothing was hit
@@ -131,23 +134,76 @@ HD inline const Record* leafTriangles(const unsigned char* triSection, uint32_t 
     return reinterpret_cast<const Record*>(triSection + uint64_t(refLeafSector(ref)) * leafOffsetUnit<Record>);
 }
 
+HD inline PackedTriangle loadIndexedTriangle(const float* vertices, uint32_t indices) {
+    const float* v0 = vertices + 3 * (indices & kVertexIndexMask);
+    const float* v1 = vertices + 3 * ((indices >> kVertexIndexBits) & kVertexIndexMask);
+    const float* v2 = vertices + 3 * ((indices >> (2 * kVertexIndexBits)) & kVertexIndexMask);
+    return {{v0[0], v0[1], v0[2]}, {v1[0], v1[1], v1[2]}, {v2[0], v2[1], v2[2]}, 0};
+}
+
+HD inline void intersectIndexedLeaf(const uint32_t* ids, const uint32_t* indexWords, const float* vertices,
+                                    uint32_t firstIndices, uint32_t triangleCount, const Ray& ray, Hit& hit) {
+    for (uint32_t i = 0; i < triangleCount; ++i) {
+        const uint32_t indices = i == 0 ? firstIndices : indexWords[i - 1];
+        float t;
+        if (intersectTriangle(loadIndexedTriangle(vertices, indices), ray, ray.tmin, hit.t, t)) {
+            hit.t = t;
+            hit.triId = ids[i];
+        }
+    }
+}
+
+HD inline void intersectIndexedLeafDeferredId(const uint32_t* ids, const uint32_t* indexWords, const float* vertices,
+                                             uint32_t firstIndices, uint32_t triangleCount, const Ray& ray, Hit& hit) {
+    if (triangleCount == 0) return;
+    uint32_t winningIndex = triangleCount;
+    uint32_t index = 0;
+    uint32_t indices = firstIndices;
+    while (true) {
+        float t;
+        if (intersectTriangle(loadIndexedTriangle(vertices, indices), ray, ray.tmin, hit.t, t)) {
+            hit.t = t;
+            winningIndex = index;
+        }
+        if (++index == triangleCount) break;
+        indices = indexWords[index - 1];
+    }
+    // The distance cutoff has already been applied in triangle order.
+    if (winningIndex != triangleCount) hit.triId = ids[winningIndex];
+}
+
 HD inline void intersectVertexDictionary(const unsigned char* triSection, uint32_t ref, uint32_t triangleCount,
                                          const Ray& ray, Hit& hit) {
     const auto* ids = reinterpret_cast<const uint32_t*>(triSection + vertexLeafByteOffset(ref));
     const uint32_t* indexWords = ids + triangleCount;
     const auto* vertices = reinterpret_cast<const float*>(indexWords + (triangleCount - 1));
-    constexpr uint32_t firstIndices = (1u << kVertexIndexBits) | (2u << (2 * kVertexIndexBits));
-    for (uint32_t i = 0; i < triangleCount; ++i) {
-        const uint32_t indices = i == 0 ? firstIndices : indexWords[i - 1];
-        const float* v0 = vertices + 3 * (indices & kVertexIndexMask);
-        const float* v1 = vertices + 3 * ((indices >> kVertexIndexBits) & kVertexIndexMask);
-        const float* v2 = vertices + 3 * ((indices >> (2 * kVertexIndexBits)) & kVertexIndexMask);
-        const PackedTriangle tri{{v0[0], v0[1], v0[2]}, {v1[0], v1[1], v1[2]}, {v2[0], v2[1], v2[2]}, 0};
-        float t;
-        if (intersectTriangle(tri, ray, ray.tmin, hit.t, t)) {
-            hit.t = t;
-            hit.triId = ids[i];
-        }
+    intersectIndexedLeaf(ids, indexWords, vertices, kFirstDictionaryIndices, triangleCount, ray, hit);
+}
+
+template <bool DeferId = false>
+HD inline void intersectMixedVertexLeaf(const unsigned char* triSection, uint32_t ref, uint32_t triangleCount,
+                                        const Ray& ray, Hit& hit) {
+    const uint32_t* ids;
+    const uint32_t* remainingIndices;
+    const float* vertices;
+    uint32_t firstIndices;
+    if (refLeafSector(ref) & kSiblingVertexFlag) {
+        const auto* leaf = triSection + siblingLeafByteOffset(ref);
+        const auto* indexWords = reinterpret_cast<const uint32_t*>(leaf);
+        firstIndices = indexWords[0];
+        remainingIndices = indexWords + 1;
+        ids = indexWords + triangleCount;
+        vertices = reinterpret_cast<const float*>(leaf + siblingVertexByteDistance(firstIndices));
+    } else {
+        ids = reinterpret_cast<const uint32_t*>(triSection + vertexLeafByteOffset(ref));
+        remainingIndices = ids + triangleCount;
+        vertices = reinterpret_cast<const float*>(remainingIndices + (triangleCount - 1));
+        firstIndices = kFirstDictionaryIndices;
+    }
+    if constexpr (DeferId) {
+        intersectIndexedLeafDeferredId(ids, remainingIndices, vertices, firstIndices, triangleCount, ray, hit);
+    } else {
+        intersectIndexedLeaf(ids, remainingIndices, vertices, firstIndices, triangleCount, ray, hit);
     }
 }
 
@@ -274,13 +330,21 @@ HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSecti
         if (refIsLeaf(ref)) {
             probe.leaf(ref);
             const uint32_t n = refLeafCount(ref);
-            if constexpr (std::is_same_v<Record, VertexDictionaryTriangle>) {
+            constexpr bool fastSiblingVertices = std::is_same_v<Record, FastSiblingVertexTriangle>;
+            constexpr bool siblingVertices = fastSiblingVertices || std::is_same_v<Record, SiblingVertexTriangle>;
+            constexpr bool indexedVertices = siblingVertices || std::is_same_v<Record, VertexDictionaryTriangle>;
+            if constexpr (siblingVertices) {
+                if (refLeafSector(ref) & (kSiblingVertexFlag | kVertexDictionaryFlag)) {
+                    intersectMixedVertexLeaf<fastSiblingVertices>(triSection, ref, n, ray, hit);
+                    continue;
+                }
+            } else if constexpr (indexedVertices) {
                 if (refLeafSector(ref) & kVertexDictionaryFlag) {
                     intersectVertexDictionary(triSection, ref, n, ray, hit);
                     continue;
                 }
             }
-            using RawRecord = std::conditional_t<std::is_same_v<Record, VertexDictionaryTriangle>, DenseTriangle, Record>;
+            using RawRecord = std::conditional_t<indexedVertices, DenseTriangle, Record>;
             const auto* tris = leafTriangles<RawRecord>(triSection, ref);
             for (uint32_t i = 0; i < n; ++i) {
                 float t;

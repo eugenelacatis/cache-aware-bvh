@@ -1,0 +1,78 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/t8_small_sah2.bvh",
+  "base_sha256": "86dff191324eef5fbe1054809b576a630ffb3442aa8a6cad4218654c1d2c9a1d",
+  "input_sha256": "86dff191324eef5fbe1054809b576a630ffb3442aa8a6cad4218654c1d2c9a1d",
+  "profile_rays_sha256": "bc328b35aa61c82c13bc89785126dfc5d7ad6ccab4a498d5bdcaa80973189d6c",
+  "training_seed": 104729,
+  "profile_seed": 104759,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 0.1316038379954989,
+  "build_seconds": {
+    "msah_grouped_bfs": 0.0,
+    "mem_grouped_phase512": 0.0,
+    "msah_grouped_frequency4096": 0.10264035200088983,
+    "mem_grouped_phase4096": 0.10188446199754253
+  },
+  "trees_sha256": {
+    "msah_grouped_bfs": "409e7380710d4a01a1dd4732ba8ef341b3bf42f54c2a99cddb008d9dec6f6123",
+    "mem_grouped_phase512": "ab3bdeed3f16a57507bb8c42bfdf409e4d756a0f761cab890258eb646f6d9917",
+    "msah_grouped_frequency4096": "ffa0d964434626d181231378a6d068c2694f607d79d4e392fd84a5fba32e21a6",
+    "mem_grouped_phase4096": "b3dcf95dfbcbf26944e328a9e817f714842bec6c23784734319d30501023d4c1"
+  },
+  "traversal_sha256": {
+    "msah_grouped_bfs": "eae2eb8d374fb633868d99cfa05d5e0beb50f6e73906663cf8efbe13196cba7a",
+    "mem_grouped_phase512": "b13094a961903738fd9fe58d2d833ae2efc316bbcc63ba42ab583a71cd01b827",
+    "msah_grouped_frequency4096": "bb41c2c9a8abfbf576122f4b5b01c4355a066e879a290c7ef5c20dac81f3bcd5",
+    "mem_grouped_phase4096": "ab8ae6ab17d8721a2c62c6a1ae5432b88c0accf544bce0116f535bb4be3ead3b"
+  },
+  "training_rays_sha256": "aca5cb9cd84ff8a592bc88c42537dfe9beb3ebdedc7209d0c1c8fe9fb075a87d",
+  "training_trace_sha256": "da1d72eda1c25d54a6029150e214e71076c9d59d623dfa752892380c6d33672b",
+  "leaf_order_inputs": {
+    "mem_grouped_phase512": {
+      "tile_leaves": 512,
+      "anchor_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_small/msah_grouped_bfs.bvh",
+      "anchor_sha256": "409e7380710d4a01a1dd4732ba8ef341b3bf42f54c2a99cddb008d9dec6f6123",
+      "ranking_seed": 104741,
+      "ranking_ray_count": 131072,
+      "tracedump_sha256": "ffc00cf89230b45e5caeff60185bdc286757de2e584a12245eee67160af6dc9d",
+      "tool_sha256": "52ec3807438dc7d7731bc362f2ee41676f093ba275adba9d3e821543500d9587",
+      "ranking_rays_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_small/leaf-order-ranking.rays",
+      "ranking_rays_sha256": "2355676c6828d5e855a9591cea6008e7a8f36fe757cfcc071d2eed20f71c20c5",
+      "trace_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_small/msah_grouped_bfs.leaf-order.trace",
+      "trace_sha256": "30e8d58d0c12d210909df509caa5546a2fee2b6edf89662bb899deb0d6c84933",
+      "ranking_trace_reused": true
+    },
+    "msah_grouped_frequency4096": {
+      "anchor_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_small/msah_grouped_bfs.bvh",
+      "anchor_sha256": "409e7380710d4a01a1dd4732ba8ef341b3bf42f54c2a99cddb008d9dec6f6123",
+      "ranking_seed": 104741,
+      "ranking_ray_count": 131072,
+      "tracedump_sha256": "ffc00cf89230b45e5caeff60185bdc286757de2e584a12245eee67160af6dc9d",
+      "tool_sha256": "52ec3807438dc7d7731bc362f2ee41676f093ba275adba9d3e821543500d9587",
+      "ranking_rays_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_small/leaf-order-ranking.rays",
+      "ranking_rays_sha256": "2355676c6828d5e855a9591cea6008e7a8f36fe757cfcc071d2eed20f71c20c5",
+      "trace_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_small/msah_grouped_bfs.leaf-order.trace",
+      "trace_sha256": "30e8d58d0c12d210909df509caa5546a2fee2b6edf89662bb899deb0d6c84933",
+      "ranking_trace_reused": true,
+      "tile_leaves": 4096
+    },
+    "mem_grouped_phase4096": {
+      "anchor_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_small/msah_grouped_bfs.bvh",
+      "anchor_sha256": "409e7380710d4a01a1dd4732ba8ef341b3bf42f54c2a99cddb008d9dec6f6123",
+      "ranking_seed": 104741,
+      "ranking_ray_count": 131072,
+      "tracedump_sha256": "ffc00cf89230b45e5caeff60185bdc286757de2e584a12245eee67160af6dc9d",
+      "tool_sha256": "52ec3807438dc7d7731bc362f2ee41676f093ba275adba9d3e821543500d9587",
+      "ranking_rays_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_small/leaf-order-ranking.rays",
+      "ranking_rays_sha256": "2355676c6828d5e855a9591cea6008e7a8f36fe757cfcc071d2eed20f71c20c5",
+      "trace_path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order/t8_small/msah_grouped_bfs.leaf-order.trace",
+      "trace_sha256": "30e8d58d0c12d210909df509caa5546a2fee2b6edf89662bb899deb0d6c84933",
+      "ranking_trace_reused": true,
+      "tile_leaves": 4096
+    }
+  },
+  "reused_trees": {
+    "msah_grouped_bfs": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/t8_small/msah_grouped_bfs.bvh",
+    "mem_grouped_phase512": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-leaf-order-512/t8_small/mem_grouped_phase512.bvh"
+  }
+}

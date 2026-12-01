@@ -1,0 +1,5 @@
+scene,kind,p_source,tau,eval_tau,width,tris,nodes,leaves,tri_sectors,total_sectors,total_bytes,bytes_per_tri,max_depth,mean_leaf_tris,max_leaf_tris,hist1,hist2,hist3,hist4,t5_eligible,t5_satisfied,sah_cost,msah_sectors,emem_sectors,uncached_sectors,cached_sectors
+t8_small,msah4,sa,nan,0.01,4,4480,1068,2986,7730,12002,384192,85.7571,8,1.5003,4,0,26,167,875,1668,719,1.922425,7.663310,1.110715,0.510715,60
+t8_small,msah4,sa,nan,0.01,4,4480,1068,2986,7730,12002,384192,85.7571,8,1.5003,4,0,26,167,875,1668,719,1.922425,7.663310,1.110715,0.510715,60
+t8_small,msah4,sa,nan,0.01,4,4480,1068,2986,7730,12002,384192,85.7571,8,1.5003,4,0,26,167,875,1668,719,1.922425,7.663310,1.110715,0.510715,60
+t8_small,msah4,sa,nan,0.01,4,4480,1068,2986,7730,12002,384192,85.7571,8,1.5003,4,0,26,167,875,1668,719,1.922425,7.663310,1.110715,0.510715,60

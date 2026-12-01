@@ -77,6 +77,8 @@ The [64-leaf ordering calibration](../results/rtx5070-bvh4-leaf-order/summary.md
 
 The [512-leaf calibration](../results/rtx5070-bvh4-leaf-order-512/summary.md) put co-access order at 2.73% fewer Bistro DRAM reads and 0.22% slower than spatial order. The arm did not reach 3% against either control. `scripts/bvh4_configs/grouped-leaf-order-4096.json` keeps that exact 512-leaf tree in the comparison and contrasts a 4,096-leaf co-access tile with frequency and spatial controls.
 
+In the [direct scale comparison](../results/rtx5070-bvh4-leaf-order-4096/summary.md), the 4,096-leaf co-access arm saved 1.35% on Bistro and the pinned 512-leaf arm saved 1.41%. Frequency order saved 2.47%. The same study measured a 20.06% estimated reduction in Bistro triangle payload bytes from lossless per-leaf vertex reuse, with a 30.90% reduction when weighted by ranking-trace visits. This gives a larger candidate for leaf-focused work than address ordering alone.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

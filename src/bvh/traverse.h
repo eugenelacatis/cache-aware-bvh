@@ -11,6 +11,7 @@
 
 #include "bvh_format.h"
 #include "hd.h"
+#include "packed_triangles.h"
 
 constexpr int kShortStack = 12;
 
@@ -51,8 +52,8 @@ struct TriangleIntersection {
     Real det, u, v, t;
 };
 
-template <typename Real>
-HD inline TriangleIntersection<Real> triangleIntersection(const Triangle& tri, const Ray& r,
+template <typename Real, class Record>
+HD inline TriangleIntersection<Real> triangleIntersection(const Record& tri, const Ray& r,
                                                          Real (&e1)[3], Real (&e2)[3], Real (&s)[3]) {
     for (int a = 0; a < 3; ++a) {
         e1[a] = Real(tri.v1[a]) - tri.v0[a];
@@ -78,7 +79,8 @@ HD inline float maxAbsComponent(const float (&v)[3]) {
 // Moller-Trumbore with double-precision rechecking when float cancellation
 // can change an edge or distance test. This also keeps CPU and GPU hit
 // classification consistent when CUDA contracts multiply-adds.
-HD inline bool intersectTriangle(const Triangle& tri, const Ray& r, float tmin, float tmax, float& t) {
+template <class Record>
+HD inline bool intersectTriangle(const Record& tri, const Ray& r, float tmin, float tmax, float& t) {
     float e1[3], e2[3], s[3];
     const auto hit = triangleIntersection(tri, r, e1, e2, s);
     const float sign = copysignf(1.0f, hit.det);
@@ -103,7 +105,11 @@ HD inline bool intersectTriangle(const Triangle& tri, const Ray& r, float tmin, 
             const float tError = (scale * origin * edge1 * edge2 + fabsf(t) * detError)
                 / (det - detError) + 2.0f * FLT_EPSILON * fabsf(t);
             if (t < tmin - tError || t > tmax + tError) return false;
-            if (t > tmin + tError && t < tmax - tError) return true;
+            // An in-range hit can still have an inaccurate distance when the
+            // triangle is skinny or the ray nearly grazes it. Refine that hit
+            // before it becomes the cutoff distance for the rest of the tree.
+            const float tolerance = 4.0e-5f * fmaxf(1.0f, fabsf(t));
+            if (tError <= tolerance && t > tmin + tError && t < tmax - tError) return true;
         }
     }
 
@@ -119,8 +125,9 @@ HD inline bool intersectTriangle(const Triangle& tri, const Ray& r, float tmin, 
     return t > tmin && t < tmax;
 }
 
-HD inline const Triangle* leafTriangles(const unsigned char* triSection, uint32_t ref) {
-    return reinterpret_cast<const Triangle*>(triSection + uint64_t(refLeafSector(ref)) * kSectorBytes);
+template <class Record = Triangle>
+HD inline const Record* leafTriangles(const unsigned char* triSection, uint32_t ref) {
+    return reinterpret_cast<const Record*>(triSection + uint64_t(refLeafSector(ref)) * leafOffsetUnit<Record>);
 }
 
 // Hooks the traversal calls on every fetch. A probe can count work or record
@@ -165,7 +172,7 @@ struct LocalStack {
 // Shared-memory short stack (Vaidyanathan et al. 2019): keeps the bottom
 // `ShortSlots` entries in strided `__shared__` SRAM (`slot * Stride + tid`,
 // bank-conflict-free when Stride is a multiple of 32) and spills deeper entries
-// to overflow arrays so stack traffic does not pollute L2/DRAM measurements.
+// to per-thread overflow arrays.
 template <int ShortSlots = kShortStack, int Stride = 128>
 struct ShortStack {
     uint32_t* sharedRef;
@@ -197,13 +204,26 @@ struct ShortStack {
     }
 };
 
+// Every pop follows a push at the same depth. The spill arrays need no
+// initialization until that push, and the inherited stack starts empty.
+template <int ShortSlots = kShortStack, int Stride = 128>
+struct LazyShortStack : ShortStack<ShortSlots, Stride> {
+    HD LazyShortStack(uint32_t* refs, float* distances) {
+        this->sharedRef = refs;
+        this->sharedT = distances;
+    }
+};
+
 // Shared traversal. Children are pushed far to near so the nearest box is
 // popped first. `sceneBox` is the root's box from the file header.
 // Closest-hit (AllHit = false) skips boxes beyond the current hit.
 // All-hit (AllHit = true) visits every node and leaf whose box the ray crosses
 // within [tmin, tmax]; it still returns the closest hit.
-template <int W, bool AllHit, class Probe, class Stack>
-HD inline Hit traverseWithStack(const typename NodeOf<W>::type* nodes, const unsigned char* triSection,
+template <class Node>
+HD inline const Box& childBox(const Node& node, int child) { return node.box[child]; }
+
+template <int W, bool AllHit, class Record = Triangle, class Probe, class Stack, class Node>
+HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSection,
                                 const Box& sceneBox, const Ray& ray, Probe& probe, Stack& stack) {
     Hit hit{ray.tmax, UINT32_MAX};
     RayInv ri = makeRayInv(ray);
@@ -220,7 +240,7 @@ HD inline Hit traverseWithStack(const typename NodeOf<W>::type* nodes, const uns
 
         if (refIsLeaf(ref)) {
             probe.leaf(ref);
-            const Triangle* tris = leafTriangles(triSection, ref);
+            const auto* tris = leafTriangles<Record>(triSection, ref);
             uint32_t n = refLeafCount(ref);
             for (uint32_t i = 0; i < n; ++i) {
                 float t;
@@ -241,7 +261,7 @@ HD inline Hit traverseWithStack(const typename NodeOf<W>::type* nodes, const uns
             if (refIsEmpty(node.child[c])) break;
             ++children;
             float t;
-            if (!intersectBox(node.box[c], ri, ray.tmin, tFar, t)) continue;
+            if (!intersectBox(childBox(node, c), ri, ray.tmin, tFar, t)) continue;
             // Insertion sort, farthest first.
             int j = count++;
             while (j > 0 && hitT[j - 1] < t) {

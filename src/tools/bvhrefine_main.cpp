@@ -1,0 +1,58 @@
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+#include "refine.h"
+
+int main(int argc, char** argv) {
+    if (argc < 7) {
+        std::fprintf(stderr, "usage: %s <tree.bvh> <train.rays> <replay.rays> <out.bvh> <cache MiB> <leaf cap>"
+                             " [--compact-replay] [--batch-edits <1..64>]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+
+    constexpr uint32_t sectorsPerMiB = (1u << 20) / kSectorBytes;
+    char* end = nullptr;
+    const auto cacheMiB = std::strtoul(argv[5], &end, 10);
+    if (end == argv[5] || *end || cacheMiB > UINT32_MAX / sectorsPerMiB) return EXIT_FAILURE;
+    const auto leafCap = std::strtoul(argv[6], &end, 10);
+    if (end == argv[6] || *end || leafCap == 0 || leafCap > kMaxLeafTris) return EXIT_FAILURE;
+    RefineOptions options{};
+    for (int i = 7; i < argc; ++i) {
+        const std::string_view flag = argv[i];
+        if (flag == "--compact-replay") {
+            options.compactReplay = true;
+        } else if (flag == "--batch-edits" && i + 1 < argc) {
+            const char* value = argv[++i];
+            const auto batchEdits = std::strtoul(value, &end, 10);
+            if (end == value || *end || batchEdits == 0 || batchEdits > kMaxRefineBatchEdits) {
+                std::fprintf(stderr, "--batch-edits requires a value in 1..%u\n", kMaxRefineBatchEdits);
+                return EXIT_FAILURE;
+            }
+            options.batchEdits = static_cast<uint32_t>(batchEdits);
+        } else {
+            std::fprintf(stderr, "unknown refinement flag or missing value: %s\n", argv[i]);
+            return EXIT_FAILURE;
+        }
+    }
+
+    TreeFile tree;
+    RayHeader trainingHeader{}, replayHeader{};
+    std::vector<Ray> training, replay;
+    std::string error;
+    if (!readTree(argv[1], tree, error) || !readRays(argv[2], trainingHeader, training, error) ||
+        !readRays(argv[3], replayHeader, replay, error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return EXIT_FAILURE;
+    }
+    if (trainingHeader.seed == replayHeader.seed) {
+        std::fprintf(stderr, "refinement requires independent training and replay samples\n");
+        return EXIT_FAILURE;
+    }
+    const uint32_t capacity = static_cast<uint32_t>(cacheMiB) * sectorsPerMiB;
+    if (!refineWide4(tree, training, replay, capacity, static_cast<uint32_t>(leafCap), error, options) ||
+        !writeTree(argv[4], tree, error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return EXIT_FAILURE;
+    }
+}

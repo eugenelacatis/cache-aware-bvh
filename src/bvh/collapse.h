@@ -11,13 +11,27 @@
 
 #include "bvh_io.h"
 
+struct ReuseProfile {
+    std::vector<float> nodeMissFraction;
+    std::vector<float> leafMissFraction;
+};
+
 struct CollapseOptions {
     TreeKind kind = TreeKind::MemoryAware;  // SahCollapse, MsahCostCollapse, or MemoryAware
     double tau = 0.01;                      // Used when kind == MemoryAware
     uint32_t maxLeafTris = 8;               // Max triangles in a merged leaf (1..15)
     double sahTraversalCost = 1.0;          // Node visit weight for SahCollapse
     double sahIntersectionCost = 1.0;       // Per-triangle weight for SahCollapse
+    uint32_t nodeSectors = sizeof(Node4) / kSectorBytes;  // GPU representation used by the cost model
+    double triangleTestCost = 0.0;          // Additional expected work cost in sector-equivalents
+    const ReuseProfile* reuse = nullptr;    // Optional sequential binary-trace replay proxy for MemoryAware
+    double boxTestCost = 0.0;               // Additional child-box work cost in sector-equivalents
+    bool cacheLeaves = true;               // Set false to apply the cache discount only to internal nodes
 };
+
+bool measureReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,
+                  const std::vector<TraceEvent>& events, uint32_t capacitySectors,
+                  ReuseProfile& profile, std::string& error);
 
 // Rewrites the P values stored in a 2-wide tree from a node-access trace
 // recorded on that same 2-wide tree (sets header pSource = Measured).

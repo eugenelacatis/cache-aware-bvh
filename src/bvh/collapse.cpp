@@ -7,6 +7,8 @@
 #include <limits>
 #include <vector>
 
+#include "sector_cache.h"
+
 namespace {
 
 constexpr int kMaxWide4Depth = (kMaxStack - 1) / 3;  // 21 internal levels
@@ -14,6 +16,7 @@ constexpr int kMaxWide4Depth = (kMaxStack - 1) / 3;  // 21 internal levels
 struct BNode {
     Box box{};
     double p = 0.0;
+    double missFraction = 1.0;
     int left = -1;
     int right = -1;
     uint32_t firstTri = 0;
@@ -22,7 +25,8 @@ struct BNode {
 
 // Flattens a validated 2-wide TreeFile into pre-order BNode records (where
 // parent < left and parent < right, so reverse index order is post-order).
-void extractBinaryTree(const TreeFile& tree, std::vector<BNode>& bnodes, std::vector<Triangle>& orderedTris) {
+void extractBinaryTree(const TreeFile& tree, const ReuseProfile* reuse, std::vector<BNode>& bnodes,
+                       std::vector<Triangle>& orderedTris) {
     const TreeHeader& h = tree.header();
     const Node2* nodes = tree.nodes<2>();
     const unsigned char* triSec = tree.triSection();
@@ -37,6 +41,7 @@ void extractBinaryTree(const TreeFile& tree, std::vector<BNode>& bnodes, std::ve
         BNode b{};
         b.box = box;
         b.p = p;
+        if (reuse) b.missFraction = reuse->leafMissFraction[refLeafSector(ref)];
         b.firstTri = static_cast<uint32_t>(orderedTris.size());
         b.triCount = refLeafCount(ref);
         const Triangle* t = reinterpret_cast<const Triangle*>(triSec + uint64_t(refLeafSector(ref)) * kSectorBytes);
@@ -75,6 +80,7 @@ void extractBinaryTree(const TreeFile& tree, std::vector<BNode>& bnodes, std::ve
             BNode single = bnodes[childIdx[0]];
             single.box = box;
             single.p = p;
+            if (reuse) single.missFraction = reuse->nodeMissFraction[n2Idx];
             bnodes[idx] = single;
             return idx;
         }
@@ -82,6 +88,7 @@ void extractBinaryTree(const TreeFile& tree, std::vector<BNode>& bnodes, std::ve
         BNode b{};
         b.box = box;
         b.p = p;
+        if (reuse) b.missFraction = reuse->nodeMissFraction[n2Idx];
         b.left = childIdx[0];
         b.right = childIdx[1];
         b.firstTri = firstTri;
@@ -96,28 +103,35 @@ void extractBinaryTree(const TreeFile& tree, std::vector<BNode>& bnodes, std::ve
 struct CostModel {
     const CollapseOptions& opts;
 
-    double nodeCost(double p) const {
+    double expectedMissVisits(const BNode& node) const {
+        return opts.reuse ? node.p * node.missFraction : std::min(node.p, opts.tau);
+    }
+
+    double nodeCost(const BNode& node, int children) const {
+        const double work = opts.boxTestCost * children * node.p;
         switch (opts.kind) {
             case TreeKind::SahCollapse:
-                return opts.sahTraversalCost * p;
+                return opts.sahTraversalCost * node.p;
             case TreeKind::MsahCostCollapse:
-                return 4.0 * p;
+                return opts.nodeSectors * node.p + work;
             case TreeKind::MemoryAware:
             default:
-                return 4.0 * std::min(p, opts.tau);
+                return opts.nodeSectors * expectedMissVisits(node) + work;
         }
     }
 
-    double leafCost(double p, uint32_t triCount) const {
-        const uint64_t sec = leafSectors(triCount);
+    double leafCost(const BNode& node) const {
+        const uint64_t sec = leafSectors(node.triCount);
+        const double tests = node.triCount * node.p;
+        const double work = opts.triangleTestCost * tests;
         switch (opts.kind) {
             case TreeKind::SahCollapse:
-                return opts.sahIntersectionCost * double(triCount) * p;
+                return opts.sahIntersectionCost * tests;
             case TreeKind::MsahCostCollapse:
-                return double(sec) * p;
+                return double(sec) * node.p + work;
             case TreeKind::MemoryAware:
             default:
-                return double(sec) * std::min(p, opts.tau);
+                return double(sec) * (opts.cacheLeaves ? expectedMissVisits(node) : node.p) + work;
         }
     }
 };
@@ -173,19 +187,18 @@ bool solveUnconstrained(const std::vector<BNode>& bnodes, uint32_t maxLeafTris, 
             DpEntry best{};
             if (canLeaf) {
                 DpEntry leaf{};
-                leaf.cost = model.leafCost(b.p, b.triCount);
+                leaf.cost = model.leafCost(b);
                 leaf.sectors = leafSectors(b.triCount);
                 leaf.height4 = 0;
                 leaf.makeNodeK = 0;
                 best = leaf;
             }
             if (b.left >= 0) {
-                const double nc = model.nodeCost(b.p);
                 for (int k = 2; k <= 4; ++k) {
                     if (!dp[u][k].valid()) continue;
                     DpEntry internal{};
-                    internal.cost = nc + dp[u][k].cost;
-                    internal.sectors = 4 + dp[u][k].sectors;
+                    internal.cost = model.nodeCost(b, k) + dp[u][k].cost;
+                    internal.sectors = model.opts.nodeSectors + dp[u][k].sectors;
                     internal.height4 = 1 + dp[u][k].height4;
                     internal.makeNodeK = static_cast<uint8_t>(k);
                     if (isBetter(internal, best)) best = internal;
@@ -201,19 +214,18 @@ bool solveUnconstrained(const std::vector<BNode>& bnodes, uint32_t maxLeafTris, 
     uint8_t chosenK = 0;
     if (rootCanLeaf) {
         DpEntry single{};
-        single.cost = model.nodeCost(root.p) + model.leafCost(root.p, root.triCount);
-        single.sectors = 4 + leafSectors(root.triCount);
+        single.cost = model.nodeCost(root, 1) + model.leafCost(root);
+        single.sectors = model.opts.nodeSectors + leafSectors(root.triCount);
         single.height4 = 1;
         bestRoot = single;
         chosenK = 1;
     }
     if (root.left >= 0) {
-        const double nc = model.nodeCost(root.p);
         for (int k = 2; k <= 4; ++k) {
             if (!dp[0][k].valid()) continue;
             DpEntry cand{};
-            cand.cost = nc + dp[0][k].cost;
-            cand.sectors = 4 + dp[0][k].sectors;
+            cand.cost = model.nodeCost(root, k) + dp[0][k].cost;
+            cand.sectors = model.opts.nodeSectors + dp[0][k].sectors;
             cand.height4 = 1 + dp[0][k].height4;
             if (isBetter(cand, bestRoot)) {
                 bestRoot = cand;
@@ -326,20 +338,19 @@ bool solveAndEmitBounded(const std::vector<BNode>& bnodes, const std::vector<Tri
                 DpEntry best{};
                 if (canLeaf) {
                     DpEntry leaf{};
-                    leaf.cost = model.leafCost(b.p, b.triCount);
+                    leaf.cost = model.leafCost(b);
                     leaf.sectors = leafSectors(b.triCount);
                     leaf.height4 = 0;
                     leaf.makeNodeK = 0;
                     best = leaf;
                 }
                 if (b.left >= 0 && h >= 1) {
-                    const double nc = model.nodeCost(b.p);
                     for (int k = 2; k <= 4; ++k) {
                         const DpEntry& sub = dp[u][k][h - 1];
                         if (!sub.valid()) continue;
                         DpEntry internal{};
-                        internal.cost = nc + sub.cost;
-                        internal.sectors = 4 + sub.sectors;
+                        internal.cost = model.nodeCost(b, k) + sub.cost;
+                        internal.sectors = model.opts.nodeSectors + sub.sectors;
                         internal.height4 = 1 + sub.height4;
                         internal.makeNodeK = static_cast<uint8_t>(k);
                         if (isBetter(internal, best)) best = internal;
@@ -356,20 +367,19 @@ bool solveAndEmitBounded(const std::vector<BNode>& bnodes, const std::vector<Tri
     uint8_t rootK = 0;
     if (rootCanLeaf) {
         DpEntry single{};
-        single.cost = model.nodeCost(root.p) + model.leafCost(root.p, root.triCount);
-        single.sectors = 4 + leafSectors(root.triCount);
+        single.cost = model.nodeCost(root, 1) + model.leafCost(root);
+        single.sectors = model.opts.nodeSectors + leafSectors(root.triCount);
         single.height4 = 1;
         bestRoot = single;
         rootK = 1;
     }
     if (root.left >= 0) {
-        const double nc = model.nodeCost(root.p);
         for (int k = 2; k <= 4; ++k) {
             const DpEntry& sub = dp[0][k][H - 1];
             if (!sub.valid()) continue;
             DpEntry cand{};
-            cand.cost = nc + sub.cost;
-            cand.sectors = 4 + sub.sectors;
+            cand.cost = model.nodeCost(root, k) + sub.cost;
+            cand.sectors = model.opts.nodeSectors + sub.sectors;
             cand.height4 = 1 + sub.height4;
             if (isBetter(cand, bestRoot)) {
                 bestRoot = cand;
@@ -506,6 +516,59 @@ void evaluateTyped(const TreeFile& tree, double evalTau, TreeMetrics& m) {
 
 }  // namespace
 
+bool measureReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,
+                  const std::vector<TraceEvent>& events, uint32_t capacitySectors,
+                  ReuseProfile& profile, std::string& error) {
+    if (!validateTree(binaryTree, error)) return false;
+    const TreeHeader& h = binaryTree.header();
+    if (h.width != 2 || traceHeader.width != 2 || traceHeader.rayCount == 0) {
+        error = "cache reuse requires a nonempty ray set traced on the binary tree";
+        return false;
+    }
+
+    const uint32_t nodeStart = static_cast<uint32_t>(h.nodeOffset / kSectorBytes);
+    const uint32_t triStart = static_cast<uint32_t>(h.triOffset / kSectorBytes);
+    const uint32_t end = triStart + h.triSectorCount;
+    const uint32_t nodeSectors = h.nodeBytes / kSectorBytes;
+    SectorCache cache(end, capacitySectors);
+    struct Counts { uint64_t accesses = 0, misses = 0; };
+    std::vector<Counts> nodeCounts(h.nodeCount);
+    std::vector<Counts> leafCounts(h.triSectorCount);
+
+    for (const TraceEvent& event : events) {
+        const uint32_t first = event.firstSector;
+        Counts* counts = nullptr;
+        if (event.kind == uint8_t(AccessKind::Node) && first >= nodeStart && first < triStart &&
+            (first - nodeStart) % nodeSectors == 0 && event.sectorCount == nodeSectors) {
+            const uint32_t node = (first - nodeStart) / nodeSectors;
+            if (node < h.nodeCount) counts = &nodeCounts[node];
+        } else if (event.kind == uint8_t(AccessKind::TriBlock) && first >= triStart && first < end &&
+                   event.sectorCount > 0 && event.sectorCount <= end - first) {
+            counts = &leafCounts[first - triStart];
+        }
+        if (!counts || event.ray >= traceHeader.rayCount) {
+            error = "cache reuse trace event does not match the binary tree";
+            return false;
+        }
+        counts->accesses += event.sectorCount;
+        for (uint32_t sector = first; sector < first + event.sectorCount; ++sector) {
+            if (!cache.touch(sector)) ++counts->misses;
+        }
+    }
+
+    auto fractions = [](const std::vector<Counts>& counts) {
+        std::vector<float> missFractions;
+        missFractions.reserve(counts.size());
+        for (const Counts& block : counts) {
+            missFractions.push_back(block.accesses ? float(double(block.misses) / double(block.accesses)) : 1.0f);
+        }
+        return missFractions;
+    };
+    profile = {fractions(nodeCounts), fractions(leafCounts)};
+    error.clear();
+    return true;
+}
+
 bool applyMeasuredP(TreeFile& binaryTree, const TraceHeader& traceHeader, const std::vector<TraceEvent>& events,
                     std::string& error) {
     if (!validateTree(binaryTree, error)) return false;
@@ -584,6 +647,23 @@ bool collapseToWide4(const TreeFile& binaryTree, const CollapseOptions& opts, Tr
         error = "maxLeafTris must be in 1..15";
         return false;
     }
+    if (opts.nodeSectors == 0) {
+        error = "nodeSectors must be positive";
+        return false;
+    }
+    if (!std::isfinite(opts.triangleTestCost) || opts.triangleTestCost < 0.0) {
+        error = "triangleTestCost must be finite and non-negative";
+        return false;
+    }
+    if (!std::isfinite(opts.boxTestCost) || opts.boxTestCost < 0.0) {
+        error = "boxTestCost must be finite and non-negative";
+        return false;
+    }
+    if (opts.reuse && (opts.kind != TreeKind::MemoryAware || opts.reuse->nodeMissFraction.size() != bh.nodeCount ||
+                       opts.reuse->leafMissFraction.size() != bh.triSectorCount)) {
+        error = "cache reuse must describe the binary input of a memory-aware collapse";
+        return false;
+    }
     if (opts.kind == TreeKind::MemoryAware && (!std::isfinite(opts.tau) || opts.tau < 0.0)) {
         error = "MemoryAware collapse requires a finite non-negative tau";
         return false;
@@ -591,7 +671,7 @@ bool collapseToWide4(const TreeFile& binaryTree, const CollapseOptions& opts, Tr
 
     std::vector<BNode> bnodes;
     std::vector<Triangle> orderedTris;
-    extractBinaryTree(binaryTree, bnodes, orderedTris);
+    extractBinaryTree(binaryTree, opts.reuse, bnodes, orderedTris);
     if (bnodes.empty()) {
         error = "binary tree contained no nodes";
         return false;

@@ -20,6 +20,7 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 add_library(bvhcore STATIC
     src/bvh/bvh_io.cpp
     src/bvh/collapse.cpp
+    src/bvh/refine.cpp
     src/bvh/sah_builder.cpp
     src/mesh/obj_loader.cpp
     src/rays/raygen.cpp
@@ -44,6 +45,9 @@ target_link_libraries(raygen PRIVATE bvhcore)
 
 add_executable(tracedump src/tools/tracedump_main.cpp)
 target_link_libraries(tracedump PRIVATE bvhcore)
+
+add_executable(bvhrefine src/tools/bvhrefine_main.cpp)
+target_link_libraries(bvhrefine PRIVATE bvhcore)
 
 enable_testing()
 add_executable(bvh_tests tests/test_bvh.cpp)

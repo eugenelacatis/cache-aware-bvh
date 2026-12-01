@@ -8,6 +8,7 @@
 
 #include "bvh_io.h"
 #include "collapse.h"
+#include "compact_node.h"
 #include "obj_loader.h"
 #include "sah_builder.h"
 
@@ -21,7 +22,12 @@ void printUsage(const char* prog) {
                  "  --tau <float>                 Cache threshold tau for mem4 (default: 0.01)\n"
                  "  --eval-tau <float>            Tau used when printing/logging E_mem (default: --tau or 0.01)\n"
                  "  --max-leaf <1..15>            Max triangles in a collapsed 4-wide leaf (default: 8)\n"
+                 "  --compact-node-cost          Cost 4-wide nodes as 64 bytes for compact GPU traversal\n"
                  "  --p-trace <sah2.trace>        Measure P(n) from a 2-wide trace file\n"
+                 "  --reuse-cache-mib <N>        Cost mem4 using LRU replay of --p-trace at this capacity\n"
+                 "  --triangle-test-cost <N>    Add N sector-equivalents per expected triangle test\n"
+                 "  --box-test-cost <N>         Add N sector-equivalents per expected child box test\n"
+                 "  --node-reuse-only          Charge full expected leaf traffic under mem4\n"
                  "  --grid <Nx,Ny,Nz>             Tile input mesh as distinct translated geometry\n"
                  "  --grid-gap <float>            Gap fraction between tiled copies (default: 0.05)\n"
                  "  --t8-gadgets <N>              Gadget count when input is --t8 (default: 16)\n"
@@ -108,7 +114,12 @@ int main(int argc, char** argv) {
     bool hasEvalTau = false;
     double evalTau = 0.01;
     uint32_t maxLeaf = 8;
+    bool compactNodeCost = false;
     std::string pTracePath;
+    uint32_t reuseSectors = 0;
+    double triangleTestCost = 0.0;
+    double boxTestCost = 0.0;
+    bool nodeReuseOnly = false;
     bool hasGrid = false;
     uint32_t gx = 1, gy = 1, gz = 1;
     float gridGap = 0.05f;
@@ -144,8 +155,31 @@ int main(int argc, char** argv) {
             hasEvalTau = true;
         } else if (arg == "--max-leaf") {
             maxLeaf = static_cast<uint32_t>(std::strtoul(needVal("--max-leaf"), nullptr, 10));
+        } else if (arg == "--compact-node-cost") {
+            compactNodeCost = true;
         } else if (arg == "--p-trace") {
             pTracePath = needVal("--p-trace");
+        } else if (arg == "--reuse-cache-mib") {
+            char* end = nullptr;
+            const auto mib = std::strtoul(needVal("--reuse-cache-mib"), &end, 10);
+            constexpr uint32_t sectorsPerMiB = (1u << 20) / kSectorBytes;
+            if (*end || mib == 0 || mib > UINT32_MAX / sectorsPerMiB) {
+                std::fprintf(stderr, "--reuse-cache-mib requires a positive integral capacity\n");
+                return EXIT_FAILURE;
+            }
+            reuseSectors = static_cast<uint32_t>(mib) * sectorsPerMiB;
+        } else if (arg == "--triangle-test-cost" || arg == "--box-test-cost") {
+            char* end = nullptr;
+            const char* value = needVal(arg.c_str());
+            const double cost = std::strtod(value, &end);
+            if (end == value || *end || !std::isfinite(cost) || cost < 0.0) {
+                std::fprintf(stderr, "%s requires a finite non-negative value\n", arg.c_str());
+                return EXIT_FAILURE;
+            }
+            if (arg == "--triangle-test-cost") triangleTestCost = cost;
+            else boxTestCost = cost;
+        } else if (arg == "--node-reuse-only") {
+            nodeReuseOnly = true;
         } else if (arg == "--grid") {
             if (!parseGrid(needVal("--grid"), gx, gy, gz)) {
                 std::fprintf(stderr, "invalid --grid spec (expected Nx,Ny,Nz or NxxNyxNz)\n");
@@ -167,6 +201,23 @@ int main(int argc, char** argv) {
             printUsage(argv[0]);
             return EXIT_FAILURE;
         }
+    }
+    if (compactNodeCost && targetKind == TreeKind::BinarySah) {
+        std::fprintf(stderr, "--compact-node-cost requires a 4-wide collapse\n");
+        return EXIT_FAILURE;
+    }
+    if (reuseSectors && (targetKind != TreeKind::MemoryAware || pTracePath.empty())) {
+        std::fprintf(stderr, "--reuse-cache-mib requires --kind mem4 and --p-trace\n");
+        return EXIT_FAILURE;
+    }
+    if ((triangleTestCost > 0.0 || boxTestCost > 0.0) &&
+        targetKind != TreeKind::MemoryAware && targetKind != TreeKind::MsahCostCollapse) {
+        std::fprintf(stderr, "work costs require --kind msah4 or mem4\n");
+        return EXIT_FAILURE;
+    }
+    if (nodeReuseOnly && targetKind != TreeKind::MemoryAware) {
+        std::fprintf(stderr, "--node-reuse-only requires --kind mem4\n");
+        return EXIT_FAILURE;
     }
     if (!hasEvalTau) evalTau = tau;
 
@@ -208,10 +259,13 @@ int main(int argc, char** argv) {
         }
     }
 
+    ReuseProfile reuse;
     if (!pTracePath.empty()) {
         TraceHeader th{};
         std::vector<TraceEvent> events;
-        if (!readTrace(pTracePath, th, events, error) || !applyMeasuredP(binaryTree, th, events, error)) {
+        if (!readTrace(pTracePath, th, events, error) ||
+            (reuseSectors && !measureReuse(binaryTree, th, events, reuseSectors, reuse, error)) ||
+            !applyMeasuredP(binaryTree, th, events, error)) {
             std::fprintf(stderr, "%s: %s\n", pTracePath.c_str(), error.c_str());
             return EXIT_FAILURE;
         }
@@ -228,6 +282,11 @@ int main(int argc, char** argv) {
         opts.kind = targetKind;
         opts.tau = tau;
         opts.maxLeafTris = maxLeaf;
+        opts.triangleTestCost = triangleTestCost;
+        opts.boxTestCost = boxTestCost;
+        opts.cacheLeaves = !nodeReuseOnly;
+        if (reuseSectors) opts.reuse = &reuse;
+        if (compactNodeCost) opts.nodeSectors = sizeof(CompactNode4) / kSectorBytes;
         if (!collapseToWide4(binaryTree, opts, finalTree, error)) {
             std::fprintf(stderr, "collapse failed: %s\n", error.c_str());
             return EXIT_FAILURE;

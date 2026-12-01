@@ -11,9 +11,12 @@
 
 #include "bvh_io.h"
 #include "collapse.h"
+#include "compact_node.h"
 #include "obj_loader.h"
 #include "raygen.h"
+#include "refine.h"
 #include "sah_builder.h"
+#include "sector_cache.h"
 #include "trace_dump.h"
 #include "traverse.h"
 
@@ -570,6 +573,121 @@ static void testShortStack(const std::vector<Triangle>& tris, const std::vector<
     CHECK(diff == 0, "W=%d: ShortStack differed from LocalStack on %d rays", W, diff);
 }
 
+static void testCompactNodes() {
+    Node4 node{};
+    node.child[0] = 1;
+    node.child[1] = makeLeafRef(4, 1);
+    node.child[2] = node.child[3] = kEmptyRef;
+    node.box[0] = {{-900.0f, 1.0f, 0.0f}, {0.37f, 1.0f, 0.0f}};
+    node.box[1] = {{-0.001f, 1.0f, 0.0f}, {821.0f, 1.0f, 0.01f}};
+    CompactNode4 compact{};
+    CHECK(encodeNode(node, compact), "could not encode compact node");
+    for (int child = 0; child < 4; ++child) {
+        CHECK(compact.child[child] == node.child[child], "compact child reference changed");
+        if (refIsEmpty(node.child[child])) continue;
+        const Box decoded = childBox(compact, child);
+        for (int axis = 0; axis < 3; ++axis) {
+            CHECK(decoded.lo[axis] <= node.box[child].lo[axis] && decoded.hi[axis] >= node.box[child].hi[axis],
+                  "compact bounds must contain original bounds");
+        }
+    }
+}
+
+static void testSectorReplay() {
+    SectorCache cache(4, 2);
+    CHECK(!cache.touch(0) && !cache.touch(1), "initial sectors must miss");
+    CHECK(cache.touch(0), "recent sector must hit");
+    CHECK(!cache.touch(2) && cache.touch(0), "insertion must evict the least recent sector");
+    CHECK(!cache.touch(1) && !cache.touch(2), "older sectors must miss after eviction");
+    SectorCache cold(1, 0);
+    CHECK(!cold.touch(0) && !cold.touch(0), "zero capacity must always miss");
+    SectorCache single(2, 1);
+    CHECK(!single.touch(0) && single.touch(0) && !single.touch(1) && !single.touch(0),
+          "single-sector cache must evict its only entry");
+}
+
+static void testReferenceCollapseEnumeration() {
+    const Box box{{-1, -1, -1}, {1, 1, 1}};
+    const float branchP[2] = {0.6f, 0.35f};
+    const float leafP[2][2] = {{0.12f, 0.25f}, {0.02f, 0.16f}};
+    std::vector<Node2> nodes(3);
+    std::vector<unsigned char> triangles(8 * kSectorBytes, 0);
+    for (uint32_t branch = 0; branch < 2; ++branch) {
+        nodes[0].box[branch] = box;
+        nodes[0].child[branch] = branch + 1;
+        nodes[0].p[branch] = branchP[branch];
+        for (uint32_t leaf = 0; leaf < 2; ++leaf) {
+            const uint32_t id = branch * 2 + leaf;
+            nodes[branch + 1].box[leaf] = box;
+            nodes[branch + 1].child[leaf] = makeLeafRef(2 * id, 1);
+            nodes[branch + 1].p[leaf] = leafP[branch][leaf];
+            Triangle triangle{};
+            triangle.id = id;
+            std::memcpy(triangles.data() + 2 * id * kSectorBytes, &triangle, sizeof(triangle));
+        }
+    }
+    TreeFile binary = makeTree<2>(nodes, triangles, 4, box, TreeKind::BinarySah, PSource::Measured, 0);
+    for (const double tau : {0.09, 0.3, 1.0}) {
+        auto charge = [tau](double p, uint32_t sectors) { return std::min(p, tau) * sectors; };
+        for (const uint32_t cap : {1, 2, 4}) {
+            double best = cap >= 4 ? charge(1.0, 4 + leafSectors(4)) : INFINITY;
+            for (int left = 0; left < 3; ++left) {
+                for (int right = 0; right < 3; ++right) {
+                    const int shapes[2] = {left, right};
+                    double cost = charge(1.0, 4);
+                    for (int branch = 0; branch < 2; ++branch) {
+                        const auto leafCosts = charge(leafP[branch][0], 2) + charge(leafP[branch][1], 2);
+                        // 0 exposes both leaves, 1 keeps their internal node, 2 packs them.
+                        if (shapes[branch] == 2) cost += cap >= 2 ? charge(branchP[branch], 3) : INFINITY;
+                        else cost += leafCosts + (shapes[branch] == 1 ? charge(branchP[branch], 4) : 0.0);
+                    }
+                    best = std::min(best, cost);
+                }
+            }
+            TreeFile wide;
+            std::string error;
+            CHECK(collapseToWide4(binary, {TreeKind::MemoryAware, tau, cap}, wide, error), "%s", error.c_str());
+            if (!wide.bytes.empty()) {
+                CHECK(std::abs(evaluateTree(wide, tau).ememSectors - best) < 1e-8,
+                      "reference DP differs from exhaustive collapse enumeration");
+            }
+        }
+    }
+}
+
+static void testReplayRefinementCoverage() {
+    const Box box{{-1, -1, -1}, {1, 1, 1}};
+    std::vector<Node4> nodes(2);
+    for (auto& node : nodes) {
+        std::fill_n(node.child, 4, kEmptyRef);
+        for (int i = 0; i < 2; ++i) {
+            node.box[i] = box;
+            node.p[i] = 1.0f;
+        }
+    }
+    nodes[0].child[0] = 1;
+    nodes[0].child[1] = makeLeafRef(0, 1);
+    nodes[1].child[0] = makeLeafRef(2, 1);
+    nodes[1].child[1] = makeLeafRef(4, 1);
+    std::vector<unsigned char> triangles(6 * kSectorBytes, 0);
+    for (uint32_t id = 0; id < 3; ++id) {
+        const Triangle triangle{{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}, id, {}};
+        std::memcpy(triangles.data() + id * 2 * kSectorBytes, &triangle, sizeof(triangle));
+    }
+    TreeFile tree = makeTree<4>(nodes, triangles, 3, box, TreeKind::MemoryAware, PSource::Measured, 0.01f);
+    const Ray front{{0, 0, -2}, 0.0f, {0, 0, 1}, 10.0f};
+    const Ray back{{0, 0, 2}, 0.0f, {0, 0, -1}, 10.0f};
+    std::string error;
+    CHECK(refineWide4(tree, {front}, {back}, 0, 1, error), "%s", error.c_str());
+    CHECK(tree.header().nodeCount == 1, "replay should inline the redundant internal node");
+    auto retained = treeTriangles(tree);
+    CHECK(retained.size() == 3, "refinement changed triangle count");
+    for (uint32_t id = 0; id < 3; ++id) {
+        CHECK(std::count_if(retained.begin(), retained.end(), [id](const Triangle& tri) { return tri.id == id; }) == 1,
+              "refinement changed primitive coverage");
+    }
+}
+
 static void testT8StrictGap() {
     std::vector<Triangle> t8Tris = makeT8Scene(16, 20, 42);
     std::string error;
@@ -617,6 +735,17 @@ static void testDistantTriangleEdge() {
     CHECK(std::fabs(t - 2641.31f) < 0.01f, "unexpected hit distance %g", double(t));
 }
 
+static void testGrazingTriangleDistance() {
+    const Triangle triangle{{-3222.08691f, 746.140991f, -4015.54199f},
+                            {-1997.276f, 746.140991f, -2827.60693f},
+                            {-1999.83899f, 744.640991f, -2828.00293f}, 327802, {}};
+    const Ray ray{{-2331.79932f, 716.513428f, -3132.45557f}, 0.807758987f,
+                  {0.773792684f, 0.31290713f, 0.550757766f}, 20193.9746f};
+    float distance = 0.0f;
+    CHECK(intersectTriangle(triangle, ray, ray.tmin, ray.tmax, distance), "grazing Bistro ray should hit");
+    CHECK(std::fabs(distance - 91.7599296f) < 0.001f, "incorrect grazing hit distance %g", double(distance));
+}
+
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<Triangle> tris = randomTriangles(3000, 1);
@@ -628,6 +757,7 @@ int main(int argc, char** argv) {
     testTraversalMatchesBruteForce<2>(tris, rays);
     testTraversalMatchesBruteForce<4>(tris, rays);
     testDistantTriangleEdge();
+    testGrazingTriangleDistance();
     std::printf("tiny scene (root is one leaf)\n");
     std::vector<Triangle> few(3, tris[0]);  // three overlapping copies, shifted
     for (uint32_t k = 1; k < 3; ++k) {
@@ -656,6 +786,10 @@ int main(int argc, char** argv) {
     std::printf("short stack traversal\n");
     testShortStack<2>(tris, rays);
     testShortStack<4>(tris, rays);
+    testCompactNodes();
+    testSectorReplay();
+    testReferenceCollapseEnumeration();
+    testReplayRefinementCoverage();
     std::printf("T8 constructive strict gap\n");
     testT8StrictGap();
     std::printf("validator\n");

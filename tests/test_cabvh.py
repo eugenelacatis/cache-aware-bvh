@@ -93,10 +93,11 @@ def test_trace(files, mode, code):
 
 
 @pytest.mark.parametrize("order", ["frequency", "phase"])
-def test_grouped_leaf_order_preserves_payload_and_windows(files, tmp_path, order):
+@pytest.mark.parametrize("tile_leaves", [WINDOW, 512])
+def test_grouped_leaf_order_preserves_payload_and_windows(files, tmp_path, order, tile_leaves):
     source, _, traces = files
     destination = tmp_path / f"{order}.bvh"
-    reorder_leaves(source, traces["closest"], destination, order)
+    reorder_leaves(source, traces["closest"], destination, order, tile_leaves)
     before = cabvh.read_tree(source)
     after = cabvh.read_tree(destination)
     assert before.header.tobytes() == after.header.tobytes()
@@ -107,13 +108,16 @@ def test_grouped_leaf_order_preserves_payload_and_windows(files, tmp_path, order
     _, _, original_refs = before.leaves()
     _, _, reordered_refs = after.leaves()
 
-    def window_ids(refs):
+    def window_ids(refs, width):
         rank = np.argsort(cabvh.leaf_sector(refs))
         windows = np.empty(len(refs), dtype=np.int64)
-        windows[rank] = np.arange(len(refs)) // WINDOW
+        windows[rank] = np.arange(len(refs)) // width
         return windows
 
     assert len(original_refs) > WINDOW and not np.array_equal(original_refs, reordered_refs)
-    assert np.array_equal(window_ids(original_refs), window_ids(reordered_refs))
+    assert np.array_equal(window_ids(original_refs, tile_leaves), window_ids(reordered_refs, tile_leaves))
+    bins = [np.bincount(4 * window_ids(refs, WINDOW) + cabvh.leaf_count(refs) % 4)
+            for refs in (original_refs, reordered_refs)]
+    assert np.array_equal(*bins)
     for old, new in zip(original_refs, reordered_refs, strict=True):
         assert before.leaf_triangles(old).tobytes() == after.leaf_triangles(new).tobytes()

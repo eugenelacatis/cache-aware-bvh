@@ -73,6 +73,8 @@ The [stack-slot ablations](../results/rtx5070-bvh4-stack-pressure/summary.md) fo
 
 The [64-leaf ordering calibration](../results/rtx5070-bvh4-leaf-order/summary.md) found 1.07% fewer Bistro DRAM reads with a 0.14% slowdown for co-access order. Frequency order saved 1.58% with a 1.80% slowdown. The measured box and triangle counts and total GPU allocation were unchanged.
 
+`scripts/bvh4_configs/grouped-leaf-order-512.json` extends the same frequency and co-access ranking across eight adjacent packing windows. Exchange leaves only between slots with equal triangle-count residues. This keeps every 64-leaf window's residue counts and the same grouped GPU allocation. Compare both 512-leaf arms with the pinned spatial order on the same archived ranking and profiling inputs.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

@@ -21,6 +21,8 @@ TAUS = ("0.1", "0.03", "0.01", "0.003", "0.001", "0.0003")
 TRAINING_RAY_COUNT = 32768
 REFINE_RANKING_SEED = 104741
 REFINE_SELECTION_SEED = 104743
+LEAF_GROUP_WINDOW = 64
+MAX_LEAF_ORDER_TILE = 4096
 REUSE_SAMPLE_FIELDS = ("reuse_seed", "reuse_ray_count", "reuse_rays_sha256", "reuse_trace_sha256")
 FIELDS = (
     "scene", "round", "variant", "objective", "p_source", "leaf_cap", "tau",
@@ -62,6 +64,7 @@ class Variant:
     subtree_merge_limit: int = 0
     refine_leaf_cap: int | None = None
     leaf_order: str = "spatial"
+    leaf_order_tile: int = LEAF_GROUP_WINDOW
 
     def traversal_flags(self):
         return [flag for enabled, flag in ((self.compact_gpu, "--compact-nodes"),
@@ -178,24 +181,44 @@ def grouped_refine_sample_settings(args):
             for role, seed in (("ranking", REFINE_RANKING_SEED), ("selection", REFINE_SELECTION_SEED))}
 
 
-def prepare_leaf_order_trace(args, base, work, anchor_name, anchor):
+def prepare_leaf_order_trace(args, base, work, anchor_name, anchor, anchor_sha, archived):
+    provenance = {
+        "anchor_path": str(anchor.resolve()),
+        "anchor_sha256": anchor_sha,
+        "ranking_seed": REFINE_RANKING_SEED,
+        "ranking_ray_count": args.refine_ray_count,
+        "tracedump_sha256": digest(args.bin / "tracedump"),
+        "tool_sha256": digest(GROUP_LEAVES),
+    }
+    matching = ("anchor_sha256", "ranking_seed", "ranking_ray_count", "tracedump_sha256")
+    for saved in archived.values():
+        if any(saved.get(key) != provenance[key] for key in matching):
+            continue
+        if not all(saved.get(key) for key in ("ranking_rays_path", "trace_path", "ranking_rays_sha256", "trace_sha256")):
+            continue
+        rays = Path(saved["ranking_rays_path"])
+        trace = Path(saved["trace_path"])
+        if not rays.is_file() or not trace.is_file():
+            continue
+        if digest(rays) != saved["ranking_rays_sha256"] or digest(trace) != saved["trace_sha256"]:
+            raise ValueError(f"saved leaf-order ranking input checksum changed for {anchor_name}")
+        return trace, {**provenance,
+                       "ranking_rays_path": str(rays.resolve()),
+                       "ranking_rays_sha256": saved["ranking_rays_sha256"],
+                       "trace_path": str(trace.resolve()), "trace_sha256": saved["trace_sha256"],
+                       "ranking_trace_reused": True}
     rays = work / "leaf-order-ranking.rays"
     if not rays.is_file():
         run(args.bin / "raygen", base, rays, str(args.refine_ray_count), str(REFINE_RANKING_SEED),
             "--kind", "bounce")
     trace = work / f"{anchor_name}.leaf-order.trace"
     run(args.bin / "tracedump", anchor, rays, trace, "closest")
-    return trace, {
-        "anchor_path": str(anchor.resolve()),
-        "anchor_sha256": digest(anchor),
-        "ranking_seed": REFINE_RANKING_SEED,
-        "ranking_ray_count": args.refine_ray_count,
+    return trace, {**provenance,
         "ranking_rays_path": str(rays.resolve()),
         "ranking_rays_sha256": digest(rays),
         "trace_path": str(trace.resolve()),
         "trace_sha256": digest(trace),
-        "tracedump_sha256": digest(args.bin / "tracedump"),
-        "tool_sha256": digest(GROUP_LEAVES),
+        "ranking_trace_reused": False,
     }
 
 
@@ -223,6 +246,7 @@ def reuse_trees(args, base, base_sha, work, report):
                       (saved_reuse["reuse_seed"], saved_reuse["reuse_ray_count"]) == (reuse_seed, reuse_count))
     refine_samples = inputs.get("grouped_refine_samples", {})
     refine_starts = inputs.get("grouped_refine_starts", {})
+    archived_leaf_orders = inputs.get("leaf_order_inputs", {})
     matching_refine = all(refine_samples.get(role, {}).get(key) == value
                           for role, settings in grouped_refine_sample_settings(args).items()
                           for key, value in settings.items())
@@ -248,15 +272,17 @@ def reuse_trees(args, base, base_sha, work, report):
         requested_leaf_order = variant.leaf_order != "spatial"
         derive_leaf_order = False
         if requested_leaf_order:
-            anchor = sources.get(replace(settings, leaf_order="spatial"))
+            anchor = sources.get(replace(settings, leaf_order="spatial", leaf_order_tile=LEAF_GROUP_WINDOW))
             if anchor is None:
                 raise ValueError(f"no exact saved spatial source for {variant.name}")
-            saved_layout = inputs.get("leaf_order_inputs", {}).get(name, {})
+            saved_layout = archived_leaf_orders.get(name, {})
             derive_leaf_order = not (
                 name is not None and saved_layout.get("anchor_sha256") == inputs["trees_sha256"][anchor] and
                 saved_layout.get("ranking_seed") == REFINE_RANKING_SEED and
                 saved_layout.get("ranking_ray_count") == args.refine_ray_count and
+                saved_layout.get("tile_leaves", LEAF_GROUP_WINDOW) == variant.leaf_order_tile and
                 saved_layout.get("ranking_rays_sha256") and saved_layout.get("trace_sha256") and
+                saved_layout.get("tracedump_sha256") == digest(args.bin / "tracedump") and
                 saved_layout.get("tool_sha256") == digest(GROUP_LEAVES)
             )
             if derive_leaf_order:
@@ -296,12 +322,14 @@ def reuse_trees(args, base, base_sha, work, report):
         build_time[variant.name] = 0.0
         if derive_leaf_order:
             if name not in leaf_order_traces:
-                leaf_order_traces[name] = prepare_leaf_order_trace(args, base, work, name, tree)
+                leaf_order_traces[name] = prepare_leaf_order_trace(args, base, work, name, tree,
+                                                                 inputs["trees_sha256"][name], archived_leaf_orders)
             trace, provenance = leaf_order_traces[name]
             started = time.perf_counter()
-            run("python3", GROUP_LEAVES, tree, trace, destination, "--order", variant.leaf_order)
+            run("python3", GROUP_LEAVES, tree, trace, destination, "--order", variant.leaf_order,
+                "--tile-leaves", str(variant.leaf_order_tile))
             build_time[variant.name] = time.perf_counter() - started
-            leaf_order_inputs[variant.name] = provenance
+            leaf_order_inputs[variant.name] = {**provenance, "tile_leaves": variant.leaf_order_tile}
         elif reorder:
             started = time.perf_counter()
             run("python3", REORDER, tree, destination)
@@ -311,7 +339,7 @@ def reuse_trees(args, base, base_sha, work, report):
         if not derive_leaf_order:
             reused[variant.name] = str(tree.resolve())
             if requested_leaf_order:
-                leaf_order_inputs[variant.name] = saved_layout
+                leaf_order_inputs[variant.name] = {"tile_leaves": LEAF_GROUP_WINDOW, **saved_layout}
         stats[variant.name] = rows[name]
         if variant.uses_sa_reuse():
             training_inputs.update(saved_reuse)
@@ -678,6 +706,12 @@ def main():
                 parser.error("FP32 replay requires a full-precision starting build")
             if variant.leaf_order not in ("spatial", "frequency", "phase"):
                 parser.error(f"{variant.name}: unknown leaf order {variant.leaf_order!r}")
+            tile = variant.leaf_order_tile
+            if type(tile) is not int or not LEAF_GROUP_WINDOW <= tile <= MAX_LEAF_ORDER_TILE or tile % LEAF_GROUP_WINDOW:
+                parser.error(f"{variant.name}: leaf_order_tile must be a multiple of {LEAF_GROUP_WINDOW} "
+                             f"between {LEAF_GROUP_WINDOW} and {MAX_LEAF_ORDER_TILE}")
+            if variant.leaf_order == "spatial" and tile != LEAF_GROUP_WINDOW:
+                parser.error(f"{variant.name}: spatial leaf order requires the default {LEAF_GROUP_WINDOW}-leaf tile")
             if variant.leaf_order != "spatial" and not (args.reuse_trees and variant.compact_gpu and
                                                         variant.grouped_dense_gpu and variant.breadth_first and
                                                         variant.lazy_stack):

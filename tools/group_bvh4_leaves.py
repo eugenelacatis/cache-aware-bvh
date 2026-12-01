@@ -1,4 +1,4 @@
-"""Reorder BVH4 leaf blocks inside the GPU packer's 64-leaf windows."""
+"""Reorder BVH4 leaf blocks while preserving 64-leaf packing histograms."""
 
 import argparse
 import os
@@ -54,11 +54,13 @@ def visit_keys(tree, trace, trace_path, starts, sizes):
     return visits, signature
 
 
-def reorder_leaves(source, trace_path, destination, order):
+def reorder_leaves(source, trace_path, destination, order, tile_leaves=WINDOW):
     """Preserve tree shape, leaf contents and per-window residue counts."""
     source, trace_path, destination = map(Path, (source, trace_path, destination))
     if os.path.lexists(destination):
         raise FileExistsError(f"{destination}: destination already exists")
+    if not WINDOW <= tile_leaves <= 4096 or tile_leaves % WINDOW:
+        raise ValueError(f"tile size must be a multiple of {WINDOW} between {WINDOW} and 4096")
     tree = read_tree(source)
     node_offset = int(tree.header["nodeOffset"])
     tri_offset = int(tree.header["triOffset"])
@@ -77,13 +79,22 @@ def reorder_leaves(source, trace_path, destination, order):
 
     visits, signature = visit_keys(tree, read_trace(trace_path), trace_path, starts, sizes)
     ordinal = np.arange(len(starts))
-    window = ordinal // WINDOW
     if order == "frequency":
-        permutation = np.lexsort((ordinal, -visits, window))
+        keys = (ordinal, -visits)
     elif order == "phase":
-        permutation = np.lexsort((ordinal, -visits, signature, visits == 0, window))
+        keys = (ordinal, -visits, signature, visits == 0)
     else:
         raise ValueError(f"unknown leaf ordering {order!r}")
+    tile = ordinal // tile_leaves
+    if tile_leaves == WINDOW:
+        permutation = np.lexsort((*keys, tile))
+    else:
+        # Equal residues preserve each packing window's histogram and padding.
+        # Triangle payload bytes are unchanged across the whole tree.
+        residue = leaf_count(leaf_refs) % 4
+        slots_by_residue = np.lexsort((ordinal, residue, tile))
+        permutation = np.empty_like(ordinal)
+        permutation[slots_by_residue] = np.lexsort((*keys, residue, tile))
 
     destinations = np.empty_like(starts)
     ordered_sizes = sizes[permutation]
@@ -115,9 +126,10 @@ def main():
     parser.add_argument("trace", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--order", choices=("frequency", "phase"), required=True)
+    parser.add_argument("--tile-leaves", type=int, default=WINDOW)
     args = parser.parse_args()
     try:
-        reorder_leaves(args.source, args.trace, args.destination, args.order)
+        reorder_leaves(args.source, args.trace, args.destination, args.order, args.tile_leaves)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 

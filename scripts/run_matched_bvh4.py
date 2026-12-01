@@ -45,6 +45,7 @@ class Variant:
     cap: int
     tau: str = ""
     reuse_mib: int = 0
+    reuse_ray_group: int = 0
     triangle_cost: float = 0.0
     compact_cost: bool = False
     compact_gpu: bool = False
@@ -78,7 +79,7 @@ class Variant:
                        grouped_dense_gpu=False, lazy_stack=False)
 
     def uses_sa_reuse(self):
-        return self.source == "sa" and self.reuse_mib > 0
+        return self.source == "sa" and (self.reuse_mib > 0 or self.reuse_ray_group > 0)
 
     def refinement_start_settings(self):
         return replace(self.build_settings(), refine_mib=None, compact_refine=False,
@@ -437,10 +438,12 @@ def build_trees(args, base, work, variants, pinned_inputs=None, shared_starts=No
             flags.extend(("--tau", variant.tau))
         if variant.reuse_mib:
             flags.extend(("--reuse-cache-mib", str(variant.reuse_mib)))
-            if variant.uses_sa_reuse():
-                flags.extend(("--reuse-trace", reuse_trace))
-            if variant.reuse_weight != 1.0:
-                flags.extend(("--reuse-weight", str(variant.reuse_weight)))
+        if variant.reuse_ray_group:
+            flags.extend(("--reuse-ray-group", str(variant.reuse_ray_group)))
+        if variant.uses_sa_reuse():
+            flags.extend(("--reuse-trace", reuse_trace))
+        if variant.reuse_weight != 1.0:
+            flags.extend(("--reuse-weight", str(variant.reuse_weight)))
         if variant.triangle_cost:
             flags.extend(("--triangle-test-cost", str(variant.triangle_cost)))
         if variant.box_cost:
@@ -677,10 +680,17 @@ def main():
         if not names or len(names) != len(args.variants) or any(not name or Path(name).name != name for name in names):
             parser.error("configuration names must be unique, nonempty file stems")
         for variant in args.variants:
+            if type(variant.reuse_ray_group) is not int or not 0 <= variant.reuse_ray_group < 2**32:
+                parser.error(f"{variant.name}: reuse_ray_group must be an integer between 0 and {2**32 - 1}")
+            if variant.reuse_ray_group and (variant.reuse_mib or variant.objective != "mem4" or
+                                            variant.source != "sa" or not variant.node_reuse_only):
+                parser.error(f"{variant.name}: reuse_ray_group requires mem4, surface-area probabilities, and "
+                             "node_reuse_only, and is exclusive with reuse_mib")
             if not isinstance(variant.reuse_weight, (int, float)) or not 0 <= variant.reuse_weight <= 1:
                 parser.error(f"{variant.name}: reuse_weight must be a number between 0 and 1")
-            if variant.reuse_weight != 1.0 and (variant.reuse_mib <= 0 or not variant.node_reuse_only):
-                parser.error(f"{variant.name}: changing reuse_weight requires reuse_mib and node_reuse_only")
+            if variant.reuse_weight != 1.0 and (not (variant.reuse_mib > 0 or variant.reuse_ray_group) or
+                                                 not variant.node_reuse_only):
+                parser.error(f"{variant.name}: changing reuse_weight requires a reuse model and node_reuse_only")
             triangle_layouts = (variant.packed_gpu, variant.dense_gpu, variant.grouped_dense_gpu)
             if sum(triangle_layouts) > 1:
                 parser.error("choose at most one packed triangle layout")

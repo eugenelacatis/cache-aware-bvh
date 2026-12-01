@@ -174,12 +174,12 @@ def select(directories, output, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
     finalist = min(target_eligible or eligible or candidates, key=lambda label: (
         score(label, tuned)[1:] if eligible else score(label, tuned),
         sum(bool(getattr(configurations[label], name)) for name in
-            ("reuse_mib", "triangle_cost", "compact_gpu", "refine_mib", "box_cost", "node_reuse_only", "packed_gpu", "dense_gpu",
+            ("reuse_mib", "reuse_ray_group", "triangle_cost", "compact_gpu", "refine_mib", "box_cost", "node_reuse_only", "packed_gpu", "dense_gpu",
              "grouped_dense_gpu", "packed_triangle_cost", "breadth_first", "lazy_stack", "compact_refine",
              "grouped_refine")), label,
     ))
     chosen = configurations[finalist]
-    matched = replace(chosen, name="matched_msah4", objective="msah4", tau="", reuse_mib=0, reuse_weight=1.0,
+    matched = replace(chosen, name="matched_msah4", objective="msah4", tau="", reuse_mib=0, reuse_ray_group=0, reuse_weight=1.0,
                       refine_mib=None if chosen.refine_mib is None else 0, node_reuse_only=False)
     # The grouped confirmation keeps both the original starting tree and the cold-search control.
     frozen_tuned = grouped_controls[finalist][0] if finalist in grouped_controls else tuned

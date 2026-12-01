@@ -27,6 +27,7 @@ void printUsage(const char* prog) {
                  "  --p-trace <sah2.trace>        Measure P(n) from a 2-wide trace file\n"
                  "  --reuse-trace <sah2.trace>    Measure reuse while retaining the input probabilities\n"
                  "  --reuse-cache-mib <N>         Cost mem4 using LRU replay of the provided trace\n"
+                 "  --reuse-ray-group <N>         Cost mem4 with one node fetch per group of N rays\n"
                  "  --reuse-weight <0..1>        Fraction of the measured node-only cache discount (default: 1)\n"
                  "  --triangle-test-cost <N>    Add N sector-equivalents per expected triangle test\n"
                  "  --box-test-cost <N>         Add N sector-equivalents per expected child box test\n"
@@ -122,6 +123,7 @@ int main(int argc, char** argv) {
     std::string pTracePath;
     std::string reuseTracePath;
     uint32_t reuseSectors = 0;
+    uint32_t reuseRayGroup = 0;
     double reuseWeight = 1.0;
     double triangleTestCost = 0.0;
     double boxTestCost = 0.0;
@@ -178,6 +180,15 @@ int main(int argc, char** argv) {
                 return EXIT_FAILURE;
             }
             reuseSectors = static_cast<uint32_t>(mib) * sectorsPerMiB;
+        } else if (arg == "--reuse-ray-group") {
+            char* end = nullptr;
+            const char* value = needVal("--reuse-ray-group");
+            const auto rays = std::strtoul(value, &end, 10);
+            if (*value < '0' || *value > '9' || *end || rays == 0 || rays > UINT32_MAX) {
+                std::fprintf(stderr, "--reuse-ray-group requires a positive 32-bit integer\n");
+                return EXIT_FAILURE;
+            }
+            reuseRayGroup = static_cast<uint32_t>(rays);
         } else if (arg == "--reuse-weight") {
             char* end = nullptr;
             const char* value = needVal("--reuse-weight");
@@ -228,13 +239,19 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--packed-triangle-cost requires --kind msah4 or mem4\n");
         return EXIT_FAILURE;
     }
-    if (!reuseTracePath.empty() && (!pTracePath.empty() || !reuseSectors)) {
-        std::fprintf(stderr, "--reuse-trace requires --reuse-cache-mib and is exclusive with --p-trace\n");
+    if (!reuseTracePath.empty() && (!pTracePath.empty() || !(reuseSectors || reuseRayGroup))) {
+        std::fprintf(stderr, "--reuse-trace requires a reuse model and is exclusive with --p-trace\n");
         return EXIT_FAILURE;
     }
     const std::string& tracePath = reuseTracePath.empty() ? pTracePath : reuseTracePath;
     if (reuseSectors && (targetKind != TreeKind::MemoryAware || tracePath.empty())) {
         std::fprintf(stderr, "--reuse-cache-mib requires --kind mem4 and a binary trace\n");
+        return EXIT_FAILURE;
+    }
+    if (reuseRayGroup && (reuseSectors || reuseTracePath.empty() || !nodeReuseOnly ||
+                          targetKind != TreeKind::MemoryAware)) {
+        std::fprintf(stderr, "--reuse-ray-group requires --kind mem4, --reuse-trace, and --node-reuse-only "
+                             "and is exclusive with --reuse-cache-mib\n");
         return EXIT_FAILURE;
     }
     if ((triangleTestCost > 0.0 || boxTestCost > 0.0) &&
@@ -246,8 +263,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--node-reuse-only requires --kind mem4\n");
         return EXIT_FAILURE;
     }
-    if (reuseWeight != 1.0 && (!reuseSectors || !nodeReuseOnly)) {
-        std::fprintf(stderr, "--reuse-weight requires --reuse-cache-mib and --node-reuse-only\n");
+    if (reuseWeight != 1.0 && (!(reuseSectors || reuseRayGroup) || !nodeReuseOnly)) {
+        std::fprintf(stderr, "--reuse-weight requires a measured reuse model and --node-reuse-only\n");
         return EXIT_FAILURE;
     }
     if (!hasEvalTau) evalTau = tau;
@@ -296,6 +313,7 @@ int main(int argc, char** argv) {
         std::vector<TraceEvent> events;
         if (!readTrace(tracePath, th, events, error) ||
             (reuseSectors && !measureReuse(binaryTree, th, events, reuseSectors, reuse, error)) ||
+            (reuseRayGroup && !measureRayGroupReuse(binaryTree, th, events, reuseRayGroup, reuse, error)) ||
             (!pTracePath.empty() && !applyMeasuredP(binaryTree, th, events, error))) {
             std::fprintf(stderr, "%s: %s\n", tracePath.c_str(), error.c_str());
             return EXIT_FAILURE;
@@ -318,7 +336,7 @@ int main(int argc, char** argv) {
         opts.cacheLeaves = !nodeReuseOnly;
         opts.packedTriangleCost = packedTriangleCost;
         opts.reuseWeight = reuseWeight;
-        if (reuseSectors) opts.reuse = &reuse;
+        if (reuseSectors || reuseRayGroup) opts.reuse = &reuse;
         if (compactNodeCost) opts.nodeSectors = sizeof(CompactNode4) / kSectorBytes;
         if (!collapseToWide4(binaryTree, opts, finalTree, error)) {
             std::fprintf(stderr, "collapse failed: %s\n", error.c_str());

@@ -662,6 +662,43 @@ static void testSectorReplay() {
           "single-sector cache must evict its only entry");
 }
 
+static void testRayGroupReuse() {
+    const auto leafSpan = static_cast<uint16_t>(leafSectors(1));
+    const Box box{{-1, -1, -1}, {1, 1, 1}};
+    std::vector<Node2> nodes(1);
+    nodes[0] = {{box, box}, {makeLeafRef(0, 1), makeLeafRef(leafSpan, 1)}, {1.0f, 1.0f}};
+    std::vector<unsigned char> triangles(2 * leafSpan * kSectorBytes, 0);
+    const Triangle second{{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, 1, {0, 0}};
+    std::memcpy(triangles.data() + leafSpan * kSectorBytes, &second, sizeof(second));
+    const TreeFile tree = makeTree<2>(nodes, triangles, 2, box, TreeKind::BinarySah, PSource::SurfaceArea, NAN);
+    const auto nodeSector = static_cast<uint32_t>(tree.header().nodeOffset / kSectorBytes);
+    const auto leafSector = static_cast<uint32_t>(tree.header().triOffset / kSectorBytes);
+    const auto node = static_cast<uint8_t>(AccessKind::Node);
+    const auto leaf = static_cast<uint8_t>(AccessKind::TriBlock);
+    std::vector<TraceEvent> events{{0, nodeSector, 2, node, 0}, {0, leafSector, leafSpan, leaf, 0},
+                                   {1, nodeSector, 2, node, 0}, {1, leafSector, leafSpan, leaf, 0},
+                                   {3, nodeSector, 2, node, 0}, {4, nodeSector, 2, node, 0}};
+    TraceHeader header{};
+    header.mode = static_cast<uint32_t>(TraceMode::ClosestHit);
+    header.rayCount = 5;
+    header.width = 2;
+    header.eventCount = events.size();
+    ReuseProfile profile;
+    std::string error;
+    if (!measureRayGroupReuse(tree, header, events, 2, profile, error)) {
+        CHECK(false, "%s", error.c_str());
+        return;
+    }
+    CHECK(profile.nodeMissFraction[0] == 0.75f, "four node visits in three groups should count as three fetches");
+    CHECK(profile.leafMissFraction[0] == 0.5f, "two leaf visits in one group should count as one fetch");
+    CHECK(profile.leafMissFraction[leafSpan] == 1.0f, "an unobserved leaf keeps the full charge");
+    CHECK(measureRayGroupReuse(tree, header, events, 1, profile, error) &&
+              profile.nodeMissFraction[0] == 1.0f && profile.leafMissFraction[0] == 1.0f,
+          "one ray per group should keep the full charge");
+    std::swap(events.front(), events.back());
+    CHECK(!measureRayGroupReuse(tree, header, events, 2, profile, error), "out-of-order rays must be rejected");
+}
+
 static void testReferenceCollapseEnumeration() {
     const Box box{{-1, -1, -1}, {1, 1, 1}};
     const float branchP[2] = {0.6f, 0.35f};
@@ -891,6 +928,7 @@ int main(int argc, char** argv) {
     testCompactNodes();
     testGroupedTrianglePacking();
     testSectorReplay();
+    testRayGroupReuse();
     testReferenceCollapseEnumeration();
     testReplayRefinementCoverage();
     testGroupedReplaySharedSectors();

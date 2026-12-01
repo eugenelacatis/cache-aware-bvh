@@ -522,6 +522,32 @@ void evaluateTyped(const TreeFile& tree, double evalTau, TreeMetrics& m) {
     m.meanLeafTris = m.leafCount > 0 ? double(totalLeafTris) / double(m.leafCount) : 0.0;
 }
 
+struct ReuseTraceSections {
+    explicit ReuseTraceSections(const TreeHeader& header)
+        : nodeStart(static_cast<uint32_t>(header.nodeOffset / kSectorBytes)),
+          triStart(static_cast<uint32_t>(header.triOffset / kSectorBytes)),
+          end(triStart + header.triSectorCount), nodeSectors(header.nodeBytes / kSectorBytes) {}
+
+    template <class Counts>
+    Counts* countsFor(const TraceEvent& event, std::vector<Counts>& nodes, std::vector<Counts>& leaves) const {
+        const uint32_t first = event.firstSector;
+        if (event.kind == uint8_t(AccessKind::Node) && first >= nodeStart && first < triStart &&
+            (first - nodeStart) % nodeSectors == 0 && event.sectorCount == nodeSectors) {
+            const uint32_t node = (first - nodeStart) / nodeSectors;
+            if (node < nodes.size()) return &nodes[node];
+        } else if (event.kind == uint8_t(AccessKind::TriBlock) && first >= triStart && first < end &&
+                   event.sectorCount > 0 && event.sectorCount <= end - first) {
+            return &leaves[first - triStart];
+        }
+        return nullptr;
+    }
+
+    const uint32_t nodeStart;
+    const uint32_t triStart;
+    const uint32_t end;
+    const uint32_t nodeSectors;
+};
+
 }  // namespace
 
 bool measureReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,
@@ -534,30 +560,19 @@ bool measureReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,
         return false;
     }
 
-    const uint32_t nodeStart = static_cast<uint32_t>(h.nodeOffset / kSectorBytes);
-    const uint32_t triStart = static_cast<uint32_t>(h.triOffset / kSectorBytes);
-    const uint32_t end = triStart + h.triSectorCount;
-    const uint32_t nodeSectors = h.nodeBytes / kSectorBytes;
-    SectorCache cache(end, capacitySectors);
+    const ReuseTraceSections sections(h);
+    SectorCache cache(sections.end, capacitySectors);
     struct Counts { uint64_t accesses = 0, misses = 0; };
     std::vector<Counts> nodeCounts(h.nodeCount);
     std::vector<Counts> leafCounts(h.triSectorCount);
 
     for (const TraceEvent& event : events) {
-        const uint32_t first = event.firstSector;
-        Counts* counts = nullptr;
-        if (event.kind == uint8_t(AccessKind::Node) && first >= nodeStart && first < triStart &&
-            (first - nodeStart) % nodeSectors == 0 && event.sectorCount == nodeSectors) {
-            const uint32_t node = (first - nodeStart) / nodeSectors;
-            if (node < h.nodeCount) counts = &nodeCounts[node];
-        } else if (event.kind == uint8_t(AccessKind::TriBlock) && first >= triStart && first < end &&
-                   event.sectorCount > 0 && event.sectorCount <= end - first) {
-            counts = &leafCounts[first - triStart];
-        }
+        Counts* counts = sections.countsFor(event, nodeCounts, leafCounts);
         if (!counts || event.ray >= traceHeader.rayCount) {
             error = "cache reuse trace event does not match the binary tree";
             return false;
         }
+        const uint32_t first = event.firstSector;
         counts->accesses += event.sectorCount;
         for (uint32_t sector = first; sector < first + event.sectorCount; ++sector) {
             if (!cache.touch(sector)) ++counts->misses;
@@ -569,6 +584,72 @@ bool measureReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,
         missFractions.reserve(counts.size());
         for (const Counts& block : counts) {
             missFractions.push_back(block.accesses ? float(double(block.misses) / double(block.accesses)) : 1.0f);
+        }
+        return missFractions;
+    };
+    profile = {fractions(nodeCounts), fractions(leafCounts)};
+    error.clear();
+    return true;
+}
+
+bool measureRayGroupReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,
+                          const std::vector<TraceEvent>& events, uint32_t raysPerGroup,
+                          ReuseProfile& profile, std::string& error) {
+    if (!validateTree(binaryTree, error)) return false;
+    const TreeHeader& h = binaryTree.header();
+    if (h.width != 2 || traceHeader.width != 2 || traceHeader.rayCount == 0 ||
+        traceHeader.mode != uint32_t(TraceMode::ClosestHit) || raysPerGroup == 0) {
+        error = "ray-group reuse requires a positive group size and a nonempty closest-hit binary trace";
+        return false;
+    }
+
+    const ReuseTraceSections sections(h);
+    struct Counts { uint64_t events = 0; uint32_t groups = 0, lastGroup = UINT32_MAX; };
+    std::vector<Counts> nodeCounts(h.nodeCount);
+    std::vector<Counts> leafCounts(h.triSectorCount);
+
+    // An event must match a leaf's starting sector and sector count. A file
+    // can refer to the same starting sector with more than one leaf size.
+    static_assert(kMaxLeafTris * sizeof(Triangle) <= 31 * kSectorBytes);
+    std::vector<uint32_t> leafSectorCounts(h.triSectorCount);
+    const auto* nodes = binaryTree.nodes<2>();
+    for (uint32_t i = 0; i < h.nodeCount; ++i) {
+        for (uint32_t ref : nodes[i].child) {
+            if (refIsLeaf(ref) && !refIsEmpty(ref)) {
+                leafSectorCounts[refLeafSector(ref)] |= uint32_t{1} << leafSectors(refLeafCount(ref));
+            }
+        }
+    }
+
+    uint32_t previousRay = 0;
+    for (const TraceEvent& event : events) {
+        Counts* counts = sections.countsFor(event, nodeCounts, leafCounts);
+        if (!counts || event.ray >= traceHeader.rayCount || event.reserved != 0 ||
+            (event.kind == uint8_t(AccessKind::TriBlock) &&
+             (event.sectorCount >= 32 ||
+              !(leafSectorCounts[event.firstSector - sections.triStart] & (uint32_t{1} << event.sectorCount))))) {
+            error = "ray-group reuse trace event does not match the binary tree";
+            return false;
+        }
+        if (event.ray < previousRay) {
+            error = "ray-group reuse requires nondecreasing trace ray IDs";
+            return false;
+        }
+        previousRay = event.ray;
+
+        const uint32_t group = event.ray / raysPerGroup;
+        ++counts->events;
+        if (group != counts->lastGroup) {
+            ++counts->groups;
+            counts->lastGroup = group;
+        }
+    }
+
+    auto fractions = [](const std::vector<Counts>& counts) {
+        std::vector<float> missFractions;
+        missFractions.reserve(counts.size());
+        for (const Counts& entry : counts) {
+            missFractions.push_back(entry.events ? float(double(entry.groups) / double(entry.events)) : 1.0f);
         }
         return missFractions;
     };

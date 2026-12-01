@@ -24,7 +24,7 @@ struct CollapseOptions {
     double sahIntersectionCost = 1.0;       // Per-triangle weight for SahCollapse
     uint32_t nodeSectors = sizeof(Node4) / kSectorBytes;  // GPU representation used by the cost model
     double triangleTestCost = 0.0;          // Additional expected work cost in sector-equivalents
-    const ReuseProfile* reuse = nullptr;    // Optional sequential binary-trace replay proxy for MemoryAware
+    const ReuseProfile* reuse = nullptr;    // Optional binary-trace reuse estimate for MemoryAware
     double boxTestCost = 0.0;               // Additional child-box work cost in sector-equivalents
     bool cacheLeaves = true;               // Set false to apply the cache discount only to internal nodes
     bool packedTriangleCost = false;       // Model aligned or grouped 40-byte triangles in MSAH and mem4
@@ -34,6 +34,11 @@ struct CollapseOptions {
 bool measureReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,
                   const std::vector<TraceEvent>& events, uint32_t capacitySectors,
                   ReuseProfile& profile, std::string& error);
+
+// Charge the first visit to each entry per contiguous group of submitted rays.
+bool measureRayGroupReuse(const TreeFile& binaryTree, const TraceHeader& traceHeader,
+                          const std::vector<TraceEvent>& events, uint32_t raysPerGroup,
+                          ReuseProfile& profile, std::string& error);
 
 // Rewrites the P values stored in a 2-wide tree from a node-access trace
 // recorded on that same 2-wide tree (sets header pSource = Measured).

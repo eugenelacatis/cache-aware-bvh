@@ -1,0 +1,37 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/sponza_2x2x1_sah2.bvh",
+  "base_sha256": "5db6be27c149605c7ae810789f709bc0ee3d97c3c8834478890772d74d200be3",
+  "input_sha256": "5db6be27c149605c7ae810789f709bc0ee3d97c3c8834478890772d74d200be3",
+  "profile_rays_sha256": "facd365664c32d8117bf8cf7ec12d0c6ead01e628c2d1341adaf7afbbd8effd7",
+  "training_seed": 104729,
+  "profile_seed": 105269,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 1.1333778759944835,
+  "build_seconds": {
+    "stock_msah4": 0.0,
+    "sah4": 0.0,
+    "tuned_msah4": 0.5620980910025537,
+    "matched_msah4": 0.5506547680015501,
+    "finalist": 0.5435374779990525
+  },
+  "trees_sha256": {
+    "stock_msah4": "d886f07d09d7ecaedb1759aa35b37160ba77d1c01ccb478608996d106d58134c",
+    "sah4": "84c76996f4ae0da3137d49a1d0f0fb2bb15441669f6869d1f1fd99efffaba721",
+    "tuned_msah4": "ac582aaf1ec8e9f4faa0255c773806af2dc07f9f68e5e9b72c4b2b90adb87584",
+    "matched_msah4": "ac582aaf1ec8e9f4faa0255c773806af2dc07f9f68e5e9b72c4b2b90adb87584",
+    "finalist": "878a223970e7fc7310e6a4ee5d3a0a239073e8be777c17353a0259840405ead3"
+  },
+  "traversal_sha256": {
+    "stock_msah4": "84d287b6c36c2e90ca13b0187d4e7f47adb3723cb1417367a1655f6c96b88933",
+    "sah4": "86e9b2344275d8f2390e7a6e77b99ed1c61f0357c3d5888ca5185f84b325dee6",
+    "tuned_msah4": "0e132387acf93ab02eee15bcf5fc39e609c421fe4dc23170bd0f249dcbc8a171",
+    "matched_msah4": "0e132387acf93ab02eee15bcf5fc39e609c421fe4dc23170bd0f249dcbc8a171",
+    "finalist": "94ae3012146687ece28d81283be4469d360e09541948864cc6cf2c49664fd434"
+  },
+  "training_rays_sha256": "c39458a7fedd9e9d7639394a53528faf869f513b2be777e507a83483d9be7f2c",
+  "training_trace_sha256": "a2dda767efeb327dc0c5d135216e0e1730c9b624dad22e0b1364667a73b34410",
+  "reused_trees": {
+    "stock_msah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza_2x2x1/stock_msah4.bvh",
+    "sah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/sponza_2x2x1/sah4.bvh"
+  }
+}

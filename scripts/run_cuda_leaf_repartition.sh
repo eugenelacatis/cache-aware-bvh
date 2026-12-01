@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if (( $# < 2 || $# > 4 )); then
-    printf 'Usage: %s BUILD_DIR OUTPUT_DIR [REUSE_GROUPS] [quick|full]\n' "$0" >&2
+    printf 'Usage: %s BUILD_DIR OUTPUT_DIR [REUSE_GROUPS] [quick|layout-first|full]\n' "$0" >&2
     exit 2
 fi
 
@@ -22,13 +22,16 @@ arms=(msah msah_sector repartition repartition_sector cold_sector)
 metric=dram__bytes_op_read.sum
 rounds=3 warmups=5 launches=20 ray_count=1000000 profile_warmups=1
 case $mode in
-    quick)
+    quick|layout-first)
         scenes=(bistro_exterior)
         rounds=3 warmups=4 launches=8 ray_count=262144 profile_warmups=4
         ;;
     full) ;;
-    *) printf 'Expected quick or full, found %s\n' "$mode" >&2; exit 2 ;;
+    *) printf 'Unknown benchmark mode %s\n' "$mode" >&2; exit 2 ;;
 esac
+if [[ $mode == layout-first ]]; then
+    arms=(msah msah_sector sector_repartition sector_cold)
+fi
 source_work=$(jq -r .work_dir "$reference/run.json")
 work="$build/matched-work/$(basename "$out")"
 
@@ -78,7 +81,7 @@ for scene_index in "${!scenes[@]}"; do
     check_digest "$tree" "$(jq -r .trees_sha256.msah_grouped_bfs "$input")"
     check_digest "$sector_tree" "$(jq -r .trees_sha256.mem_grouped_sector4096 "$input")"
     check_digest "$trace_bin/tracedump" "$(jq -r .leaf_order_inputs.mem_grouped_sector4096.tracedump_sha256 "$input")"
-    if [[ $mode == quick ]]; then
+    if [[ $mode != full ]]; then
         rays="$job/quick.rays"
         "$trace_bin/raygen" "$(jq -r .base_tree "$input")" "$rays" "$ray_count" "$(jq -r .profile_seed "$input")" \
             --kind bounce >"$job/raygen.log"
@@ -86,11 +89,18 @@ for scene_index in "${!scenes[@]}"; do
     ln -s "$tree" "$job/msah.bvh"
     ln -s "$sector_tree" "$job/msah_sector.bvh"
 
-    for variant in repartition cold; do
+    search_tree=$tree
+    searches=(repartition cold)
+    if [[ $mode == layout-first ]]; then
+        search_tree=$sector_tree
+        searches=(sector_repartition sector_cold)
+    fi
+    for variant in "${searches[@]}"; do
         groups=$reuse
-        if [[ $variant == cold ]]; then groups=0; fi
-        "$build/bvhrepartition" "$tree" "$ranking" "$selection" "$job/$variant.bvh" --reuse-groups "$groups" \
+        if [[ $variant == cold || $variant == sector_cold ]]; then groups=0; fi
+        "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$job/$variant.bvh" --reuse-groups "$groups" \
             | tee "$report/$variant.log"
+        if [[ $mode == layout-first ]]; then continue; fi
         "$trace_bin/tracedump" "$job/$variant.bvh" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"
         "$trace_bin/tracedump" "$job/$variant.bvh" "$selection" "$job/$variant-selection.trace" closest >>"$job/$variant-trace.log"
         python3 "$layout" "$job/$variant.bvh" "$job/$variant-ranking.trace" "$job/${variant}_sector.bvh" \

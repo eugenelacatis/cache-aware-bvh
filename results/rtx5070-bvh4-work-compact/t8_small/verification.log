@@ -1,0 +1,132 @@
+
+variant=msah_sa_8
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/msah_sa_8.bvh (msah4, width 4, 369184 B) | 32768 bounce rays (closest-hit): 0.067 ms +/- 0.001 ms (487.16 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.973 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_sa_compact_fixed
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/msah_sa_compact_fixed.bvh (msah4, width 4, 306208 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.001 ms (535.68 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.978 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_sa_compact
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/msah_sa_compact.bvh (msah4, width 4, 346880 B) | 32768 bounce rays (closest-hit): 0.060 ms +/- 0.001 ms (549.77 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.968 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_compact_measured_box0
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/msah_compact_measured_box0.bvh (msah4, width 4, 368896 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.001 ms (535.17 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.976 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_compact_reuse24_box0
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_compact_reuse24_box0.bvh (mem4, width 4, 373664 B) | 32768 bounce rays (closest-hit): 0.066 ms +/- 0.001 ms (498.01 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.982 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_compact_measured_box0.25
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/msah_compact_measured_box0.25.bvh (msah4, width 4, 354048 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.001 ms (538.55 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.970 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_compact_reuse24_box0.25
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_compact_reuse24_box0.25.bvh (mem4, width 4, 374080 B) | 32768 bounce rays (closest-hit): 0.064 ms +/- 0.001 ms (513.23 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.976 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_compact_measured_box0.5
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/msah_compact_measured_box0.5.bvh (msah4, width 4, 338528 B) | 32768 bounce rays (closest-hit): 0.059 ms +/- 0.001 ms (552.44 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.986 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_compact_reuse24_box0.5
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_compact_reuse24_box0.5.bvh (mem4, width 4, 291616 B) | 32768 bounce rays (closest-hit): 0.064 ms +/- 0.001 ms (515.92 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.972 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_compact_node_only_0.003
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_compact_node_only_0.003.bvh (mem4, width 4, 355008 B) | 32768 bounce rays (closest-hit): 0.062 ms +/- 0.002 ms (526.10 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.970 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_compact_node_only_0.03
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_compact_node_only_0.03.bvh (mem4, width 4, 353728 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.002 ms (538.15 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.973 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_compact_node_only_reuse24
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_compact_node_only_reuse24.bvh (mem4, width 4, 421920 B) | 32768 bounce rays (closest-hit): 0.066 ms +/- 0.001 ms (498.83 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.982 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_sa_compact_fixed_box025
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/msah_sa_compact_fixed_box025.bvh (msah4, width 4, 283200 B) | 32768 bounce rays (closest-hit): 0.059 ms +/- 0.001 ms (554.23 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.980 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_sa_compact_box025
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/msah_sa_compact_box025.bvh (msah4, width 4, 332000 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.001 ms (536.07 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.978 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_sa_compact_fixed_tau0.01
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_sa_compact_fixed_tau0.01.bvh (mem4, width 4, 306784 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.001 ms (541.34 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.982 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_sa_compact_fixed_nodes_tau0.01
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_sa_compact_fixed_nodes_tau0.01.bvh (mem4, width 4, 283264 B) | 32768 bounce rays (closest-hit): 0.060 ms +/- 0.001 ms (543.06 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.970 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_sa_compact_nodes_tau0.01
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_sa_compact_nodes_tau0.01.bvh (mem4, width 4, 332192 B) | 32768 bounce rays (closest-hit): 0.063 ms +/- 0.001 ms (522.82 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.978 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_sa_compact_fixed_tau0.1
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_sa_compact_fixed_tau0.1.bvh (mem4, width 4, 305984 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.000 ms (537.08 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.980 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_sa_compact_fixed_nodes_tau0.1
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_sa_compact_fixed_nodes_tau0.1.bvh (mem4, width 4, 283200 B) | 32768 bounce rays (closest-hit): 0.060 ms +/- 0.001 ms (548.65 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.972 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_sa_compact_nodes_tau0.1
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/mem_sa_compact_nodes_tau0.1.bvh (mem4, width 4, 332000 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.001 ms (533.39 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.980 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=v2_tuned_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/v2_tuned_msah4.bvh (msah4, width 4, 306208 B) | 32768 bounce rays (closest-hit): 0.061 ms +/- 0.001 ms (536.74 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.972 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=v2_finalist
+NVIDIA GeForce RTX 5070 | build/bvh4-work-aware/matched-work/rtx5070-bvh4-work-compact/t8_small/v2_finalist.bvh (mem4, width 4, 348032 B) | 32768 bounce rays (closest-hit): 0.062 ms +/- 0.001 ms (526.42 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.992 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches

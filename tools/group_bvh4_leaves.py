@@ -18,7 +18,7 @@ WARP = 32
 UNOBSERVED = np.iinfo(np.uint32).max
 
 
-def visit_keys(tree, trace, trace_path, starts, sizes):
+def trace_leaf_groups(tree, trace, trace_path, starts, sizes):
     header, events = trace.header, trace.events
     require(int(header["width"]) == 4 and int(header["mode"]) == 0 and int(header["rayCount"]) > 0,
             trace_path, "expected a nonempty closest-hit BVH4 trace")
@@ -40,12 +40,16 @@ def visit_keys(tree, trace, trace_path, starts, sizes):
     require(np.all(indices < len(starts)) and np.array_equal(starts[indices], leaf_offsets) and
             np.array_equal(sizes[indices], leaves["sectorCount"]), trace_path,
             "trace leaf sectors do not match the input tree")
+    return indices, leaves["ray"] // WARP
+
+
+def visit_keys(tree, trace, trace_path, starts, sizes):
+    indices, warp = trace_leaf_groups(tree, trace, trace_path, starts, sizes)
     visits = np.bincount(indices, minlength=len(starts))
 
     # One deterministic MinHash over warp IDs. Leaves seen in the same warps
     # can share a signature even when their total visit counts differ.
     signature = np.full(len(starts), UNOBSERVED, dtype=np.uint32)
-    warp = leaves["ray"] // WARP
     hashed = (warp ^ np.uint32(0x9E3779B9)) * np.uint32(0x85EBCA6B)
     hashed ^= hashed >> 16
     hashed *= np.uint32(0xC2B2AE35)
@@ -54,21 +58,19 @@ def visit_keys(tree, trace, trace_path, starts, sizes):
     return visits, signature
 
 
-def reorder_leaves(source, trace_path, destination, order, tile_leaves=WINDOW):
-    """Preserve tree shape, leaf contents and per-window residue counts."""
-    source, trace_path, destination = map(Path, (source, trace_path, destination))
-    if os.path.lexists(destination):
-        raise FileExistsError(f"{destination}: destination already exists")
+def check_tile_size(tile_leaves):
     if not WINDOW <= tile_leaves <= 4096 or tile_leaves % WINDOW:
         raise ValueError(f"tile size must be a multiple of {WINDOW} between {WINDOW} and 4096")
-    tree = read_tree(source)
+
+
+def leaf_blocks(tree, source):
     node_offset = int(tree.header["nodeOffset"])
     tri_offset = int(tree.header["triOffset"])
     require(tree.width == 4 and node_offset >= TREE_HEADER.itemsize and node_offset % 128 == 0 and
             tri_offset % 128 == 0, source, "expected aligned v1 BVH4 sections")
     check_hierarchy(tree, source)
 
-    parents, slots, refs = tree.leaves()
+    _, _, refs = tree.leaves()
     unique_refs = np.unique(refs)
     leaf_refs = unique_refs[np.argsort(leaf_sector(unique_refs))]
     starts = leaf_sector(leaf_refs).astype(np.int64)
@@ -76,26 +78,24 @@ def reorder_leaves(source, trace_path, destination, order, tile_leaves=WINDOW):
     require(len(starts) > 0 and np.array_equal(starts, sizes.cumsum() - sizes) and
             int(sizes.sum()) * SECTOR == tree.tri_section.nbytes, source,
             "expected a contiguous partition of padded leaf blocks")
+    return leaf_refs, starts, sizes
 
-    visits, signature = visit_keys(tree, read_trace(trace_path), trace_path, starts, sizes)
-    ordinal = np.arange(len(starts))
-    if order == "frequency":
-        keys = (ordinal, -visits)
-    elif order == "phase":
-        keys = (ordinal, -visits, signature, visits == 0)
-    else:
-        raise ValueError(f"unknown leaf ordering {order!r}")
+
+def order_by_keys(residue, keys, ordinal, tile_leaves):
     tile = ordinal // tile_leaves
     if tile_leaves == WINDOW:
-        permutation = np.lexsort((*keys, tile))
-    else:
-        # Equal residues preserve each packing window's histogram and padding.
-        # Triangle payload bytes are unchanged across the whole tree.
-        residue = leaf_count(leaf_refs) % 4
-        slots_by_residue = np.lexsort((ordinal, residue, tile))
-        permutation = np.empty_like(ordinal)
-        permutation[slots_by_residue] = np.lexsort((*keys, residue, tile))
+        return np.lexsort((*keys, tile))
+    # Equal residues preserve each packing window's histogram and padding.
+    slots_by_residue = np.lexsort((ordinal, residue, tile))
+    permutation = np.empty_like(ordinal)
+    permutation[slots_by_residue] = np.lexsort((*keys, residue, tile))
+    return permutation
 
+
+def write_leaf_order(tree, source, destination, starts, sizes, permutation):
+    node_offset = int(tree.header["nodeOffset"])
+    tri_offset = int(tree.header["triOffset"])
+    parents, slots, refs = tree.leaves()
     destinations = np.empty_like(starts)
     ordered_sizes = sizes[permutation]
     destinations[permutation] = ordered_sizes.cumsum() - ordered_sizes
@@ -118,6 +118,26 @@ def reorder_leaves(source, trace_path, destination, order, tile_leaves=WINDOW):
         copyfileobj(original, temp)
         temp.flush()
         os.link(temp.name, destination)
+
+
+def reorder_leaves(source, trace_path, destination, order, tile_leaves=WINDOW):
+    """Preserve tree shape, leaf contents and per-window residue counts."""
+    source, trace_path, destination = map(Path, (source, trace_path, destination))
+    if os.path.lexists(destination):
+        raise FileExistsError(f"{destination}: destination already exists")
+    check_tile_size(tile_leaves)
+    tree = read_tree(source)
+    leaf_refs, starts, sizes = leaf_blocks(tree, source)
+    visits, signature = visit_keys(tree, read_trace(trace_path), trace_path, starts, sizes)
+    ordinal = np.arange(len(starts))
+    if order == "frequency":
+        keys = (ordinal, -visits)
+    elif order == "phase":
+        keys = (ordinal, -visits, signature, visits == 0)
+    else:
+        raise ValueError(f"unknown leaf ordering {order!r}")
+    permutation = order_by_keys(leaf_count(leaf_refs) % 4, keys, ordinal, tile_leaves)
+    write_leaf_order(tree, source, destination, starts, sizes, permutation)
 
 
 def main():

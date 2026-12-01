@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import cabvh  # noqa: E402
 from group_bvh4_leaves import WINDOW, reorder_leaves  # noqa: E402
+from leaf_sector_order import optimize_sector_order, sector_adjacency  # noqa: E402
 
 BIN = Path(os.environ.get("CABVH_BIN", ROOT / "build"))
 if not (BIN / "bvh_tests").exists() or not (BIN / "tracedump").exists():
@@ -33,6 +34,20 @@ def files(tmp_path_factory):
         subprocess.run([BIN / "tracedump", d / "test_tree.bvh", d / "test.rays", out[mode], mode],
                        check=True, capture_output=True)
     return d / "test_tree.bvh", d / "test.rays", out
+
+
+def test_leaf_sector_order_preserves_shared_slots():
+    residues = np.array([3, 3, 1, 1])
+    group_sets = [1, 2, 2, 1]
+    frequency = np.array([0, 2, 1, 3])
+    left, right = sector_adjacency(residues[frequency])
+    assert list(zip(left, right)) == [(0, 1), (2, 3)]
+    permutation, initial, final = optimize_sector_order(residues, group_sets, frequency, WINDOW)
+    assert initial == 0 and final == 2
+    assert np.array_equal(np.sort(permutation), np.arange(4))
+    assert np.array_equal(residues[permutation], residues[frequency])
+    assert sum((group_sets[permutation[a]] & group_sets[permutation[b]]).bit_count()
+               for a, b in zip(left, right, strict=True)) == final
 
 
 def test_tree(files):

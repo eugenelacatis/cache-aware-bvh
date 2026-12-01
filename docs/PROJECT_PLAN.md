@@ -85,6 +85,8 @@ The [ray-group calibration](../results/rtx5070-bvh4-ray-group-reuse/summary.md) 
 
 The [spill-aware subtree replay](../results/rtx5070-bvh4-spill-preflight/summary.md) attributed 2,106 of 82,595 Bistro training overflow pushes to its first ranked batch. The largest selection improvement was 697 of 81,320 pushes before the work checks. All four proposed batches added triangle tests, and two also added geometry misses. All three final trees were byte-identical to the tuned MSAH starting trees. The result limits the expected benefit of further ranking changes for small subtree merges.
 
+`scripts/bvh4_configs/grouped-leaf-sector-4096.json` starts from the saved frequency order and scores the actual shared 32-byte sectors formed by each 64-leaf packing window. Within a 4,096-leaf tile, exchange leaves with the same triangle-count residue when the swap increases the number of 32-ray groups that access both leaves sharing a sector. The candidate preserves the logical BVH, the existing grouped allocation, and the traversal settings. Record the same score on independent rays before measuring the candidate against the pinned frequency, spatial, and co-access controls on the RTX 5070.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

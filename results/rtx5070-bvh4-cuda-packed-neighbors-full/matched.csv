@@ -1,0 +1,10 @@
+scene,round,variant,dram_read_bytes,mean_ms,tree_bytes,boxes_per_ray,tris_tested_per_ray,timing_order,profile_order
+bistro_exterior,1,sector_neighbors,404692736,15.456432,139648864,128.0898,37.3979,2,1
+bistro_exterior,1,msah_sector,404532992,15.503618,139648864,128.0897,37.4488,1,2
+bistro_exterior,1,msah,414965760,15.475998,139648864,128.0897,37.4488,3,3
+bistro_exterior,2,msah_sector,404109056,15.470715,139648864,128.0897,37.4488,3,1
+bistro_exterior,2,msah,416155904,15.472374,139648864,128.0897,37.4488,2,2
+bistro_exterior,2,sector_neighbors,404986880,15.471186,139648864,128.0898,37.3979,1,3
+bistro_exterior,3,msah,413235456,15.499317,139648864,128.0897,37.4488,1,1
+bistro_exterior,3,sector_neighbors,404092160,15.507731,139648864,128.0898,37.3979,3,2
+bistro_exterior,3,msah_sector,404584960,15.476731,139648864,128.0897,37.4488,2,3

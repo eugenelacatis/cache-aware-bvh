@@ -1,0 +1,30 @@
+
+variant=msah_sa_8
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-surface-area-reuse/bistro_exterior/msah_sa_8.bvh (msah4, width 4, 190183488 B) | 32768 bounce rays (closest-hit): 0.381 ms +/- 0.001 ms (86.11 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1051.579 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_grouped_bfs
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-surface-area-reuse/bistro_exterior/msah_grouped_bfs.bvh (msah4, width 4, 139648864 B) | 32768 bounce rays (closest-hit): 0.349 ms +/- 0.002 ms (93.91 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1044.466 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_tau
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-surface-area-reuse/bistro_exterior/mem_grouped_tau.bvh (mem4, width 4, 139656640 B) | 32768 bounce rays (closest-hit): 0.346 ms +/- 0.002 ms (94.76 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1032.840 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_reuse24
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-surface-area-reuse/bistro_exterior/mem_grouped_reuse24.bvh (mem4, width 4, 140295744 B) | 32768 bounce rays (closest-hit): 0.386 ms +/- 0.003 ms (84.93 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1055.601 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_reuse48
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-surface-area-reuse/bistro_exterior/mem_grouped_reuse48.bvh (mem4, width 4, 141104768 B) | 32768 bounce rays (closest-hit): 0.382 ms +/- 0.003 ms (85.85 Mrays/s), 15079 hits
+  CPU verification: 0 mismatches
+256 rays x 2837209 triangles in 1023.301 ms (0.00 Mrays/s)
+115 hits; 223 of 256 rays match CPU traversal exactly; 0 mismatches

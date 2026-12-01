@@ -461,7 +461,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
 }
 
 bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
-                      uint32_t reuseGroups) {
+                      uint32_t reuseGroups, uint32_t tileLeaves) {
     const auto started = std::chrono::steady_clock::now();
     const auto& header = tree.header();
     const auto* original = tree.nodes<4>();
@@ -512,9 +512,9 @@ bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std
     countLeafCharges<<<(count + kRankThreads - 1) / kRankThreads, kRankThreads>>>(deviceData(deviceSlots), count,
         training.view(), selection.view(), reuseGroups, deviceData(rankingCharges), deviceData(selectionCharges));
     CUDA_CHECK(cudaGetLastError());
-    const uint32_t windows = (count + kGroupedDenseWindow - 1) / kGroupedDenseWindow;
-    thrust::device_vector<PlacementSwap> swaps(windows);
-    rankPlacement<<<windows, kRankThreads>>>(deviceData(deviceSlots), count, deviceData(deviceNeighbors),
+    const uint32_t tiles = (count + tileLeaves - 1) / tileLeaves;
+    thrust::device_vector<PlacementSwap> swaps(tiles);
+    rankPlacement<<<tiles, kRankThreads>>>(deviceData(deviceSlots), count, tileLeaves, deviceData(deviceNeighbors),
         training.view(), selection.view(), reuseGroups, deviceData(rankingCharges), deviceData(selectionCharges),
         deviceData(swaps));
     CUDA_CHECK(cudaGetLastError());
@@ -539,9 +539,9 @@ bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std
         ++applied;
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    std::printf("placement=1 windows=%u applied=%u reuse_groups=%u ranking_leaf_visits=%zu selection_leaf_visits=%zu "
+    std::printf("placement=1 tiles=%u tile_leaves=%u applied=%u reuse_groups=%u ranking_leaf_visits=%zu selection_leaf_visits=%zu "
                 "ranking_sectors_saved=%" PRIu64 " selection_sectors_saved=%" PRIu64 " seconds=%.3f\n",
-                windows, applied, reuseGroups, training.leafGroups.size(), selection.leafGroups.size(),
+                tiles, tileLeaves, applied, reuseGroups, training.leafGroups.size(), selection.leafGroups.size(),
                 rankingSaved, selectionSaved, seconds);
     return applied != 0;
 }
@@ -554,12 +554,13 @@ int main(int argc, char** argv) {
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
                              "[--merge-passes N] [--merge-boxes-per-triangle N] [--vary-leaf-counts] "
                              "[--score-packed-neighbors|--vertex-payload-cost] "
-                             "[--sector-placement-passes N] [--placement-reuse-groups N]\n", argv[0]);
+                             "[--sector-placement-passes N] [--placement-reuse-groups N] [--placement-tile-leaves N]\n", argv[0]);
         return EXIT_FAILURE;
     }
     try {
         uint32_t reuseGroups = 64, minVisits = 8, passes = 1, crossParentPasses = 0, mergePasses = 0, boxesPerTriangle = 4;
         uint32_t placementPasses = 0, placementReuse = 4;
+        uint32_t placementTile = kGroupedDenseWindow;
         bool varyLeafCounts = false, scoreNeighbors = false, vertexCost = false;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
@@ -590,6 +591,8 @@ int main(int argc, char** argv) {
             else if (option == "--merge-boxes-per-triangle" && number > 0) boxesPerTriangle = number;
             else if (option == "--sector-placement-passes") placementPasses = number;
             else if (option == "--placement-reuse-groups") placementReuse = number;
+            else if (option == "--placement-tile-leaves" && number >= kGroupedDenseWindow &&
+                     number <= kMaxPlacementTileLeaves && number % kGroupedDenseWindow == 0) placementTile = number;
             else throw std::runtime_error("unknown option or invalid count");
         }
 
@@ -627,7 +630,7 @@ int main(int argc, char** argv) {
                              boxesPerTriangle)) break;
         }
         for (uint32_t pass = 0; pass < placementPasses; ++pass) {
-            if (!placeLeafSectors(tree, ranking, selection, placementReuse)) break;
+            if (!placeLeafSectors(tree, ranking, selection, placementReuse, placementTile)) break;
         }
         if (!validateTree(tree, error) || !writeTree(argv[4], tree, error)) throw std::runtime_error(error);
     } catch (const std::exception& error) {

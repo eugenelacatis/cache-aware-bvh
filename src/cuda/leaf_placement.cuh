@@ -4,6 +4,8 @@
 
 namespace leaf_repartition {
 
+constexpr uint32_t kMaxPlacementTileLeaves = 4096;
+
 struct PlacementSlot {
     uint32_t node, packed;
     uint8_t child;
@@ -67,14 +69,15 @@ __device__ bool betterPlacement(const PlacementSwap& a, const PlacementSwap& b) 
     return a.b < b.b;
 }
 
-__global__ void rankPlacement(const PlacementSlot* slots, uint32_t count, const BoundaryNeighbors* neighbors,
+__global__ void rankPlacement(const PlacementSlot* slots, uint32_t count, uint32_t tileLeaves,
+                               const BoundaryNeighbors* neighbors,
                                RayVisits ranking, RayVisits selection, uint32_t reuseGroups,
                                const uint32_t* rankingCharges, const uint32_t* selectionCharges,
                                PlacementSwap* selected) {
-    // Packing aligns every window to sectors, so swaps in separate windows
-    // have no shared boundary and can be applied together.
-    const uint32_t start = blockIdx.x * kGroupedDenseWindow;
-    const uint32_t width = min(static_cast<uint32_t>(kGroupedDenseWindow), count - start);
+    // Every tile contains whole aligned packing windows. Each tile's
+    // chosen swap can be applied independently of the other tiles.
+    const uint32_t start = blockIdx.x * tileLeaves;
+    const uint32_t width = min(tileLeaves, count - start);
     const uint32_t lane = threadIdx.x;
     PlacementSwap best{};
     for (uint32_t index = lane; index < width * width; index += blockDim.x) {
@@ -82,6 +85,7 @@ __global__ void rankPlacement(const PlacementSlot* slots, uint32_t count, const 
         const uint32_t b = start + index % width;
         if (a >= b || !slots[a].movable || !slots[b].movable ||
             refLeafCount(slots[a].packed) != refLeafCount(slots[b].packed)) continue;
+        if (!rankingCharges[packedLeafIndex(slots[a].packed)] && !rankingCharges[packedLeafIndex(slots[b].packed)]) continue;
         const int32_t rankingGain = placementGain(slots[a], slots[b], neighbors, ranking, reuseGroups, rankingCharges);
         if (rankingGain <= 0 || rankingGain < best.rankingGain) continue;
         const int32_t selectionGain = placementGain(slots[a], slots[b], neighbors, selection, reuseGroups, selectionCharges);

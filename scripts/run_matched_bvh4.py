@@ -129,6 +129,28 @@ def variants(caps, taus, compact):
                               compact_cost=compact, compact_gpu=compact)
 
 
+def configured_variants(path):
+    payload = json.loads(path.read_text())
+    if isinstance(payload, list):
+        return [Variant(**entry) for entry in payload]
+
+    parents = {}
+    if "base_manifest" in payload:
+        previous = json.loads((path.parent / payload["base_manifest"]).read_text())
+        settings = previous["variants"] if isinstance(previous, dict) else previous
+        parents = {entry["name"]: entry for entry in settings}
+    result = []
+    for entry in payload["variants"]:
+        options = dict(entry)
+        parent = options.pop("from", None)
+        if parent is not None:
+            if parent not in parents:
+                raise ValueError(f"unknown baseline {parent!r} in {path}")
+            options = {**parents[parent], **options}
+        result.append(Variant(**options))
+    return result
+
+
 def prepare(args, source, work, report):
     work.mkdir()
     base = source
@@ -316,7 +338,7 @@ def main():
     parser.add_argument("--ray-kind", choices=("bounce", "camera"), default="bounce")
     parser.add_argument("--camera-interior", action="append", default=[], metavar="SCENE",
                         help="place this scene's camera inside its bounds")
-    parser.add_argument("--configurations", type=Path, help="JSON variant list or a prior run.json manifest")
+    parser.add_argument("--configurations", type=Path, help="JSON variant list, saved manifest, or baseline recipe")
     args = parser.parse_args()
     if args.rounds < 1 or args.rays < 1 or args.seed == args.training_seed:
         parser.error("use positive rounds and ray count, and different training and profiling seeds")
@@ -326,9 +348,7 @@ def main():
         parser.error("profile rounds must be between one and the number of timing rounds")
     args.variants = list(variants(args.leaf_cap, args.tau, args.compact))
     if args.configurations:
-        manifest = json.loads(args.configurations.read_text())
-        configurations = manifest["variants"] if isinstance(manifest, dict) else manifest
-        args.variants = [Variant(**payload) for payload in configurations]
+        args.variants = configured_variants(args.configurations)
         names = {variant.name for variant in args.variants}
         if not names or len(names) != len(args.variants) or any(not name or Path(name).name != name for name in names):
             parser.error("configuration names must be unique, nonempty file stems")

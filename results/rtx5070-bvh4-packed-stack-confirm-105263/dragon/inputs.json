@@ -1,0 +1,39 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/dragon_sah2.bvh",
+  "base_sha256": "e366b3eabb0c42ba2bd201641f0526a821159f5bd85e1c58ce6dac43a81f94fb",
+  "input_sha256": "e366b3eabb0c42ba2bd201641f0526a821159f5bd85e1c58ce6dac43a81f94fb",
+  "training_rays_sha256": "75079eb198bf56e87e3c0c62e16aa0713da78d31443a891bc92144b62227abf4",
+  "profile_rays_sha256": "1edb68046887b1017a6d49a8e499b143f7de6377d6d4229dba4ff745ce5b8cec",
+  "training_seed": 104729,
+  "profile_seed": 105263,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 0.6444832150009461,
+  "build_seconds": {
+    "stock_msah4": 0.0,
+    "sah4": 0.0,
+    "tuned_msah4": 0.0,
+    "matched_msah4": 0.0,
+    "finalist": 0.0
+  },
+  "trees_sha256": {
+    "stock_msah4": "d1776998f64b8392ea8b4e89d16940fb8f79bbe9071523a2c0d5573336cebeec",
+    "sah4": "c677a0f2fc712a2558d6b22bd50490f004c624c6ee472565147ef61fbb8a0451",
+    "tuned_msah4": "d1776998f64b8392ea8b4e89d16940fb8f79bbe9071523a2c0d5573336cebeec",
+    "matched_msah4": "d1776998f64b8392ea8b4e89d16940fb8f79bbe9071523a2c0d5573336cebeec",
+    "finalist": "d1776998f64b8392ea8b4e89d16940fb8f79bbe9071523a2c0d5573336cebeec"
+  },
+  "traversal_sha256": {
+    "stock_msah4": "aa3cf78313a7ffbe592a0701b13e5e459e84ade4fa7d6686b2996b7d26d3370b",
+    "sah4": "568a18be5eb65eed04ce189fd772e7d3885cf85fd2267cd33e8a9e570ddf36cf",
+    "tuned_msah4": "aa3cf78313a7ffbe592a0701b13e5e459e84ade4fa7d6686b2996b7d26d3370b",
+    "matched_msah4": "aa3cf78313a7ffbe592a0701b13e5e459e84ade4fa7d6686b2996b7d26d3370b",
+    "finalist": "aa3cf78313a7ffbe592a0701b13e5e459e84ade4fa7d6686b2996b7d26d3370b"
+  },
+  "reused_trees": {
+    "stock_msah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/dragon/stock_msah4.bvh",
+    "sah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/dragon/sah4.bvh",
+    "tuned_msah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/dragon/stock_msah4.bvh",
+    "matched_msah4": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/dragon/stock_msah4.bvh",
+    "finalist": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-verified/matched-work/rtx5070-bvh4-v2-confirm-104789/dragon/stock_msah4.bvh"
+  }
+}

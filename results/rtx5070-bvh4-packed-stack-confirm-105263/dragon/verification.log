@@ -1,0 +1,30 @@
+
+variant=stock_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105263/dragon/stock_msah4.bvh (msah4, width 4, 61168960 B) | 32768 bounce rays (closest-hit): 0.302 ms +/- 0.001 ms (108.36 Mrays/s), 13715 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 322.384 ms (0.00 Mrays/s)
+103 hits; 196 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=sah4
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105263/dragon/sah4.bvh (sah4, width 4, 70651168 B) | 32768 bounce rays (closest-hit): 0.306 ms +/- 0.001 ms (106.97 Mrays/s), 13715 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 327.424 ms (0.00 Mrays/s)
+103 hits; 196 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=tuned_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105263/dragon/tuned_msah4.bvh (msah4, width 4, 52763136 B) | 32768 bounce rays (closest-hit): 0.268 ms +/- 0.002 ms (122.36 Mrays/s), 13715 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 323.680 ms (0.00 Mrays/s)
+103 hits; 196 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=matched_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105263/dragon/matched_msah4.bvh (msah4, width 4, 52763136 B) | 32768 bounce rays (closest-hit): 0.258 ms +/- 0.002 ms (127.04 Mrays/s), 13715 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 324.259 ms (0.00 Mrays/s)
+103 hits; 196 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=finalist
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-packed-stack-confirm-105263/dragon/finalist.bvh (msah4, width 4, 48609600 B) | 32768 bounce rays (closest-hit): 0.258 ms +/- 0.002 ms (127.10 Mrays/s), 13715 hits
+  CPU verification: 0 mismatches
+256 rays x 871414 triangles in 325.994 ms (0.00 Mrays/s)
+103 hits; 196 of 256 rays match CPU traversal exactly; 0 mismatches

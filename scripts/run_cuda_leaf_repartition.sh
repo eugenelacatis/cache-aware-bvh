@@ -23,6 +23,8 @@ placement_reuse=${CUDA_LEAF_PLACEMENT_REUSE_GROUPS:-4}
 placement_tile=${CUDA_LEAF_PLACEMENT_TILE_LEAVES:-64}
 hot_pack=${CUDA_LEAF_HOT_PACK:-false}
 persist_kib=${CUDA_LEAF_PERSIST_KIB:-0}
+vertex_tracer=${CUDA_LEAF_VERTEX_TRACER:-}
+vertex_window_kib=${CUDA_LEAF_VERTEX_WINDOW_KIB:-8192}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -40,6 +42,10 @@ if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; f
 [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
 if (( merge_passes > 0 || split_passes > 0 || placement_passes > 0 || treelet_passes > 0 || persist_kib > 0 )) && [[ $layout_first != true ]]; then
     printf 'Merge, split, placement, persistence, and treelet arms require a layout-first or primary benchmark mode\n' >&2
+    exit 2
+fi
+if [[ -n $vertex_tracer && ( $layout_first != true || $persist_kib != 0 ) ]]; then
+    printf 'The vertex prototype uses layout-first or primary mode with the default L2 policy\n' >&2
     exit 2
 fi
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
@@ -66,6 +72,12 @@ reference=${CUDA_LEAF_REFERENCE:-results/rtx5070-bvh4-leaf-sector-4096}
 trace_bin=build/bvh4-spill-refine
 tracer="$trace_bin/bvhtrace"
 if (( persist_kib > 0 )); then tracer="$build/bvhtrace"; fi
+if [[ -n $vertex_tracer ]]; then
+    [[ $vertex_window_kib =~ ^[1-9][0-9]*$ ]]
+    vertex_tracer=$(realpath "$vertex_tracer")
+    tracer=$vertex_tracer
+    [[ -x $tracer ]]
+fi
 layout=tools/group_bvh4_leaf_sectors.py
 flags=(--compact-nodes --grouped-dense-triangles --lazy-stack)
 scenes=(t8_small t8_large bistro_exterior)
@@ -107,7 +119,9 @@ case $mode in
         if (( prepared_rays > ray_count )); then ray_input=reference_prefix; fi
         ;;
 esac
-if (( persist_kib > 0 )); then
+if [[ -n $vertex_tracer ]]; then
+    arms=(msah msah_vertex sector_cold_vertex sector_window_vertex)
+elif (( persist_kib > 0 )); then
     arms=(msah msah_persist sector_cold sector_cold_persist sector_persist sector_window_order)
 elif [[ $mode == layout-first ]]; then
     experiments=()
@@ -148,7 +162,10 @@ digest() { sha256sum "$1" | cut -d ' ' -f 1; }
 check_digest() { printf '%s  %s\n' "$2" "$1" | sha256sum --check --status; }
 trace_flags_for() {
     trace_flags=("${flags[@]}")
-    if [[ $1 == *_persist ]]; then trace_flags+=(--persist-leaf-kib "$persist_kib"); fi
+    case $1 in
+        *_persist) trace_flags+=(--persist-leaf-kib "$persist_kib") ;;
+        *_vertex) trace_flags+=(--vertex-reuse) ;;
+    esac
 }
 
 gpu=$(nvidia-smi --id=0 --query-gpu=name,driver_version --format=csv,noheader)
@@ -176,6 +193,7 @@ jq -n \
     --argjson placement_tile "$placement_tile" \
     --argjson hot_pack "$hot_pack" \
     --argjson persist_kib "$persist_kib" \
+    --arg vertex_tracer "$vertex_tracer" --argjson vertex_window_kib "$vertex_window_kib" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
@@ -186,6 +204,8 @@ jq -n \
       treelet_passes:$treelet_passes,split_passes:$split_passes,
       placement_passes:$placement_passes,placement_reuse_groups:$placement_reuse,placement_tile_leaves:$placement_tile,
       hot_pack:$hot_pack,persist_leaf_kib:$persist_kib,
+      vertex_tracer:($vertex_tracer | select(length > 0) // null),
+      vertex_window_kib:(if ($vertex_tracer | length) > 0 then $vertex_window_kib else null end),
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
@@ -245,6 +265,7 @@ PY
     ln -s "$tree" "$job/msah.bvh"
     ln -s "$sector_tree" "$job/msah_sector.bvh"
     if (( persist_kib > 0 )); then ln -s "$tree" "$job/msah_persist.bvh"; fi
+    if [[ -n $vertex_tracer ]]; then ln -s "$tree" "$job/msah_vertex.bvh"; fi
 
     search_tree=$tree
     searches=(repartition cold)
@@ -259,7 +280,12 @@ PY
         ordered_tree="$job/${variant}_sector.bvh"
         options=("${search_flags[@]}")
         case $variant in
-            cold|sector_cold) groups=0 ;;
+            cold|sector_cold|sector_cold_vertex) groups=0 ;;
+            sector_window_vertex)
+                groups=0
+                search_input="$job/sector_cold_vertex.bvh"
+                options=(--passes 0 --pack-persistent-kib "$vertex_window_kib" --placement-reuse-groups "$placement_reuse")
+                ;;
             sector_cold_persist)
                 ln -s "$job/sector_cold.bvh" "$edited_tree"
                 continue

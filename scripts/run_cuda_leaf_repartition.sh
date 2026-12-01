@@ -59,6 +59,11 @@ case $mode in
     full) ;;
     *) printf 'Unknown benchmark mode %s\n' "$mode" >&2; exit 2 ;;
 esac
+ray_input=full_reference
+case $mode in
+    quick|layout-first) ray_input=reference_prefix ;;
+    primary-quick) ray_input=prepared_sample ;;
+esac
 if [[ $mode == layout-first ]]; then
     arms=(msah msah_sector sector_repartition sector_cold)
     if [[ $score_neighbors == true ]]; then arms=(msah msah_sector sector_cold sector_neighbors); fi
@@ -92,12 +97,13 @@ jq -n \
     --arg repartitioner "$(digest "$build/bvhrepartition")" --arg trace_binary "$(digest "$trace_bin/bvhtrace")" \
     --arg layout_tool "$(digest "$layout")" --arg layout_optimizer "$(digest tools/leaf_sector_order.py)" \
     --argjson rounds "$rounds" --argjson profile_rays "$ray_count" --arg mode "$mode" --argjson vary_counts "$vary_counts" \
+    --arg ray_input "$ray_input" \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
     --argjson profile_launches "$profile_launches" \
     --argjson passes "$passes" --argjson cross_passes "$cross_passes" --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
-      mode:$mode,profile_rays:$profile_rays,timing_warmups:$warmups,timed_launches:$launches,
+      mode:$mode,profile_rays:$profile_rays,ray_input:$ray_input,timing_warmups:$warmups,timed_launches:$launches,
       profile_warmups:$profile_warmups,profile_launches:$profile_launches,
       vary_leaf_counts:$vary_counts,repartition_passes:$passes,
       cross_parent_passes:$cross_passes,score_packed_neighbors:$score_neighbors,full_arm:$arm,
@@ -136,10 +142,25 @@ for scene_index in "${!scenes[@]}"; do
         check_digest "$source/bruteforce.rays" "$(jq -r .brute_force_rays_sha256 "$input")"
         cp "$input" "$report/reference-inputs.json"
     fi
-    if [[ $mode == quick || $mode == layout-first ]]; then
+    if [[ $ray_input == reference_prefix ]]; then
+        # Preserve the mix and ordering of bounce rays in the pinned full sample.
+        PYTHONPATH=tools python3 - "$rays" "$job/quick.rays" "$ray_count" <<'PY'
+import sys
+
+from cabvh import read_rays
+
+source, target, count_arg = sys.argv[1:]
+sample = read_rays(source)
+count = int(count_arg)
+if not 0 < count <= len(sample.rays):
+    raise ValueError(f"cannot take {count} rays from {source}")
+header = sample.header.copy()
+header["rayCount"] = count
+with open(target, "xb") as output:
+    output.write(header.tobytes())
+    output.write(sample.rays[:count].tobytes())
+PY
         rays="$job/quick.rays"
-        "$trace_bin/raygen" "$(jq -r .base_tree "$input")" "$rays" "$ray_count" "$(jq -r .profile_seed "$input")" \
-            --kind bounce >"$job/raygen.log"
     fi
     ln -s "$tree" "$job/msah.bvh"
     ln -s "$sector_tree" "$job/msah_sector.bvh"

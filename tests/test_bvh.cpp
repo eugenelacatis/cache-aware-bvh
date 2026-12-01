@@ -827,6 +827,51 @@ static void testGroupedReplaySharedSectors() {
     }
 }
 
+static void testSpillAwareRefinement() {
+    const Box box{{-1, -1, -1}, {1, 1, 1}};
+    std::vector<Node4> nodes(5);
+    std::vector<unsigned char> triangles;
+    uint32_t id = 0;
+    for (uint32_t node = 0; node < nodes.size(); ++node) {
+        auto& current = nodes[node];
+        std::fill_n(current.child, 4, kEmptyRef);
+        const bool last = node + 1 == nodes.size();
+        const int children = last ? 2 : 4;
+        for (int slot = 0; slot < children; ++slot) {
+            current.box[slot] = box;
+            current.p[slot] = 1.0f;
+            if (!last && slot == 3) {
+                // For equal entry distances, the last child is popped first.
+                current.child[slot] = node + 1;
+                continue;
+            }
+            const auto offset = triangles.size();
+            const Triangle triangle{{0.5f, 0.5f, 0}, {0.9f, 0.5f, 0}, {0.5f, 0.9f, 0}, id++, {}};
+            triangles.resize(offset + leafSectors(1) * kSectorBytes);
+            std::memcpy(triangles.data() + offset, &triangle, sizeof(triangle));
+            current.child[slot] = makeLeafRef(static_cast<uint32_t>(offset / kSectorBytes), 1);
+        }
+    }
+    auto tree = makeTree<4>(nodes, triangles, id, box, TreeKind::MsahCostCollapse, PSource::SurfaceArea, NAN);
+    const Ray training{{0, 0, -2}, 0, {0, 0, 1}, 10};
+    const Ray selection{{-0.25f, 0, -2}, 0, {0, 0, 1}, 10};
+    RefineOptions options;
+    options.groupedReplay = true;
+    options.subtreeMergeLimit = 4;
+    options.spillAware = true;
+    RefineStats stats;
+    std::string error;
+    if (!refineWide4(tree, {training}, {selection}, 128, 2, error, options, &stats)) {
+        CHECK(false, "%s", error.c_str());
+        return;
+    }
+    CHECK(stats.trainingSpills == 3 && stats.rankedSpills == 2, "training must attribute two spills to the final node");
+    CHECK(stats.initialSpills == 3 && stats.finalSpills == 1, "selection must confirm exactly two fewer spills");
+    CHECK(stats.initialMisses == 0 && stats.finalMisses == 0, "warm geometry misses should stay at zero");
+    CHECK(stats.edits == 1 && tree.header().nodeCount == 4 && tree.header().triCount == id,
+          "spill-aware refinement should merge the final two leaves and preserve primitive count");
+}
+
 static void testT8StrictGap() {
     std::vector<Triangle> t8Tris = makeT8Scene(16, 20, 42);
     std::string error;
@@ -932,6 +977,7 @@ int main(int argc, char** argv) {
     testReferenceCollapseEnumeration();
     testReplayRefinementCoverage();
     testGroupedReplaySharedSectors();
+    testSpillAwareRefinement();
     std::printf("T8 constructive strict gap\n");
     testT8StrictGap();
     std::printf("validator\n");

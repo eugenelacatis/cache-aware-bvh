@@ -68,6 +68,8 @@ struct ReplayProbe {
     SectorCache cache;
     std::vector<uint32_t> missCount;
     std::vector<uint32_t> sectorCount;
+    std::vector<uint64_t> spillsByParent;
+    uint32_t activeParent = 0;
     uint64_t misses = 0;
     uint64_t nodeVisits = 0;
     uint64_t boxes = 0;
@@ -75,7 +77,8 @@ struct ReplayProbe {
     uint64_t spills = 0;
     int peakStack = 0;
 
-    ReplayProbe(const TreeFile& tree, uint32_t capacity, bool collectReuse, bool compact, bool groupedReplay)
+    ReplayProbe(const TreeFile& tree, uint32_t capacity, bool collectReuse, bool compact, bool groupedReplay,
+                bool attributeSpills = false)
         : grouped(groupedReplay ? groupedReplayLayout(tree) : std::nullopt),
           nodeStart(compact ? 0 : uint32_t(tree.header().nodeOffset / kSectorBytes)),
           nodeSectors(compact ? sizeof(CompactNode4) / kSectorBytes : tree.header().nodeBytes / kSectorBytes),
@@ -85,7 +88,8 @@ struct ReplayProbe {
                       triStart + (grouped ? grouped->triangleSectors : tree.header().triSectorCount)),
           cache(sectorLimit, capacity),
           missCount(collectReuse ? sectorLimit : 0),
-          sectorCount(missCount.size()) {}
+          sectorCount(missCount.size()),
+          spillsByParent(attributeSpills ? tree.header().nodeCount : 0) {}
 
     void block(uint32_t first, uint32_t count) {
         uint32_t missed = 0;
@@ -108,6 +112,7 @@ struct ReplayProbe {
 
     void node(uint32_t index, int children) {
         block(firstSector(index), nodeSectors);
+        if (!spillsByParent.empty()) activeParent = index;
         ++nodeVisits;
         boxes += children;
     }
@@ -143,10 +148,17 @@ struct ReplayProbe {
 };
 
 struct ReplayStack : LocalStack {
+    explicit ReplayStack(ReplayProbe& probe) : probe(probe) {}
+
+    ReplayProbe& probe;
     uint64_t spills = 0;
     int peak = 0;
     void push(uint32_t ref, float entry) {
-        spills += sp >= kShortStack;
+        if (sp >= kShortStack) {
+            ++spills;
+            // Traversal calls probe.node() immediately before the child pushes.
+            if (!probe.spillsByParent.empty()) ++probe.spillsByParent[probe.activeParent];
+        }
         LocalStack::push(ref, entry);
         peak = std::max(peak, sp);
     }
@@ -155,7 +167,7 @@ struct ReplayStack : LocalStack {
 template <class Node>
 bool replayNodes(const TreeFile& tree, const Node* nodes, const std::vector<Ray>& rays, ReplayProbe& probe,
                  const std::vector<Hit>* expected) {
-    ReplayStack stack;
+    ReplayStack stack(probe);
     // Replay twice so the reported costs use a warm cache, as the GPU run does.
     for (int pass = 0; pass < 2; ++pass) {
         for (std::size_t i = 0; i < rays.size(); ++i) {
@@ -172,6 +184,7 @@ bool replayNodes(const TreeFile& tree, const Node* nodes, const std::vector<Ray>
             probe.misses = probe.nodeVisits = probe.boxes = probe.triangles = 0;
             std::fill(probe.missCount.begin(), probe.missCount.end(), 0);
             std::fill(probe.sectorCount.begin(), probe.sectorCount.end(), 0);
+            std::fill(probe.spillsByParent.begin(), probe.spillsByParent.end(), 0);
             stack.spills = 0;
             stack.peak = 0;
         }
@@ -341,16 +354,17 @@ std::vector<std::vector<Edit>> candidates(const TreeFile& tree, const std::vecto
 }
 
 std::vector<std::vector<Edit>> subtreeBatches(const TreeFile& tree, const ReplayProbe& replay,
-                                              uint32_t leafCap, uint32_t limit) {
+                                              uint32_t leafCap, uint32_t limit, uint64_t& rankedSpills) {
     struct Totals {
         uint64_t requests = 0;
         uint64_t misses = 0;
         uint64_t tests = 0;
+        uint64_t spills = 0;
         uint32_t primitives = 0;
         uint32_t nodes = 0;
     };
     struct Parent { uint32_t node = 0; uint32_t slot = 0; };
-    struct Proposal { uint32_t root; uint32_t removedNodes; uint64_t extraTests; double saving; };
+    struct Proposal { uint32_t root; uint32_t removedNodes; uint64_t extraTests; double saving; uint64_t spills; };
 
     const Node4* nodes = tree.nodes<4>();
     const auto count = tree.header().nodeCount;
@@ -369,11 +383,12 @@ std::vector<std::vector<Edit>> subtreeBatches(const TreeFile& tree, const Replay
 
     std::vector<Totals> totals(count);
     std::vector<Proposal> proposals;
+    const bool rankBySpills = !replay.spillsByParent.empty();
     for (auto it = order.rbegin(); it != order.rend(); ++it) {
         const uint32_t node = *it;
         auto& sum = totals[node];
         const uint32_t rootRequests = replay.requests(node);
-        sum = {rootRequests, replay.observedMisses(node), 0, 0, 1};
+        sum = {rootRequests, replay.observedMisses(node), 0, rankBySpills ? replay.spillsByParent[node] : 0, 0, 1};
         for (const uint32_t ref : nodes[node].child) {
             if (refIsEmpty(ref)) break;
             if (refIsLeaf(ref)) {
@@ -388,20 +403,22 @@ std::vector<std::vector<Edit>> subtreeBatches(const TreeFile& tree, const Replay
                 sum.requests += child.requests;
                 sum.misses += child.misses;
                 sum.tests += child.tests;
+                sum.spills += child.spills;
                 sum.primitives += child.primitives;
                 sum.nodes += child.nodes;
             }
         }
-        if (node == 0 || sum.primitives > leafCap) continue;
+        if (node == 0 || sum.primitives > leafCap || (rankBySpills && sum.spills == 0)) continue;
         const uint64_t visits = rootRequests / replay.nodeSectors;
         const uint64_t mergedRequests = visits * replay.modeledLeafSectors(sum.primitives);
         if (mergedRequests > sum.requests) continue;
         const uint64_t mergedTests = visits * sum.primitives;
         const uint64_t extra = mergedTests > sum.tests ? mergedTests - sum.tests : 0;
         const double saving = sum.requests ? double(sum.requests - mergedRequests) * sum.misses / sum.requests : 0;
-        proposals.push_back({node, sum.nodes, extra, saving});
+        proposals.push_back({node, sum.nodes, extra, saving, sum.spills});
     }
-    std::sort(proposals.begin(), proposals.end(), [](const Proposal& a, const Proposal& b) {
+    std::sort(proposals.begin(), proposals.end(), [rankBySpills](const Proposal& a, const Proposal& b) {
+        if (rankBySpills && a.spills != b.spills) return a.spills > b.spills;
         if (a.saving != b.saving) return a.saving > b.saving;
         if (a.removedNodes != b.removedNodes) return a.removedNodes > b.removedNodes;
         if (a.extraTests != b.extraTests) return a.extraTests < b.extraTests;
@@ -420,6 +437,7 @@ std::vector<std::vector<Edit>> subtreeBatches(const TreeFile& tree, const Replay
 
         const auto parent = parents[root];
         edits.push_back({Action::CollapseSubtree, parent.node, parent.slot, 0, proposal.saving});
+        rankedSpills += proposal.spills;
         budget -= proposal.extraTests;
         selected[root] = true;
         for (uint32_t node = root; node && !containsSelected[node]; node = parents[node].node) {
@@ -588,6 +606,10 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         error = "bulk subtree merging requires grouped replay and its own ranking";
         return false;
     }
+    if (options.spillAware && !options.subtreeMergeLimit) {
+        error = "spill-aware ranking requires grouped subtree merging";
+        return false;
+    }
     const bool compact = options.compactReplay || options.groupedReplay;
     std::vector<Hit> referenceHits;
     if (compact || options.batchEdits > 1) {
@@ -613,7 +635,7 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         maxNodeVisits = original.nodeVisits;
         maxBoxes = original.boxes;
         maxTriangles = original.triangles;
-        if (options.subtreeMergeLimit) maxTriangles += maxTriangles / kSubtreeTriangleBudgetDivisor;
+        if (options.subtreeMergeLimit && !options.spillAware) maxTriangles += maxTriangles / kSubtreeTriangleBudgetDivisor;
         maxSpills = original.spills;
         maxStack = original.peakStack;
     }
@@ -622,17 +644,25 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
     outcome.initialMisses = bestMisses;
     outcome.bestMissesBeforeWorkGuard = bestMisses;
     outcome.initialSectors = bestFootprint;
+    outcome.initialSpills = maxSpills;
+    outcome.bestSpillsBeforeWorkGuard = maxSpills;
+    uint64_t bestSpills = maxSpills;
     for (int round = 0; round < 4; ++round) {
-        ReplayProbe observed(tree, capacitySectors, true, compact, options.groupedReplay);
+        ReplayProbe observed(tree, capacitySectors, true, compact, options.groupedReplay, options.spillAware);
         if (!replay(tree, training, observed, compact, options.groupedReplay)) {
             error = "replay could not encode the selected tree";
             return false;
         }
         TreeFile best;
         uint32_t bestEditCount = 0;
+        uint64_t rankedSpills = 0;
         const auto batches = options.subtreeMergeLimit
-            ? subtreeBatches(tree, observed, leafCap, options.subtreeMergeLimit)
+            ? subtreeBatches(tree, observed, leafCap, options.subtreeMergeLimit, rankedSpills)
             : candidates(tree, shortlist(tree, observed, leafCap, options), options.batchEdits);
+        if (options.spillAware && round == 0) {
+            outcome.trainingSpills = observed.spills;
+            outcome.rankedSpills = rankedSpills;
+        }
         for (const auto& edits : batches) {
             ++outcome.candidates;
             TreeFile candidate = editedTree(tree, edits);
@@ -647,18 +677,28 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
                 continue;
             }
             outcome.bestMissesBeforeWorkGuard = std::min(outcome.bestMissesBeforeWorkGuard, cost.misses);
+            outcome.bestSpillsBeforeWorkGuard = std::min(outcome.bestSpillsBeforeWorkGuard, cost.spills);
             const bool reducesFootprintAtEqualTraffic = options.subtreeMergeLimit &&
                 cost.misses == bestMisses && cost.sectorLimit < bestFootprint;
-            if (cost.misses >= bestMisses && !reducesFootprintAtEqualTraffic) {
+            const bool improves = options.spillAware ? cost.spills < bestSpills
+                : cost.misses < bestMisses || reducesFootprintAtEqualTraffic;
+            if (!improves) {
                 ++outcome.noImprovement;
                 continue;
             }
-            if (cost.boxes > maxBoxes || cost.triangles > maxTriangles || cost.spills > maxSpills ||
-                (options.groupedReplay && (cost.nodeVisits > maxNodeVisits || cost.peakStack > maxStack))) {
+            const bool extraMisses = options.spillAware && cost.misses > outcome.initialMisses;
+            const bool extraTriangles = cost.triangles > maxTriangles;
+            const bool extraTraversal = cost.boxes > maxBoxes || cost.spills > maxSpills ||
+                (options.groupedReplay && (cost.nodeVisits > maxNodeVisits || cost.peakStack > maxStack));
+            if (extraMisses || extraTriangles || extraTraversal) {
                 ++outcome.excessiveWork;
+                outcome.geometryGuardFailures += extraMisses;
+                outcome.triangleGuardFailures += extraTriangles;
+                outcome.otherWorkGuardFailures += extraTraversal;
                 continue;
             }
             bestMisses = cost.misses;
+            bestSpills = cost.spills;
             bestFootprint = cost.sectorLimit;
             bestEditCount = static_cast<uint32_t>(edits.size());
             best = std::move(candidate);
@@ -669,6 +709,7 @@ bool refineWide4(TreeFile& tree, const std::vector<Ray>& training, const std::ve
         outcome.edits += bestEditCount;
     }
     outcome.finalMisses = bestMisses;
+    outcome.finalSpills = bestSpills;
     outcome.finalSectors = bestFootprint;
     if (stats) *stats = outcome;
     error.clear();

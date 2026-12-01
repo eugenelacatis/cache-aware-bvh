@@ -9,7 +9,7 @@ int main(int argc, char** argv) {
     if (argc < 7) {
         std::fprintf(stderr, "usage: %s <tree.bvh> <train.rays> <replay.rays> <out.bvh> <cache MiB> <leaf cap>"
                              " [--compact-replay | --grouped-replay] [--observed-ranking] [--batch-edits <1..64>]"
-                             " [--subtree-merge-limit <1..%u>]\n",
+                             " [--subtree-merge-limit <1..%u>] [--spill-aware]\n",
                      argv[0], kMaxSubtreeMergeLimit);
         return EXIT_FAILURE;
     }
@@ -29,6 +29,8 @@ int main(int argc, char** argv) {
             options.groupedReplay = true;
         } else if (flag == "--observed-ranking") {
             options.observedRanking = true;
+        } else if (flag == "--spill-aware") {
+            options.spillAware = true;
         } else if (flag == "--subtree-merge-limit" && i + 1 < argc) {
             const char* value = argv[++i];
             const auto limit = std::strtoul(value, &end, 10);
@@ -78,11 +80,21 @@ int main(int argc, char** argv) {
     if (options.groupedReplay) {
         std::printf("grouped replay: rounds=%u edits=%u selection_misses=%" PRIu64 "->%" PRIu64 "\n",
                     stats.rounds, stats.edits, stats.initialMisses, stats.finalMisses);
-        std::printf("candidates=%u invalid=%u no_miss_improvement=%u excessive_work=%u"
+        std::printf("candidates=%u invalid=%u %s=%u excessive_work=%u"
                     " best_misses_before_work_guard=%" PRIu64 "\n", stats.candidates, stats.invalid,
+                    options.spillAware ? "no_spill_improvement" : "no_miss_improvement",
                     stats.noImprovement, stats.excessiveWork, stats.bestMissesBeforeWorkGuard);
         if (options.subtreeMergeLimit) {
             std::printf("gpu_tree_sectors=%u->%u\n", stats.initialSectors, stats.finalSectors);
+        }
+        if (options.spillAware) {
+            std::printf("selection_overflow_pushes=%" PRIu64 "->%" PRIu64
+                        " training_overflow_pushes=%" PRIu64 " ranked_overflow_pushes=%" PRIu64
+                        " best_overflow_pushes_before_work_guard=%" PRIu64 "\n",
+                        stats.initialSpills, stats.finalSpills, stats.trainingSpills, stats.rankedSpills,
+                        stats.bestSpillsBeforeWorkGuard);
+            std::printf("geometry_guard_failures=%u triangle_guard_failures=%u other_work_guard_failures=%u\n",
+                        stats.geometryGuardFailures, stats.triangleGuardFailures, stats.otherWorkGuardFailures);
         }
     }
 }

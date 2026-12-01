@@ -64,6 +64,7 @@ class Variant:
     grouped_refine: bool = False
     subtree_merge_limit: int = 0
     refine_leaf_cap: int | None = None
+    spill_aware: bool = False
     leaf_order: str = "spatial"
     leaf_order_tile: int = LEAF_GROUP_WINDOW
 
@@ -84,7 +85,7 @@ class Variant:
     def refinement_start_settings(self):
         return replace(self.build_settings(), refine_mib=None, compact_refine=False,
                        grouped_refine=False, batch_edits=1, subtree_merge_limit=0,
-                       refine_leaf_cap=None)
+                       refine_leaf_cap=None, spill_aware=False)
 
 
 def run(*command):
@@ -351,6 +352,8 @@ def reuse_trees(args, base, base_sha, work, report):
         if (matching_reuse and all(key in inputs for key in REUSE_SAMPLE_FIELDS) and
                 any(variant.uses_sa_reuse() for variant in missing)):
             training_inputs.update(saved_reuse)
+        if matching_refine and any(variant.grouped_refine for variant in missing):
+            training_inputs["grouped_refine_samples"] = refine_samples
         new_times, new_inputs = build_trees(args, base, work, missing, pinned_inputs=training_inputs,
                                            shared_starts=shared_starts)
         build_time.update(new_times)
@@ -476,6 +479,8 @@ def build_trees(args, base, work, variants, pinned_inputs=None, shared_starts=No
                 replay_flags.extend(("--batch-edits", str(variant.batch_edits)))
             if variant.subtree_merge_limit:
                 replay_flags.extend(("--subtree-merge-limit", str(variant.subtree_merge_limit)))
+            if variant.spill_aware:
+                replay_flags.append("--spill-aware")
             refine_cap = variant.cap if variant.refine_leaf_cap is None else variant.refine_leaf_cap
             output = run(args.bin / "bvhrefine", start, ranking_rays, selection_rays, ordered_input,
                          str(variant.refine_mib), str(refine_cap), *replay_flags)
@@ -711,6 +716,10 @@ def main():
                 parser.error(f"{variant.name}: refine_leaf_cap must be an integer between 1 and 15")
             if (variant.subtree_merge_limit or variant.refine_leaf_cap is not None) and not variant.grouped_refine:
                 parser.error(f"{variant.name}: subtree_merge_limit and refine_leaf_cap require grouped replay")
+            if type(variant.spill_aware) is not bool:
+                parser.error(f"{variant.name}: spill_aware must be a boolean")
+            if variant.spill_aware and not (variant.grouped_refine and variant.subtree_merge_limit):
+                parser.error(f"{variant.name}: spill-aware ranking requires grouped subtree merging")
             if variant.refine_mib is not None and variant.compact_cost and not (variant.compact_refine or
                                                                                variant.grouped_refine):
                 parser.error("FP32 replay requires a full-precision starting build")

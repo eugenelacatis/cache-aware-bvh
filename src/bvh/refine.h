@@ -14,6 +14,8 @@ struct RefineOptions {
     bool observedRanking = false;
     // Whole-subtree replacements per proposed batch. Zero uses local search.
     uint32_t subtreeMergeLimit = 0;
+    // Rank subtree merges by overflow pushes removed under grouped replay.
+    bool spillAware = false;
 };
 
 struct RefineStats {
@@ -28,6 +30,14 @@ struct RefineStats {
     uint32_t invalid = 0;
     uint32_t noImprovement = 0;
     uint32_t excessiveWork = 0;
+    uint64_t initialSpills = 0;
+    uint64_t finalSpills = 0;
+    uint64_t bestSpillsBeforeWorkGuard = 0;
+    uint32_t geometryGuardFailures = 0;
+    uint32_t triangleGuardFailures = 0;
+    uint32_t otherWorkGuardFailures = 0;
+    uint64_t trainingSpills = 0;
+    uint64_t rankedSpills = 0;  // Pushes attributed to the first training batch's disjoint subtrees.
 };
 
 // Refines a 4-wide build with a bounded local search. The two ray samples

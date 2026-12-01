@@ -1,0 +1,9 @@
+{
+  "base_manifest": "../../results/rtx5070-bvh4-subtree-refine/run.json",
+  "variants": [
+    {"from": "msah_sa_8"},
+    {"from": "msah_grouped_bfs"},
+    {"from": "mem_grouped_subtree24"},
+    {"from": "mem_grouped_subtree24", "name": "mem_grouped_spill24", "spill_aware": true}
+  ]
+}

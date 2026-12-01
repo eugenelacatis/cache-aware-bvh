@@ -16,6 +16,7 @@ passes=${CUDA_LEAF_PASSES:-1}
 cross_passes=${CUDA_LEAF_CROSS_PASSES:-0}
 treelet_passes=${CUDA_LEAF_TREELET_PASSES:-0}
 merge_passes=${CUDA_LEAF_MERGE_PASSES:-0}
+split_passes=${CUDA_LEAF_SPLIT_PASSES:-0}
 merge_boxes_per_triangle=${CUDA_LEAF_MERGE_BOXES_PER_TRIANGLE:-4}
 placement_passes=${CUDA_LEAF_PLACEMENT_PASSES:-0}
 placement_reuse=${CUDA_LEAF_PLACEMENT_REUSE_GROUPS:-4}
@@ -29,13 +30,14 @@ if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; f
 [[ $cross_passes =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $treelet_passes =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $merge_passes =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $split_passes =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $merge_boxes_per_triangle =~ ^[1-9][0-9]*$ ]]
 [[ $placement_passes =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $placement_reuse =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $placement_tile =~ ^[1-9][0-9]*$ ]]
 [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
-if (( merge_passes > 0 || placement_passes > 0 || treelet_passes > 0 )) && [[ $layout_first != true ]]; then
-    printf 'Merge, placement, and treelet arms require a layout-first or primary benchmark mode\n' >&2
+if (( merge_passes > 0 || split_passes > 0 || placement_passes > 0 || treelet_passes > 0 )) && [[ $layout_first != true ]]; then
+    printf 'Merge, split, placement, and treelet arms require a layout-first or primary benchmark mode\n' >&2
     exit 2
 fi
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
@@ -103,6 +105,7 @@ if [[ $mode == layout-first ]]; then
     experiments=()
     if [[ $score_neighbors == true ]]; then experiments+=(sector_neighbors); fi
     if (( merge_passes > 0 )); then experiments+=(sector_merged); fi
+    if (( split_passes > 0 )); then experiments+=(sector_split); fi
     if (( placement_passes > 0 )); then experiments+=(sector_placed); fi
     if (( treelet_passes > 0 )); then experiments+=(sector_treelet); fi
     if [[ $hot_pack == true ]]; then experiments+=(sector_hot); fi
@@ -117,6 +120,7 @@ elif [[ $layout_first == true ]]; then
         sector_repartition|sector_cold) ;;
         sector_neighbors) [[ $score_neighbors == true ]] ;;
         sector_merged) (( merge_passes > 0 )) ;;
+        sector_split) (( split_passes > 0 )) ;;
         sector_placed) (( placement_passes > 0 )) ;;
         sector_treelet) (( treelet_passes > 0 )) ;;
         sector_hot) [[ $hot_pack == true ]] ;;
@@ -124,7 +128,7 @@ elif [[ $layout_first == true ]]; then
     esac
     arms=(msah msah_sector)
     case $full_arm in
-        sector_placed|sector_treelet|sector_hot) arms+=(sector_cold) ;;
+        sector_split|sector_placed|sector_treelet|sector_hot) arms+=(sector_cold) ;;
     esac
     arms+=("$full_arm")
 fi
@@ -153,7 +157,7 @@ jq -n \
     --argjson warmups "$warmups" --argjson launches "$launches" --argjson profile_warmups "$profile_warmups" \
     --argjson profile_launches "$profile_launches" \
     --argjson passes "$passes" --argjson cross_passes "$cross_passes" --argjson merge_passes "$merge_passes" \
-    --argjson treelet_passes "$treelet_passes" \
+    --argjson treelet_passes "$treelet_passes" --argjson split_passes "$split_passes" \
     --argjson merge_boxes_per_triangle "$merge_boxes_per_triangle" \
     --argjson placement_passes "$placement_passes" --argjson placement_reuse "$placement_reuse" \
     --argjson placement_tile "$placement_tile" \
@@ -165,7 +169,7 @@ jq -n \
       profile_warmups:$profile_warmups,profile_launches:$profile_launches,
       vary_leaf_counts:$vary_counts,repartition_passes:$passes,
       cross_parent_passes:$cross_passes,merge_passes:$merge_passes,merge_boxes_per_triangle:$merge_boxes_per_triangle,
-      treelet_passes:$treelet_passes,
+      treelet_passes:$treelet_passes,split_passes:$split_passes,
       placement_passes:$placement_passes,placement_reuse_groups:$placement_reuse,placement_tile_leaves:$placement_tile,
       hot_pack:$hot_pack,
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
@@ -244,9 +248,8 @@ PY
             sector_merged)
                 groups=0
                 options+=(--merge-passes "$merge_passes" --merge-boxes-per-triangle "$merge_boxes_per_triangle")
-                edited_tree="$job/$variant-unordered.bvh"
-                ordered_tree="$job/$variant.bvh"
                 ;;
+            sector_split) groups=0; options+=(--split-passes "$split_passes") ;;
             sector_placed)
                 groups=0
                 options+=("${placement_flags[@]}")
@@ -254,9 +257,13 @@ PY
             sector_treelet) groups=0; options+=(--treelet-passes "$treelet_passes") ;;
             sector_hot) groups=0; options+=(--pack-hot-leaves "${placement_flags[@]}") ;;
         esac
+        if [[ $variant == sector_merged || $variant == sector_split ]]; then
+            edited_tree="$job/$variant-unordered.bvh"
+            ordered_tree="$job/$variant.bvh"
+        fi
         "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$edited_tree" --reuse-groups "$groups" "${options[@]}" \
             | tee "$report/$variant.log"
-        if [[ $layout_first == true && $variant != sector_merged ]]; then continue; fi
+        if [[ $layout_first == true && $edited_tree == "$job/$variant.bvh" ]]; then continue; fi
         "$trace_bin/tracedump" "$edited_tree" "$ranking" "$job/$variant-ranking.trace" closest >"$job/$variant-trace.log"
         "$trace_bin/tracedump" "$edited_tree" "$selection" "$job/$variant-selection.trace" closest >>"$job/$variant-trace.log"
         python3 "$layout" "$edited_tree" "$job/$variant-ranking.trace" "$ordered_tree" \

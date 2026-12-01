@@ -22,13 +22,14 @@
 #include "bvh_io.h"
 #include "cuda_check.h"
 #include "leaf_placement.cuh"
+#include "leaf_split.cuh"
 #include "leaf_treelet.cuh"
 
 namespace {
 
 using namespace leaf_repartition;
 
-enum class EditPass { Siblings, Merge, CrossParent };
+enum class EditPass { Siblings, Merge, CrossParent, Split };
 
 template <class T> T* deviceData(thrust::device_vector<T>& storage) {
     return thrust::raw_pointer_cast(storage.data());
@@ -180,6 +181,21 @@ std::vector<Pair> collectPairs(const TreeFile& tree, const std::vector<Node4>& p
         eligible[leftNode] = eligible[rightNode] = 1;
     };
     for (uint32_t i = 0; i < h.nodeCount; ++i) {
+        if (pass == EditPass::Split) {
+            uint8_t spare = 0;
+            while (spare < 4 && !refIsEmpty(nodes[i].child[spare])) ++spare;
+            if (spare == 4) continue;
+            for (uint8_t slot = 0; slot < spare; ++slot) {
+                const uint32_t ref = nodes[i].child[slot];
+                if (!editable(ref) || refLeafCount(ref) < 3) continue;
+                const auto packedRef = packed[i].child[slot];
+                const auto [first, end] = packedSectorRange(packedRef);
+                pairs.push_back({i, i, i, packedLeafIndex(packedRef), UINT32_MAX, slot, spare, 0, 0,
+                                 static_cast<uint8_t>(end - first), 0, 0});
+                eligible[i] = 1;
+            }
+            continue;
+        }
         if (pass == EditPass::Merge) {
             if (i == 0 || refIsEmpty(nodes[i].child[1])) continue;
             uint32_t triangles = 0;
@@ -262,8 +278,17 @@ void inlineLeafNodes(std::vector<Node4>& nodes, const std::vector<uint32_t>& inl
     compactNodeIndices(nodes, removed);
 }
 
+double boxArea(const Box& box) {
+    const double x = double(box.hi[0]) - box.lo[0];
+    const double y = double(box.hi[1]) - box.lo[1];
+    const double z = double(box.hi[2]) - box.lo[2];
+    return 2.0 * (x * y + y * z + z * x);
+}
+
 uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::vector<uint32_t>& jobs,
-                    const thrust::host_vector<LeafEdit>& edits, bool merging) {
+                    const thrust::host_vector<LeafEdit>& edits, EditPass pass) {
+    const bool merging = pass == EditPass::Merge;
+    const bool splitting = pass == EditPass::Split;
     const auto header = tree.header();
     const auto* original = tree.nodes<4>();
     std::vector<Node4> nodes(original, original + header.nodeCount);
@@ -271,6 +296,8 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
         uint32_t reference;
         const Triangle* triangles;
         uint32_t count;
+        uint32_t* splitRef = nullptr;
+        uint32_t splitCount = 0;
     };
     std::vector<Replacement> replacements;
     replacements.reserve(2 * jobs.size());
@@ -287,7 +314,16 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
             inlined[pair.leftNode] = leftNode.child[pair.left];
             continue;
         }
-        replacements.push_back({rightNode.child[pair.right], edit.triangles + edit.leftCount, edit.rightCount});
+        if (splitting) {
+            replacements.back().splitRef = &rightNode.child[pair.right];
+            replacements.back().splitCount = edit.rightCount;
+            const double area = boxArea(leftNode.box[pair.left]);
+            const double probability = leftNode.p[pair.left];
+            leftNode.p[pair.left] = area > 0 ? probability * boxArea(edit.leftBounds) / area : probability;
+            rightNode.p[pair.right] = area > 0 ? probability * boxArea(edit.rightBounds) / area : probability;
+        } else {
+            replacements.push_back({rightNode.child[pair.right], edit.triangles + edit.leftCount, edit.rightCount});
+        }
         leftNode.box[pair.left] = edit.leftBounds;
         rightNode.box[pair.right] = edit.rightBounds;
     }
@@ -320,6 +356,13 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
 
     std::vector<unsigned char> triangles;
     triangles.reserve(std::size_t(header.triSectorCount) * kSectorBytes);
+    auto appendLeaf = [&](const Triangle* source, uint32_t count) {
+        const std::size_t start = triangles.size();
+        if (start / kSectorBytes > kMaxLeafSector) throw std::runtime_error("repartitioned leaves exceed offset range");
+        triangles.resize(start + std::size_t(leafSectors(count)) * kSectorBytes, 0);
+        std::memcpy(triangles.data() + start, source, count * sizeof(Triangle));
+        return makeLeafRef(static_cast<uint32_t>(start / kSectorBytes), count);
+    };
     uint32_t previous = kEmptyRef, destination = kEmptyRef;
     for (auto* ref : leaves) {
         if (*ref != previous) {
@@ -328,11 +371,8 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
             const bool changed = edit != replacements.end() && edit->reference == *ref;
             const auto* source = changed ? edit->triangles : leafTriangles(tree.triSection(), *ref);
             const uint32_t count = changed ? edit->count : refLeafCount(*ref);
-            const std::size_t start = triangles.size();
-            if (start / kSectorBytes > kMaxLeafSector) throw std::runtime_error("repartitioned leaves exceed offset range");
-            triangles.resize(start + std::size_t(leafSectors(count)) * kSectorBytes, 0);
-            std::memcpy(triangles.data() + start, source, count * sizeof(Triangle));
-            destination = makeLeafRef(static_cast<uint32_t>(start / kSectorBytes), count);
+            destination = appendLeaf(source, count);
+            if (changed && edit->splitRef) *edit->splitRef = appendLeaf(source + count, edit->splitCount);
             previous = *ref;
         }
         *ref = destination;
@@ -342,13 +382,38 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
     return resized;
 }
 
+ReplayWork replaySplitWork(Box sceneBox, const thrust::device_vector<CompactNode4>& nodes,
+                           const thrust::device_vector<unsigned char>& payload, const Sample& sample) {
+    const auto count = static_cast<uint32_t>(sample.rays.size());
+    thrust::device_vector<ReplayWork> work(1);
+    measureSplitWork<<<(count + kTraceThreads - 1) / kTraceThreads, kTraceThreads>>>(
+        deviceData(nodes), deviceData(payload), sceneBox, deviceData(sample.rays), count, deviceData(work));
+    CUDA_CHECK(cudaGetLastError());
+    return work[0];
+}
+
+ReplayWork replaySplitWork(const TreeFile& tree, const Sample& sample) {
+    const auto& header = tree.header();
+    const auto* nodes = tree.nodes<4>();
+    std::vector<Node4> packed(nodes, nodes + header.nodeCount);
+    std::vector<unsigned char> payload;
+    if (!packTriangleLeaves<DenseTriangle>(packed, tree.triSection(), std::size_t(header.triSectorCount) * kSectorBytes,
+                                          payload, true)) throw std::runtime_error("cannot map the split leaf layout");
+    std::vector<CompactNode4> compact(packed.size());
+    for (std::size_t i = 0; i < packed.size(); ++i) {
+        if (!encodeNode(packed[i], compact[i])) throw std::runtime_error("cannot encode split node bounds");
+    }
+    return replaySplitWork(header.sceneBox, thrust::device_vector<CompactNode4>(compact.begin(), compact.end()),
+                           thrust::device_vector<unsigned char>(payload.begin(), payload.end()), sample);
+}
 bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
                  uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, EditPass pass,
                  bool scoreNeighbors, bool vertexCost, uint32_t boxesPerTriangle = 4) {
     const auto started = std::chrono::steady_clock::now();
     const bool merging = pass == EditPass::Merge;
+    const bool splitting = pass == EditPass::Split;
     const bool crossParents = pass == EditPass::CrossParent;
-    const bool packedVisits = scoreNeighbors || merging;
+    const bool packedVisits = scoreNeighbors || merging || splitting;
     const auto& h = tree.header();
     const auto* diskNodes = tree.nodes<4>();
     const auto triangleBytes = std::size_t(h.triSectorCount) * kSectorBytes;
@@ -371,11 +436,23 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
             std::transform(neighbors.begin(), neighbors.end(), observedLeaves.begin(), [](BoundaryNeighbors boundary) {
                 return boundary.previous != UINT32_MAX || boundary.next != UINT32_MAX;
             });
-        } else if (merging) {
+        } else if (merging || splitting) {
             observedLeaves.resize(packedTriangles.size() / sizeof(DenseTriangle));
             for (const Pair& candidate : pairs) {
+                if (splitting) {
+                    observedLeaves[candidate.leftPackedLeaf] = 1;
+                    continue;
+                }
                 for (const uint32_t ref : packedNodes[candidate.leftNode].child) {
                     if (!refIsEmpty(ref)) observedLeaves[packedLeafIndex(ref)] = 1;
+                }
+            }
+            if (splitting) {
+                const auto boundaries = collectBoundaryNeighbors(packedNodes, packedTriangles.size());
+                for (Pair& pair : pairs) {
+                    // Assume that both shared boundary sectors would still be read by their neighbors.
+                    const auto [previous, next] = boundaries[pair.leftPackedLeaf];
+                    pair.leftSectors -= (previous != UINT32_MAX) + (next != UINT32_MAX);
                 }
             }
         }
@@ -387,7 +464,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         }
     }
     if (pairs.empty()) {
-        std::printf("cross_parents=%u merge=%u pairs=0 applied=0\n", crossParents, merging);
+        std::printf("cross_parents=%u merge=%u split=%u pairs=0 applied=0\n", crossParents, merging, splitting);
         return false;
     }
     if (pairs.size() > INT32_MAX) throw std::runtime_error("too many leaf pairs for a CUDA launch");
@@ -413,6 +490,9 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         rankMerges<<<mergeBlocks, kRankThreads>>>(deviceData(devicePairs), blocks, deviceData(compact),
             training.view(), selection.view(), reuseGroups, minVisits, boxesPerTriangle,
             deviceData(accepted), deviceData(winners));
+    } else if (splitting) {
+        rankSplits<<<blocks, kRankThreads>>>(deviceData(devicePairs), deviceData(nodes), deviceData(triangles),
+            training.view(), selection.view(), reuseGroups, minVisits, deviceData(accepted), deviceData(winners));
     } else {
         auto rank = scoreNeighbors ? rankPairs<true> : rankPairs<false>;
         rank<<<blocks, kRankThreads>>>(deviceData(devicePairs), deviceData(compact), deviceData(nodes), deviceData(triangles),
@@ -469,27 +549,41 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         }
         CUDA_CHECK(cudaGetLastError());
         const thrust::host_vector<LeafEdit> result = edits;
-        resized = writeEdits(tree, pairs, jobs, result, merging);
+        if (splitting) {
+            TreeFile staged = tree;
+            resized = writeEdits(staged, pairs, jobs, result, pass);
+            const ReplayWork before = replaySplitWork(h.sceneBox, compact, devicePacked, selection);
+            const ReplayWork after = replaySplitWork(staged, selection);
+            const bool keep = after.spills <= before.spills && after.triangles < before.triangles &&
+                              after.boxes + after.triangles <= before.boxes + before.triangles;
+            std::printf("split_replay=%s jobs=%zu boxes=%llu->%llu triangles=%llu->%llu spills=%llu->%llu\n",
+                        keep ? "accepted" : "rejected", jobs.size(), before.boxes, after.boxes,
+                        before.triangles, after.triangles, before.spills, after.spills);
+            if (keep) {
+                tree = std::move(staged);
+            } else {
+                jobs.clear();
+                resized = 0;
+                savedSectors = 0;
+                savedTriangleTests = 0;
+            }
+        } else {
+            resized = writeEdits(tree, pairs, jobs, result, pass);
+        }
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    std::printf("cross_parents=%u merge=%u score_packed_neighbors=%u vertex_payload_cost=%u pairs=%zu "
+    std::printf("cross_parents=%u merge=%u split=%u score_packed_neighbors=%u vertex_payload_cost=%u pairs=%zu "
                 "ranking_visits=%zu selection_visits=%zu "
                 "ranking_leaf_visits=%zu selection_leaf_visits=%zu applied=%zu conflicts_skipped=%u "
                 "resized_pairs=%u removed_nodes=%zu reuse_groups=%u "
                 "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIi64 " "
                 "modeled_vertex_payload_bytes_saved=%" PRIu64 " seconds=%.3f\n",
-                crossParents, merging, scoreNeighbors, vertexCost, pairs.size(), training.keys.size(), selection.keys.size(),
+                crossParents, merging, splitting, scoreNeighbors, vertexCost, pairs.size(),
+                training.keys.size(), selection.keys.size(),
                 training.leafGroups.size(), selection.leafGroups.size(), jobs.size(), conflictsSkipped, resized,
                 merging ? jobs.size() : 0, reuseGroups,
                 savedSectors, savedTriangleTests, savedPayloadBytes, seconds);
     return !jobs.empty();
-}
-
-double boxArea(const Box& box) {
-    const double x = double(box.hi[0]) - box.lo[0];
-    const double y = double(box.hi[1]) - box.lo[1];
-    const double z = double(box.hi[2]) - box.lo[2];
-    return 2.0 * (x * y + y * z + z * x);
 }
 
 bool refineTreelets(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
@@ -742,7 +836,7 @@ int main(int argc, char** argv) {
     if (argc < 5) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
-                             "[--merge-passes N] [--merge-boxes-per-triangle N] [--vary-leaf-counts] "
+                             "[--merge-passes N] [--merge-boxes-per-triangle N] [--split-passes N] [--vary-leaf-counts] "
                              "[--score-packed-neighbors|--vertex-payload-cost] [--treelet-passes N] [--pack-hot-leaves] "
                              "[--sector-placement-passes N] [--placement-reuse-groups N] [--placement-tile-leaves N]\n", argv[0]);
         return EXIT_FAILURE;
@@ -750,7 +844,7 @@ int main(int argc, char** argv) {
     try {
         uint32_t reuseGroups = 64, minVisits = 8, passes = 1, crossParentPasses = 0, mergePasses = 0, boxesPerTriangle = 4;
         uint32_t placementPasses = 0, placementReuse = 4;
-        uint32_t treeletPasses = 0;
+        uint32_t treeletPasses = 0, splitPasses = 0;
         uint32_t placementTile = kGroupedDenseWindow;
         bool varyLeafCounts = false, scoreNeighbors = false, vertexCost = false, hotPacking = false;
         for (int i = 5; i < argc; ++i) {
@@ -783,6 +877,7 @@ int main(int argc, char** argv) {
             else if (option == "--passes") passes = number;
             else if (option == "--cross-parent-passes") crossParentPasses = number;
             else if (option == "--merge-passes") mergePasses = number;
+            else if (option == "--split-passes") splitPasses = number;
             else if (option == "--merge-boxes-per-triangle" && number > 0) boxesPerTriangle = number;
             else if (option == "--treelet-passes") treeletPasses = number;
             else if (option == "--sector-placement-passes") placementPasses = number;
@@ -792,8 +887,8 @@ int main(int argc, char** argv) {
             else throw std::runtime_error("unknown option or invalid count");
         }
 
-        if (passes == 0 && crossParentPasses == 0 && mergePasses == 0 && placementPasses == 0 && treeletPasses == 0 &&
-            !hotPacking) {
+        if (passes == 0 && crossParentPasses == 0 && mergePasses == 0 && splitPasses == 0 && placementPasses == 0 &&
+            treeletPasses == 0 && !hotPacking) {
             throw std::runtime_error("at least one CUDA refinement pass is required");
         }
         if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
@@ -825,6 +920,9 @@ int main(int argc, char** argv) {
         for (uint32_t pass = 0; pass < mergePasses; ++pass) {
             if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Merge, false, false,
                              boxesPerTriangle)) break;
+        }
+        for (uint32_t pass = 0; pass < splitPasses; ++pass) {
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Split, false, false)) break;
         }
         for (uint32_t pass = 0; pass < treeletPasses; ++pass) {
             if (!refineTreelets(tree, ranking, selection, reuseGroups, minVisits)) break;

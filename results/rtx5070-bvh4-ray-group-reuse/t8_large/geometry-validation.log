@@ -1,0 +1,4 @@
+build/bvh4-ray-group-reuse/matched-work/rtx5070-bvh4-ray-group-reuse/t8_large/msah_grouped_bfs.bvh: 86016 unique primitives match the binary base and fit their bounds
+build/bvh4-ray-group-reuse/matched-work/rtx5070-bvh4-ray-group-reuse/t8_large/mem_grouped_tau.bvh: 86016 unique primitives match the binary base and fit their bounds
+build/bvh4-ray-group-reuse/matched-work/rtx5070-bvh4-ray-group-reuse/t8_large/mem_grouped_ray32_w025.bvh: 86016 unique primitives match the binary base and fit their bounds
+build/bvh4-ray-group-reuse/matched-work/rtx5070-bvh4-ray-group-reuse/t8_large/mem_grouped_ray32_w05.bvh: 86016 unique primitives match the binary base and fit their bounds

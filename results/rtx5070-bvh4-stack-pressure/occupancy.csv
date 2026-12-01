@@ -1,0 +1,5 @@
+scene,stack_slots,shared_limit_blocks_per_sm,shared_bytes_per_block
+bistro_exterior,12,7,13312
+bistro_exterior,13,7,14336
+bistro_exterior,14,6,15360
+bistro_exterior,16,5,17408

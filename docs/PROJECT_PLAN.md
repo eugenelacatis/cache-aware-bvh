@@ -67,6 +67,8 @@ The [whole-subtree calibration](../results/rtx5070-bvh4-selection-subtree-refine
 
 The [fixed-tree source captures](../results/rtx5070-bvh4-stack-pressure/summary.md) put local accesses at 43–50% of L1 load-sector misses on the grouped MSAH baselines. For the stack-size control, compile `bvhtrace` with `-DCMAKE_CUDA_FLAGS=-DCABVH_TRACE_SHORT_STACK_SLOTS=16` and keep the default 12-slot binary as the reference. Compare identical saved MSAH trees and ray files. This ablation measures shared traversal sensitivity and leaves the builder comparison separate.
 
+The [stack-slot ablations](../results/rtx5070-bvh4-stack-pressure/summary.md) found 6.55% fewer Bistro DRAM reads at 16 slots with a 21.68% slowdown. Fourteen slots saved 3.68% with a 9.15% slowdown. Thirteen slots preserved the seven-block shared-memory limit and met the speed gate on calibration, with only 0.90% fewer Bistro DRAM reads. Retain 12 slots as the reference.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

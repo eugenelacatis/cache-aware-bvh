@@ -33,3 +33,15 @@ With 55 registers and a 464-byte stack frame per thread, the 14-slot kernel allo
 | T8 small | +0.14% | +6.37% |
 | T8 large | −1.97% | +6.03% |
 | Bistro Exterior | −3.68% | +9.15% |
+
+## Fixed-tree comparison at 13 slots
+
+The 13-slot kernel met the 1% calibration timing limit on all three scenes. Its largest DRAM saving was 0.90% on Bistro, with 0.99% fewer local L1 load-sector misses in the separate diagnostic capture. It missed the 3% traffic gate. [Paired measurements](slots13/matched.csv) · [Local L1 diagnostics](slots13/diagnostics.csv) · [Build and input provenance](slots13/run.json)
+
+| Calibration scene | DRAM read change | Kernel-time change |
+| --- | ---: | ---: |
+| T8 small | +0.67% | +0.08% |
+| T8 large | +2.13% | −0.07% |
+| Bistro Exterior | −0.90% | +0.46% |
+
+On the same Bistro launch, Nsight reported shared-memory limits of seven blocks per SM at both 12 and 13 slots, six at 14, and five at 16. The extra slots reduced local misses substantially only at sizes that lowered the block limit. Keep 12 slots as the shared traversal control for this study. [Launch resource counters](occupancy.csv)

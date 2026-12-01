@@ -20,6 +20,7 @@ merge_boxes_per_triangle=${CUDA_LEAF_MERGE_BOXES_PER_TRIANGLE:-4}
 placement_passes=${CUDA_LEAF_PLACEMENT_PASSES:-0}
 placement_reuse=${CUDA_LEAF_PLACEMENT_REUSE_GROUPS:-4}
 placement_tile=${CUDA_LEAF_PLACEMENT_TILE_LEAVES:-64}
+hot_pack=${CUDA_LEAF_HOT_PACK:-false}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -38,6 +39,8 @@ if (( merge_passes > 0 || placement_passes > 0 || treelet_passes > 0 )) && [[ $l
     exit 2
 fi
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
+placement_flags=(--sector-placement-passes "$placement_passes" --placement-reuse-groups "$placement_reuse"
+    --placement-tile-leaves "$placement_tile")
 case $vary_counts in
     true) search_flags+=(--vary-leaf-counts) ;;
     false) ;;
@@ -47,6 +50,11 @@ case $score_neighbors in
     true) [[ $vary_counts == false && $layout_first == true ]] ;;
     false) ;;
     *) printf 'CUDA_LEAF_SCORE_NEIGHBORS must be true or false\n' >&2; exit 2 ;;
+esac
+case $hot_pack in
+    true) [[ $layout_first == true ]] ;;
+    false) ;;
+    *) printf 'CUDA_LEAF_HOT_PACK must be true or false\n' >&2; exit 2 ;;
 esac
 [[ $reuse =~ ^[1-9][0-9]*$ ]]
 cd "$(dirname "$0")/.."
@@ -97,6 +105,7 @@ if [[ $mode == layout-first ]]; then
     if (( merge_passes > 0 )); then experiments+=(sector_merged); fi
     if (( placement_passes > 0 )); then experiments+=(sector_placed); fi
     if (( treelet_passes > 0 )); then experiments+=(sector_treelet); fi
+    if [[ $hot_pack == true ]]; then experiments+=(sector_hot); fi
     if (( ${#experiments[@]} > 0 )); then
         arms=(msah msah_sector sector_cold "${experiments[@]}")
     else
@@ -110,10 +119,13 @@ elif [[ $layout_first == true ]]; then
         sector_merged) (( merge_passes > 0 )) ;;
         sector_placed) (( placement_passes > 0 )) ;;
         sector_treelet) (( treelet_passes > 0 )) ;;
+        sector_hot) [[ $hot_pack == true ]] ;;
         *) printf 'Unknown layout-first arm %s\n' "$full_arm" >&2; exit 2 ;;
     esac
     arms=(msah msah_sector)
-    if [[ $full_arm == sector_placed || $full_arm == sector_treelet ]]; then arms+=(sector_cold); fi
+    case $full_arm in
+        sector_placed|sector_treelet|sector_hot) arms+=(sector_cold) ;;
+    esac
     arms+=("$full_arm")
 fi
 source_work=$(jq -r .work_dir "$reference/run.json")
@@ -145,6 +157,7 @@ jq -n \
     --argjson merge_boxes_per_triangle "$merge_boxes_per_triangle" \
     --argjson placement_passes "$placement_passes" --argjson placement_reuse "$placement_reuse" \
     --argjson placement_tile "$placement_tile" \
+    --argjson hot_pack "$hot_pack" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
@@ -154,6 +167,7 @@ jq -n \
       cross_parent_passes:$cross_passes,merge_passes:$merge_passes,merge_boxes_per_triangle:$merge_boxes_per_triangle,
       treelet_passes:$treelet_passes,
       placement_passes:$placement_passes,placement_reuse_groups:$placement_reuse,placement_tile_leaves:$placement_tile,
+      hot_pack:$hot_pack,
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
@@ -235,10 +249,10 @@ PY
                 ;;
             sector_placed)
                 groups=0
-                options+=(--sector-placement-passes "$placement_passes" --placement-reuse-groups "$placement_reuse"
-                    --placement-tile-leaves "$placement_tile")
+                options+=("${placement_flags[@]}")
                 ;;
             sector_treelet) groups=0; options+=(--treelet-passes "$treelet_passes") ;;
+            sector_hot) groups=0; options+=(--pack-hot-leaves "${placement_flags[@]}") ;;
         esac
         "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$edited_tree" --reuse-groups "$groups" "${options[@]}" \
             | tee "$report/$variant.log"

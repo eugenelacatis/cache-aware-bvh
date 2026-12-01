@@ -13,7 +13,9 @@
 #include <thrust/fill.h>
 #include <thrust/host_vector.h>
 #include <thrust/iterator/zip_iterator.h>
+#include <thrust/reduce.h>
 #include <thrust/scan.h>
+#include <thrust/sequence.h>
 #include <thrust/sort.h>
 #include <thrust/tuple.h>
 
@@ -591,8 +593,64 @@ bool refineTreelets(TreeFile& tree, const std::vector<Ray>& ranking, const std::
     return applied != 0;
 }
 
+bool packHotLeafBlocks(TreeFile& tree, const std::vector<PlacementSlot>& slots,
+                       const thrust::device_vector<PlacementSlot>& deviceSlots,
+                       const thrust::device_vector<BoundaryNeighbors>& neighbors,
+                       const thrust::device_vector<uint32_t>& rankingCharges, const RayVisits& selection) {
+    const auto count = static_cast<uint32_t>(slots.size());
+    const uint32_t blocks = (count + kRankThreads - 1) / kRankThreads;
+    thrust::device_vector<uint32_t> sizeKeys(count), heatKeys(count), destinations(count), sources(count);
+    thrust::sequence(destinations.begin(), destinations.end());
+    thrust::sequence(sources.begin(), sources.end());
+    classifyHotLeaves<<<blocks, kRankThreads>>>(deviceData(deviceSlots), count, deviceData(rankingCharges),
+        deviceData(sizeKeys), deviceData(heatKeys));
+    CUDA_CHECK(cudaGetLastError());
+    // Stable order keeps the existing spatial layout inside each class.
+    // Both permutations share the same leaf sizes in their corresponding slots.
+    thrust::stable_sort_by_key(sizeKeys.begin(), sizeKeys.end(), destinations.begin());
+    thrust::stable_sort_by_key(heatKeys.begin(), heatKeys.end(), sources.begin());
+    thrust::device_vector<uint32_t> assignment(neighbors.size()), before(count), after(count);
+    mapHotSlots<<<blocks, kRankThreads>>>(deviceData(deviceSlots), count, deviceData(destinations),
+        deviceData(sources), deviceData(assignment));
+    CUDA_CHECK(cudaGetLastError());
+    countActiveSectors<<<blocks, kRankThreads>>>(deviceData(deviceSlots), count, deviceData(neighbors),
+        deviceData(assignment), selection, deviceData(before), deviceData(after));
+    CUDA_CHECK(cudaGetLastError());
+    const uint64_t originalFootprint = thrust::reduce(before.begin(), before.end(), uint64_t{0});
+    const uint64_t packedFootprint = thrust::reduce(after.begin(), after.end(), uint64_t{0});
+    std::printf("hot_packing=1 leaves=%u selection_active_sectors_before=%" PRIu64 " selection_active_sectors_after=%" PRIu64,
+                count, originalFootprint, packedFootprint);
+    if (packedFootprint >= originalFootprint) {
+        std::printf(" applied=0\n");
+        return false;
+    }
+
+    const thrust::host_vector<uint32_t> orderedDestinations = destinations;
+    const thrust::host_vector<uint32_t> orderedSources = sources;
+    const auto& header = tree.header();
+    auto* nodes = reinterpret_cast<Node4*>(tree.bytes.data() + header.nodeOffset);
+    auto* triangles = tree.bytes.data() + header.triOffset;
+    const std::vector<Node4> original(nodes, nodes + header.nodeCount);
+    const std::vector<unsigned char> payload(triangles, triangles + std::size_t(header.triSectorCount) * kSectorBytes);
+    uint32_t applied = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (orderedDestinations[i] == orderedSources[i]) continue;
+        const PlacementSlot& source = slots[orderedSources[i]];
+        const PlacementSlot& destination = slots[orderedDestinations[i]];
+        const uint32_t from = original[source.node].child[source.child];
+        const uint32_t to = original[destination.node].child[destination.child];
+        std::memcpy(triangles + uint64_t(refLeafSector(to)) * kSectorBytes,
+                    payload.data() + uint64_t(refLeafSector(from)) * kSectorBytes,
+                    leafSectors(refLeafCount(from)) * kSectorBytes);
+        nodes[source.node].child[source.child] = to;
+        ++applied;
+    }
+    std::printf(" applied=%u\n", applied);
+    return applied != 0;
+}
+
 bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
-                      uint32_t reuseGroups, uint32_t tileLeaves) {
+                      uint32_t reuseGroups, uint32_t tileLeaves, bool hotPacking = false) {
     const auto started = std::chrono::steady_clock::now();
     const auto& header = tree.header();
     const auto* original = tree.nodes<4>();
@@ -643,6 +701,7 @@ bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std
     countLeafCharges<<<(count + kRankThreads - 1) / kRankThreads, kRankThreads>>>(deviceData(deviceSlots), count,
         training.view(), selection.view(), reuseGroups, deviceData(rankingCharges), deviceData(selectionCharges));
     CUDA_CHECK(cudaGetLastError());
+    if (hotPacking) return packHotLeafBlocks(tree, slots, deviceSlots, deviceNeighbors, rankingCharges, selection.view());
     const uint32_t tiles = (count + tileLeaves - 1) / tileLeaves;
     thrust::device_vector<PlacementSwap> swaps(tiles);
     rankPlacement<<<tiles, kRankThreads>>>(deviceData(deviceSlots), count, tileLeaves, deviceData(deviceNeighbors),
@@ -684,7 +743,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
                              "[--merge-passes N] [--merge-boxes-per-triangle N] [--vary-leaf-counts] "
-                             "[--score-packed-neighbors|--vertex-payload-cost] [--treelet-passes N] "
+                             "[--score-packed-neighbors|--vertex-payload-cost] [--treelet-passes N] [--pack-hot-leaves] "
                              "[--sector-placement-passes N] [--placement-reuse-groups N] [--placement-tile-leaves N]\n", argv[0]);
         return EXIT_FAILURE;
     }
@@ -693,7 +752,7 @@ int main(int argc, char** argv) {
         uint32_t placementPasses = 0, placementReuse = 4;
         uint32_t treeletPasses = 0;
         uint32_t placementTile = kGroupedDenseWindow;
-        bool varyLeafCounts = false, scoreNeighbors = false, vertexCost = false;
+        bool varyLeafCounts = false, scoreNeighbors = false, vertexCost = false, hotPacking = false;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
             if (option == "--vary-leaf-counts") {
@@ -706,6 +765,10 @@ int main(int argc, char** argv) {
             }
             if (option == "--vertex-payload-cost") {
                 vertexCost = true;
+                continue;
+            }
+            if (option == "--pack-hot-leaves") {
+                hotPacking = true;
                 continue;
             }
             if (++i >= argc) throw std::runtime_error("missing option value");
@@ -729,7 +792,8 @@ int main(int argc, char** argv) {
             else throw std::runtime_error("unknown option or invalid count");
         }
 
-        if (passes == 0 && crossParentPasses == 0 && mergePasses == 0 && placementPasses == 0 && treeletPasses == 0) {
+        if (passes == 0 && crossParentPasses == 0 && mergePasses == 0 && placementPasses == 0 && treeletPasses == 0 &&
+            !hotPacking) {
             throw std::runtime_error("at least one CUDA refinement pass is required");
         }
         if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
@@ -765,6 +829,7 @@ int main(int argc, char** argv) {
         for (uint32_t pass = 0; pass < treeletPasses; ++pass) {
             if (!refineTreelets(tree, ranking, selection, reuseGroups, minVisits)) break;
         }
+        if (hotPacking) placeLeafSectors(tree, ranking, selection, 0, kGroupedDenseWindow, true);
         for (uint32_t pass = 0; pass < placementPasses; ++pass) {
             if (!placeLeafSectors(tree, ranking, selection, placementReuse, placementTile)) break;
         }

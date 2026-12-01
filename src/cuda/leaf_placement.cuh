@@ -30,6 +30,44 @@ __global__ void countLeafCharges(const PlacementSlot* slots, uint32_t count, Ray
     selectionCharges[leaf] = countCharges(selection.leafGroups, leafVisitRange(selection, leaf), reuseGroups, 1);
 }
 
+__global__ void classifyHotLeaves(const PlacementSlot* slots, uint32_t count, const uint32_t* charges,
+                                  uint32_t* sizeKeys, uint32_t* heatKeys) {
+    const uint32_t index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count) return;
+    const PlacementSlot slot = slots[index];
+    const uint32_t size = 3 * refLeafCount(slot.packed);
+    const uint32_t heat = 2 - min(charges[packedLeafIndex(slot.packed)], 2u);
+    sizeKeys[index] = slot.movable ? size : UINT32_MAX;
+    heatKeys[index] = slot.movable ? size + heat : UINT32_MAX;
+}
+
+__global__ void mapHotSlots(const PlacementSlot* slots, uint32_t count, const uint32_t* destinations,
+                            const uint32_t* sources, uint32_t* assignment) {
+    const uint32_t index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count) return;
+    assignment[packedLeafIndex(slots[destinations[index]].packed)] = packedLeafIndex(slots[sources[index]].packed);
+}
+
+__device__ bool observedLeaf(const RayVisits& sample, uint32_t leaf) {
+    return sample.leafOffsets[leaf] != sample.leafOffsets[leaf + 1];
+}
+
+__global__ void countActiveSectors(const PlacementSlot* slots, uint32_t count, const BoundaryNeighbors* neighbors,
+                                   const uint32_t* assignment, RayVisits sample, uint32_t* before, uint32_t* after) {
+    const uint32_t index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count) return;
+    const uint32_t ref = slots[index].packed;
+    const uint32_t leaf = packedLeafIndex(ref);
+    const uint32_t next = neighbors[leaf].next;
+    const SectorRange range = packedSectorRange(ref);
+    const uint32_t span = range.end - range.first;
+    // Count the union of active 32-byte sectors on the replay sample. Each
+    // boundary has two occupants and is corrected from its first slot only.
+    before[index] = observedLeaf(sample, leaf) ? span - (next != UINT32_MAX && observedLeaf(sample, next)) : 0;
+    after[index] = observedLeaf(sample, assignment[leaf])
+                 ? span - (next != UINT32_MAX && observedLeaf(sample, assignment[next])) : 0;
+}
+
 __device__ int32_t sharedSectorSavings(uint32_t a, uint32_t b, const RayVisits& sample,
                                        uint32_t reuseGroups, const uint32_t* charges) {
     const uint32_t combined = countUnionCharges(sample.leafGroups, leafVisitRange(sample, a),

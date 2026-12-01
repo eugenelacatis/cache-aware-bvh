@@ -1,0 +1,11 @@
+{
+  "base_manifest": "../../results/rtx5070-bvh4-selection-grouped-dense/confirmation.json",
+  "variants": [
+    {"from": "stock_msah4", "name": "msah_sa_8"},
+    {"from": "tuned_msah4", "name": "msah_dense"},
+    {"from": "matched_msah4", "name": "msah_grouped_dfs"},
+    {"from": "matched_msah4", "name": "msah_grouped_bfs", "breadth_first": true},
+    {"from": "finalist", "name": "mem_grouped_dfs"},
+    {"from": "finalist", "name": "mem_grouped_bfs", "breadth_first": true}
+  ]
+}

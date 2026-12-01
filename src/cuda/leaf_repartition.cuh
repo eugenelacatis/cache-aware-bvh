@@ -70,6 +70,12 @@ struct Move {
     uint32_t savedTests = 0;
 };
 
+struct LeafEdit {
+    uint32_t leftCount, rightCount;
+    Box leftBounds, rightBounds;
+    Triangle triangles[2 * kLeafCapacity];
+};
+
 __device__ inline void extend(Box& bounds, const Triangle& triangle) {
     for (int axis = 0; axis < 3; ++axis) {
         bounds.lo[axis] = fminf(bounds.lo[axis], fminf(triangle.v0[axis], fminf(triangle.v1[axis], triangle.v2[axis])));
@@ -165,9 +171,22 @@ __device__ inline bool better(const Move& a, const Move& b) {
     return a.mask < b.mask;
 }
 
+__device__ inline Pair estimateResizedPair(Pair pair, uint32_t originalLeftCount, uint32_t leftCount,
+                                          uint32_t rightCount) {
+    if (leftCount != originalLeftCount) {
+        // The final grouping pass will assign these blocks new addresses.
+        // Until then give each leaf its aligned span without shared sectors.
+        pair.leftSectors = (leftCount * sizeof(DenseTriangle) + kSectorBytes - 1) / kSectorBytes;
+        pair.rightSectors = (rightCount * sizeof(DenseTriangle) + kSectorBytes - 1) / kSectorBytes;
+        pair.sharedSectors = 0;
+    }
+    return pair;
+}
+
 __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const Node4* diskNodes,
                           const unsigned char* triangles, RayVisits training, RayVisits selection,
-                          uint32_t reuseGroups, uint32_t minVisits, Move* accepted, unsigned long long* winner) {
+                          uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts,
+                          Move* accepted, unsigned long long* winner) {
     const Pair pair = pairs[blockIdx.x];
     if (training.offsets[pair.node + 1] - training.offsets[pair.node] < minVisits ||
         selection.offsets[pair.node + 1] - selection.offsets[pair.node] < minVisits) return;
@@ -201,12 +220,20 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
     __syncthreads();
 
     Move best;
-    const uint32_t candidates = count <= 8 ? (1u << count) : leftCount * rightCount;
+    const uint32_t swapCount = leftCount * rightCount;
+    const uint32_t candidates = count <= 8 ? (1u << count) : swapCount + (varyLeafCounts ? count : 0);
     for (uint32_t i = lane; i < candidates; i += blockDim.x) {
-        const uint32_t mask = count <= 8 ? i : original ^ (1u << (i / rightCount)) ^
-            (1u << (leftCount + i % rightCount));
-        if (__popc(mask) != leftCount || mask == original || mask == (all ^ original)) continue;
-        const Score score = scorePair(pair, blockTriangles, mask, all ^ mask,
+        uint32_t mask = i;
+        if (count > 8) {
+            mask = i < swapCount ? original ^ (1u << (i / rightCount)) ^ (1u << (leftCount + i % rightCount))
+                                 : original ^ (1u << (i - swapCount));
+        }
+        const uint32_t newLeftCount = __popc(mask);
+        const uint32_t newRightCount = count - newLeftCount;
+        if (!newLeftCount || !newRightCount || newLeftCount > kLeafCapacity || newRightCount > kLeafCapacity ||
+            (!varyLeafCounts && newLeftCount != leftCount) || mask == original || mask == (all ^ original)) continue;
+        const Pair resized = estimateResizedPair(pair, leftCount, newLeftCount, newRightCount);
+        const Score score = scorePair(resized, blockTriangles, mask, all ^ mask,
                                       projectBounds(fittedBounds(blockTriangles, mask), node),
                                       projectBounds(fittedBounds(blockTriangles, all ^ mask), node), training, reuseGroups);
         if (score.sectors < baselineSectors && score.triangleTests <= baselineTests) {
@@ -233,7 +260,9 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
     if (lane == 0 && best.mask) {
         const Score before = scorePair(pair, blockTriangles, original, all ^ original,
                                        leftBox, rightBox, selection, reuseGroups);
-        const Score after = scorePair(pair, blockTriangles, best.mask, all ^ best.mask,
+        const uint32_t newLeftCount = __popc(best.mask);
+        const Pair resized = estimateResizedPair(pair, leftCount, newLeftCount, count - newLeftCount);
+        const Score after = scorePair(resized, blockTriangles, best.mask, all ^ best.mask,
                                       projectBounds(fittedBounds(blockTriangles, best.mask), node),
                                       projectBounds(fittedBounds(blockTriangles, all ^ best.mask), node),
                                       selection, reuseGroups);
@@ -245,33 +274,35 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
     }
 }
 
-__global__ void applyMoves(const Pair* pairs, const Move* accepted, const unsigned long long* winner,
-                           Node4* nodes, unsigned char* triangles) {
-    const Pair pair = pairs[blockIdx.x];
-    const auto choice = winner[pair.node];
-    if (!choice || uint32_t(choice) != UINT32_MAX - blockIdx.x) return;
-
-    Node4& node = nodes[pair.node];
+__global__ void makeEdits(const Pair* pairs, const Move* accepted, const uint32_t* winners,
+                          const Node4* nodes, const unsigned char* triangles, LeafEdit* edits) {
+    const uint32_t job = winners[blockIdx.x];
+    const Pair pair = pairs[job];
+    const Node4& node = nodes[pair.node];
     const uint32_t leftRef = node.child[pair.left], rightRef = node.child[pair.right];
     const uint32_t leftCount = refLeafCount(leftRef);
     const uint32_t count = leftCount + refLeafCount(rightRef);
-    const uint32_t mask = accepted[blockIdx.x].mask;
+    const uint32_t mask = accepted[job].mask;
     const uint32_t rightMask = ((1u << count) - 1) ^ mask;
-    auto* left = reinterpret_cast<Triangle*>(triangles + uint64_t(refLeafSector(leftRef)) * kSectorBytes);
-    auto* right = reinterpret_cast<Triangle*>(triangles + uint64_t(refLeafSector(rightRef)) * kSectorBytes);
+    const auto* left = leafTriangles(triangles, leftRef);
+    const auto* right = leafTriangles(triangles, rightRef);
     __shared__ Triangle original[2 * kLeafCapacity];
     const uint32_t index = threadIdx.x;
     if (index < count) original[index] = index < leftCount ? left[index] : right[index - leftCount];
     __syncthreads();
+    LeafEdit& edit = edits[blockIdx.x];
+    const uint32_t newLeftCount = __popc(mask);
     if (index == 0) {
-        node.box[pair.left] = fittedBounds(original, mask);
-        node.box[pair.right] = fittedBounds(original, rightMask);
+        edit.leftCount = newLeftCount;
+        edit.rightCount = count - newLeftCount;
+        edit.leftBounds = fittedBounds(original, mask);
+        edit.rightBounds = fittedBounds(original, rightMask);
     }
     if (index < count) {
         const bool goesLeft = mask & (1u << index);
         const uint32_t preceding = (1u << index) - 1;
-        if (goesLeft) left[__popc(preceding & mask)] = original[index];
-        else right[__popc(preceding & rightMask)] = original[index];
+        const uint32_t dest = goesLeft ? __popc(preceding & mask) : newLeftCount + __popc(preceding & rightMask);
+        edit.triangles[dest] = original[index];
     }
 }
 

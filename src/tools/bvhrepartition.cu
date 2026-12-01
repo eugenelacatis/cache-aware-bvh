@@ -2,6 +2,7 @@
 #include <charconv>
 #include <chrono>
 #include <cinttypes>
+#include <cstring>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -116,8 +117,81 @@ std::vector<Pair> collectPairs(const TreeFile& tree, const std::vector<Node4>& p
     return pairs;
 }
 
+uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::vector<uint32_t>& jobs,
+                    const thrust::host_vector<LeafEdit>& edits) {
+    const auto header = tree.header();
+    const auto* original = tree.nodes<4>();
+    std::vector<Node4> nodes(original, original + header.nodeCount);
+    struct Replacement {
+        uint32_t reference;
+        const Triangle* triangles;
+        uint32_t count;
+    };
+    std::vector<Replacement> replacements;
+    replacements.reserve(2 * jobs.size());
+    uint32_t resized = 0;
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+        const Pair& pair = pairs[jobs[i]];
+        const LeafEdit& edit = edits[i];
+        Node4& node = nodes[pair.node];
+        resized += refLeafCount(node.child[pair.left]) != edit.leftCount;
+        replacements.push_back({node.child[pair.left], edit.triangles, edit.leftCount});
+        replacements.push_back({node.child[pair.right], edit.triangles + edit.leftCount, edit.rightCount});
+        node.box[pair.left] = edit.leftBounds;
+        node.box[pair.right] = edit.rightBounds;
+    }
+
+    if (resized == 0) {
+        std::memcpy(tree.bytes.data() + header.nodeOffset, nodes.data(), nodes.size() * sizeof(Node4));
+        for (const auto& item : replacements) {
+            const auto offset = header.triOffset + uint64_t(refLeafSector(item.reference)) * kSectorBytes;
+            std::memcpy(tree.bytes.data() + offset, item.triangles, item.count * sizeof(Triangle));
+        }
+        return 0;
+    }
+
+    // File serialization keeps the original order of leaf blocks. Multiple
+    // references to the same unedited leaf still point to a single block.
+    std::sort(replacements.begin(), replacements.end(), [](const Replacement& a, const Replacement& b) {
+        return a.reference < b.reference;
+    });
+    std::vector<uint32_t*> leaves;
+    for (auto& node : nodes) {
+        for (uint32_t& ref : node.child) {
+            if (refIsLeaf(ref) && !refIsEmpty(ref)) leaves.push_back(&ref);
+        }
+    }
+    std::sort(leaves.begin(), leaves.end(), [](const uint32_t* a, const uint32_t* b) {
+        if (refLeafSector(*a) != refLeafSector(*b)) return refLeafSector(*a) < refLeafSector(*b);
+        return *a < *b;
+    });
+
+    std::vector<unsigned char> triangles;
+    triangles.reserve(std::size_t(header.triSectorCount) * kSectorBytes);
+    uint32_t previous = kEmptyRef, destination = kEmptyRef;
+    for (auto* ref : leaves) {
+        if (*ref != previous) {
+            const auto edit = std::lower_bound(replacements.begin(), replacements.end(), *ref,
+                [](const Replacement& item, uint32_t value) { return item.reference < value; });
+            const bool changed = edit != replacements.end() && edit->reference == *ref;
+            const auto* source = changed ? edit->triangles : leafTriangles(tree.triSection(), *ref);
+            const uint32_t count = changed ? edit->count : refLeafCount(*ref);
+            const std::size_t start = triangles.size();
+            if (start / kSectorBytes > kMaxLeafSector) throw std::runtime_error("repartitioned leaves exceed offset range");
+            triangles.resize(start + std::size_t(leafSectors(count)) * kSectorBytes, 0);
+            std::memcpy(triangles.data() + start, source, count * sizeof(Triangle));
+            destination = makeLeafRef(static_cast<uint32_t>(start / kSectorBytes), count);
+            previous = *ref;
+        }
+        *ref = destination;
+    }
+    tree = makeTree<4>(nodes, triangles, header.triCount, header.sceneBox, static_cast<TreeKind>(header.treeKind),
+                       static_cast<PSource>(header.pSource), header.tau, header.rootP);
+    return resized;
+}
+
 void repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
-                 uint32_t reuseGroups, uint32_t minVisits) {
+                 uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts) {
     const auto started = std::chrono::steady_clock::now();
     const auto& h = tree.header();
     const auto* diskNodes = tree.nodes<4>();
@@ -154,32 +228,34 @@ void repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
     const auto blocks = static_cast<uint32_t>(pairs.size());
     rankPairs<<<blocks, kRankThreads>>>(deviceData(devicePairs), deviceData(compact), deviceData(nodes),
                                       deviceData(triangles), training.view(), selection.view(), reuseGroups, minVisits,
-                                      deviceData(accepted), deviceData(winners));
+                                      varyLeafCounts, deviceData(accepted), deviceData(winners));
     CUDA_CHECK(cudaGetLastError());
     const thrust::host_vector<unsigned long long> choices = winners;
     const thrust::host_vector<Move> selected = accepted;
-    uint32_t applied = 0;
+    std::vector<uint32_t> jobs;
     uint64_t savedSectors = 0, savedTriangleTests = 0;
     for (const auto choice : choices) {
         if (!choice) continue;
-        const auto& move = selected[UINT32_MAX - static_cast<uint32_t>(choice)];
-        ++applied;
+        const uint32_t job = UINT32_MAX - static_cast<uint32_t>(choice);
+        const auto& move = selected[job];
+        jobs.push_back(job);
         savedSectors += move.savedSectors;
         savedTriangleTests += move.savedTests;
     }
-    if (applied) {
-        applyMoves<<<blocks, 32>>>(deviceData(devicePairs), deviceData(accepted), deviceData(winners),
-                                  deviceData(nodes), deviceData(triangles));
+    uint32_t resized = 0;
+    if (!jobs.empty()) {
+        const thrust::device_vector<uint32_t> chosenJobs(jobs.begin(), jobs.end());
+        thrust::device_vector<LeafEdit> edits(jobs.size());
+        makeEdits<<<static_cast<uint32_t>(jobs.size()), 32>>>(deviceData(devicePairs), deviceData(accepted),
+            deviceData(chosenJobs), deviceData(nodes), deviceData(triangles), deviceData(edits));
         CUDA_CHECK(cudaGetLastError());
-        CUDA_CHECK(cudaMemcpy(tree.bytes.data() + h.nodeOffset, deviceData(nodes), h.nodeCount * sizeof(Node4),
-                              cudaMemcpyDeviceToHost));
-        CUDA_CHECK(cudaMemcpy(tree.bytes.data() + h.triOffset, deviceData(triangles), triangleBytes,
-                              cudaMemcpyDeviceToHost));
+        const thrust::host_vector<LeafEdit> result = edits;
+        resized = writeEdits(tree, pairs, jobs, result);
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    std::printf("pairs=%zu ranking_visits=%zu selection_visits=%zu applied=%u reuse_groups=%u "
+    std::printf("pairs=%zu ranking_visits=%zu selection_visits=%zu applied=%zu resized_pairs=%u reuse_groups=%u "
                 "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIu64 " seconds=%.3f\n",
-                pairs.size(), training.keys.size(), selection.keys.size(), applied, reuseGroups,
+                pairs.size(), training.keys.size(), selection.keys.size(), jobs.size(), resized, reuseGroups,
                 savedSectors, savedTriangleTests, seconds);
 }
 
@@ -188,14 +264,20 @@ void repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
 int main(int argc, char** argv) {
     if (argc < 5) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
-                             "[--reuse-groups N] [--min-visits N]\n", argv[0]);
+                             "[--reuse-groups N] [--min-visits N] [--vary-leaf-counts]\n", argv[0]);
         return EXIT_FAILURE;
     }
     try {
         uint32_t reuseGroups = 64, minVisits = 8;
-        for (int i = 5; i < argc; i += 2) {
-            if (i + 1 >= argc) throw std::runtime_error("missing option value");
-            const std::string_view option(argv[i]), value(argv[i + 1]);
+        bool varyLeafCounts = false;
+        for (int i = 5; i < argc; ++i) {
+            const std::string_view option(argv[i]);
+            if (option == "--vary-leaf-counts") {
+                varyLeafCounts = true;
+                continue;
+            }
+            if (++i >= argc) throw std::runtime_error("missing option value");
+            const std::string_view value(argv[i]);
             uint32_t number = 0;
             const auto [last, error] = std::from_chars(value.data(), value.data() + value.size(), number);
             if (error != std::errc{} || last != value.data() + value.size()) {
@@ -218,7 +300,7 @@ int main(int argc, char** argv) {
             std::max(ranking.size(), selection.size()) > UINT32_MAX / (2 * kLeafCapacity * 2)) {
             throw std::runtime_error("expected distinct nonempty samples of the same ray kind within the score range");
         }
-        repartition(tree, ranking, selection, reuseGroups, minVisits);
+        repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts);
         if (!validateTree(tree, error) || !writeTree(argv[4], tree, error)) throw std::runtime_error(error);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

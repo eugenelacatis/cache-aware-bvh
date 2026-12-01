@@ -23,6 +23,12 @@
 namespace {
 
 constexpr int kTraceBlock = 128;
+#ifdef CABVH_TRACE_SHORT_STACK_SLOTS
+constexpr int kTraceShortStack = CABVH_TRACE_SHORT_STACK_SLOTS;
+#else
+constexpr int kTraceShortStack = kShortStack;
+#endif
+static_assert(kTraceShortStack > 0 && kTraceShortStack < kMaxStack);
 
 }  // namespace
 
@@ -30,18 +36,18 @@ template <int W, bool AllHit, class Record, bool LazyStack, class Node>
 __global__ void bvhTraceKernel(const Node* __restrict__ nodes,
                                const unsigned char* __restrict__ triSection, Box sceneBox,
                                const Ray* __restrict__ rays, uint32_t rayCount, Hit* __restrict__ hits) {
-    __shared__ uint32_t sRef[kShortStack * kTraceBlock];
-    __shared__ float sT[kShortStack * kTraceBlock];
+    __shared__ uint32_t sRef[kTraceShortStack * kTraceBlock];
+    __shared__ float sT[kTraceShortStack * kTraceBlock];
 
     const uint32_t i = blockIdx.x * kTraceBlock + threadIdx.x;
     if (i >= rayCount) return;
 
     if constexpr (LazyStack) {
-        LazyShortStack<kShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x};
+        LazyShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x};
         NoProbe probe;
         hits[i] = traverseWithStack<W, AllHit, Record>(nodes, triSection, sceneBox, rays[i], probe, stack);
     } else {
-        ShortStack<kShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
+        ShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
         NoProbe probe;
         hits[i] = traverseWithStack<W, AllHit, Record>(nodes, triSection, sceneBox, rays[i], probe, stack);
     }
@@ -51,19 +57,19 @@ template <int W, bool AllHit, class Record, bool LazyStack, class Node>
 __global__ void bvhCountKernel(const Node* __restrict__ nodes,
                                const unsigned char* __restrict__ triSection, Box sceneBox,
                                const Ray* __restrict__ rays, uint32_t rayCount, RayStats* __restrict__ stats) {
-    __shared__ uint32_t sRef[kShortStack * kTraceBlock];
-    __shared__ float sT[kShortStack * kTraceBlock];
+    __shared__ uint32_t sRef[kTraceShortStack * kTraceBlock];
+    __shared__ float sT[kTraceShortStack * kTraceBlock];
 
     const uint32_t i = blockIdx.x * kTraceBlock + threadIdx.x;
     if (i >= rayCount) return;
 
     if constexpr (LazyStack) {
-        LazyShortStack<kShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x};
+        LazyShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x};
         CountProbe probe;
         traverseWithStack<W, AllHit, Record>(nodes, triSection, sceneBox, rays[i], probe, stack);
         stats[i] = probe.stats;
     } else {
-        ShortStack<kShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
+        ShortStack<kTraceShortStack, kTraceBlock> stack{sRef + threadIdx.x, sT + threadIdx.x, {}, {}, 0};
         CountProbe probe;
         traverseWithStack<W, AllHit, Record>(nodes, triSection, sceneBox, rays[i], probe, stack);
         stats[i] = probe.stats;

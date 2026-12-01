@@ -43,7 +43,9 @@ If the first finalist misses, compare the cache-aware and MSAH compact builds wi
 
 Use `bvhbuild --packed-triangle-cost` in both builders when comparing topologies for the aligned or grouped 40-byte layout. This prices the GPU leaf sector count while retaining the standard disk format. The study records both the file SHA and a traversal-data SHA so metadata changes do not create independent calibration entries for GPU-identical trees.
 
-Build new ablations from the verified compact MSAH settings in `results/rtx5070-bvh4-selection-v2/confirmation.json`. The grouped-triangle recipe inherits these settings by name and keeps a direct compact control. Compare incremental layout changes against that control before retuning the builder. Screening prioritizes candidates that meet the Bistro traffic target and every calibration timing limit. Use `--traffic-target-pct 7` to evaluate a run against the original minimum.
+Carry forward the aligned 40-byte triangles and lazy stack that reduced DRAM reads and kernel time on all three calibration scenes. Confirm the combination against the previous compact MSAH traversal using the saved `104789` trees and fresh seeds `105251`, `105253`, and `105263`. The runner's `--reuse-trees` option verifies the saved trees by checksum and uses them for every arm. `confirm --representation-ablation` checks that all MSAH arms used the same serialized tree before applying the interim traffic and timing criteria. Report the result as a representation gain on fixed MSAH.
+
+The grouped-triangle recipe inherits the measured packed-and-lazy settings and keeps both the compact-only and lazy-only controls. Compare incremental layout changes on the same topology before retuning the builder. Screening prioritizes candidates that meet the Bistro traffic target and every calibration timing limit against equivalently optimized MSAH. Use `--traffic-target-pct 7` to evaluate a run against the original minimum.
 
 ## Original proposal and schedule
 

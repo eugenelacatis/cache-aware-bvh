@@ -10,7 +10,7 @@ import struct
 import subprocess
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from shutil import copyfile
 from pathlib import Path
 
@@ -59,6 +59,10 @@ class Variant:
                                             (self.dense_gpu, "--dense-triangles"),
                                             (self.grouped_dense_gpu, "--grouped-dense-triangles"),
                                             (self.lazy_stack, "--lazy-stack")) if enabled]
+
+    def build_settings(self):
+        return replace(self, name="", compact_gpu=False, packed_gpu=False, dense_gpu=False,
+                       grouped_dense_gpu=False, lazy_stack=False)
 
 
 def run(*command):
@@ -151,24 +155,48 @@ def configured_variants(path):
     return result
 
 
-def prepare(args, source, work, report):
-    work.mkdir()
-    base = source
-    preparation_start = time.perf_counter()
-    if source.suffix == ".obj":
-        base = work / "sah2.bvh"
-        run(args.bin / "bvhbuild", source, base, "--kind", "sah2")
+def reuse_trees(args, base_sha, work, report):
+    manifest = json.loads((args.reuse_trees / "run.json").read_text())
+    previous = [Variant(**item) for item in manifest["variants"]]
+    source_report = args.reuse_trees / work.name
+    inputs = json.loads((source_report / "inputs.json").read_text())
+    if base_sha != inputs["base_sha256"] or args.training_seed != inputs["training_seed"]:
+        raise ValueError(f"scene {work.name} differs from the saved base tree or training seed")
+    source_work = Path(manifest["work_dir"]) / work.name
+    sources = {}
+    for variant in previous:
+        sources.setdefault(variant.build_settings(), variant.name)
+    reused = {}
+    verified = set()
+    with (source_report / "trees.csv").open(newline="") as handle:
+        reader = csv.reader(handle)
+        header = next(reader)
+        rows = dict(zip((variant.name for variant in previous), reader, strict=True))
+    with (report / "trees.csv").open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(header)
+        for variant in args.variants:
+            name = sources.get(variant.build_settings())
+            if name is None:
+                raise ValueError(f"no saved tree matches the build settings for {variant.name}")
+            tree = source_work / f"{name}.bvh"
+            if name not in verified and digest(tree) != inputs["trees_sha256"][name]:
+                raise ValueError(f"saved tree checksum changed: {tree}")
+            verified.add(name)
+            (work / f"{variant.name}.bvh").symlink_to(tree.resolve())
+            reused[variant.name] = str(tree.resolve())
+            writer.writerow(rows[name])
+    return inputs["training_rays_sha256"], reused
+
+
+def build_trees(args, base, work, report):
     train = work / "train.rays"
     trace = work / "train.trace"
-    rays = work / "calibration.rays"
     run(args.bin / "raygen", base, train, "32768", str(args.training_seed), "--kind", "bounce")
     run(args.bin / "tracedump", base, train, trace, "closest")
-    camera = ["--interior"] if work.name in args.camera_interior else []
-    run(args.bin / "raygen", base, rays, str(args.rays), str(args.seed), "--kind", args.ray_kind, *camera)
     replay = work / "replay.rays"
     if any(variant.refine_mib is not None for variant in args.variants):
         run(args.bin / "raygen", base, replay, "32768", "104743", "--kind", "bounce")
-    preparation_time = time.perf_counter() - preparation_start
     build_time = {}
     for variant in args.variants:
         started = time.perf_counter()
@@ -202,15 +230,38 @@ def prepare(args, source, work, report):
             run("python3", REORDER, ordered_input, tree)
         build_time[variant.name] = time.perf_counter() - started
     copyfile(work / "trees.csv", report / "trees.csv")
+    return digest(train), build_time
+
+
+def prepare(args, source, work, report):
+    work.mkdir()
+    base = source
+    preparation_start = time.perf_counter()
+    if source.suffix == ".obj":
+        base = work / "sah2.bvh"
+        run(args.bin / "bvhbuild", source, base, "--kind", "sah2")
+    rays = work / "calibration.rays"
+    camera = ["--interior"] if work.name in args.camera_interior else []
+    run(args.bin / "raygen", base, rays, str(args.rays), str(args.seed), "--kind", args.ray_kind, *camera)
+    base_sha = digest(base)
+    reuse_metadata = {}
+    if args.reuse_trees:
+        training_sha, reused = reuse_trees(args, base_sha, work, report)
+        build_time = dict.fromkeys(reused, 0.0)
+        reuse_metadata["reused_trees"] = reused
+    else:
+        training_sha, build_time = build_trees(args, base, work, report)
+    preparation_time = time.perf_counter() - preparation_start - sum(build_time.values())
     (report / "inputs.json").write_text(json.dumps({
-        "base_tree": str(base.resolve()), "base_sha256": digest(base),
-        "input_sha256": digest(source),
-        "training_rays_sha256": digest(train), "profile_rays_sha256": digest(rays),
+        "base_tree": str(base.resolve()), "base_sha256": base_sha,
+        "input_sha256": base_sha if source == base else digest(source),
+        "training_rays_sha256": training_sha, "profile_rays_sha256": digest(rays),
         "training_seed": args.training_seed, "profile_seed": args.seed,
         "profile_ray_kind": args.ray_kind,
         "preparation_seconds": preparation_time, "build_seconds": build_time,
         "trees_sha256": {variant.name: digest(work / f"{variant.name}.bvh") for variant in args.variants},
         "traversal_sha256": {variant.name: traversal_digest(work / f"{variant.name}.bvh") for variant in args.variants},
+        **reuse_metadata,
     }, indent=2) + "\n")
     if args.verify:
         verify_rays = work / "verify.rays"
@@ -339,6 +390,7 @@ def main():
     parser.add_argument("--camera-interior", action="append", default=[], metavar="SCENE",
                         help="place this scene's camera inside its bounds")
     parser.add_argument("--configurations", type=Path, help="JSON variant list, saved manifest, or baseline recipe")
+    parser.add_argument("--reuse-trees", type=Path, help="use checksum-verified BVHs from a completed run directory")
     args = parser.parse_args()
     if args.rounds < 1 or args.rays < 1 or args.seed == args.training_seed:
         parser.error("use positive rounds and ray count, and different training and profiling seeds")

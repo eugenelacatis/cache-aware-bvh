@@ -1,5 +1,5 @@
 {
-  "base_manifest": "../../results/rtx5070-bvh4-selection-v2/confirmation.json",
+  "base_manifest": "../../results/rtx5070-bvh4-selection-kernel-replay/confirmation.json",
   "variants": [
     {
       "from": "stock_msah4",
@@ -7,28 +7,37 @@
     },
     {
       "from": "tuned_msah4",
-      "name": "msah_compact"
+      "name": "msah_compact",
+      "lazy_stack": false,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
-      "name": "msah_aligned_packed",
-      "packed_gpu": true
+      "name": "msah_compact_lazy",
+      "packed_gpu": false
+    },
+    {
+      "from": "tuned_msah4",
+      "name": "msah_aligned_packed"
     },
     {
       "from": "tuned_msah4",
       "name": "msah_dense",
-      "dense_gpu": true
+      "dense_gpu": true,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
       "name": "msah_grouped",
-      "grouped_dense_gpu": true
+      "grouped_dense_gpu": true,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
       "name": "msah_grouped_box025",
       "grouped_dense_gpu": true,
-      "box_cost": 0.25
+      "box_cost": 0.25,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
@@ -37,7 +46,8 @@
       "tau": "0.01",
       "grouped_dense_gpu": true,
       "node_reuse_only": true,
-      "box_cost": 0.25
+      "box_cost": 0.25,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
@@ -46,14 +56,16 @@
       "tau": "0.1",
       "grouped_dense_gpu": true,
       "node_reuse_only": true,
-      "box_cost": 0.25
+      "box_cost": 0.25,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
       "name": "msah_grouped_physical_cost",
       "compact_cost": true,
       "grouped_dense_gpu": true,
-      "packed_triangle_cost": true
+      "packed_triangle_cost": true,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
@@ -61,7 +73,8 @@
       "compact_cost": true,
       "grouped_dense_gpu": true,
       "packed_triangle_cost": true,
-      "box_cost": 0.25
+      "box_cost": 0.25,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
@@ -72,7 +85,8 @@
       "objective": "mem4",
       "tau": "0.01",
       "box_cost": 0.25,
-      "node_reuse_only": true
+      "node_reuse_only": true,
+      "packed_gpu": false
     },
     {
       "from": "tuned_msah4",
@@ -83,7 +97,8 @@
       "objective": "mem4",
       "tau": "0.1",
       "box_cost": 0.25,
-      "node_reuse_only": true
+      "node_reuse_only": true,
+      "packed_gpu": false
     }
   ]
 }

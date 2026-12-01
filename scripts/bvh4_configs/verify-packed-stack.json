@@ -1,0 +1,10 @@
+{
+  "base_manifest": "../../results/rtx5070-bvh4-selection-v2/confirmation.json",
+  "variants": [
+    {"from": "stock_msah4"},
+    {"from": "sah4"},
+    {"from": "tuned_msah4"},
+    {"from": "tuned_msah4", "name": "matched_msah4", "lazy_stack": true},
+    {"from": "tuned_msah4", "name": "finalist", "lazy_stack": true, "packed_gpu": true}
+  ]
+}

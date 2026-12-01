@@ -292,13 +292,18 @@ def plot_report(results, workloads, output, traffic_target_pct):
         plt.close(fig)
 
 
-def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT):
+def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=INTERIM_TRAFFIC_TARGET_PCT,
+                 representation_ablation=False):
     manifests = matched_run_metadata(directories)
     configurations = [[Variant(**item) for item in manifest["variants"]] for manifest in manifests]
     if any(items != configurations[0] for items in configurations[1:]):
         raise ValueError("confirmation seeds use different frozen configurations")
     for scene in EVALUATION:
         inputs = [scene_metadata(directory, scene) for directory in directories]
+        checksums = inputs[0]["trees_sha256"]
+        if representation_ablation and len({checksums[role] for role in
+                                          ("stock_msah4", "tuned_msah4", "matched_msah4", "finalist")}) != 1:
+            raise ValueError(f"representation ablation changed the serialized MSAH tree for {scene}")
         if set(item["profile_seed"] for item in inputs) != set(seeds):
             raise ValueError(f"confirmation is missing a held-out seed for {scene}")
         if len({item["profile_rays_sha256"] for item in inputs}) != len(seeds):
@@ -360,9 +365,13 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=IN
         "passed": traffic and speed, "traffic_passed": traffic, "speed_passed": speed,
         "traffic_target_pct": traffic_target_pct,
         "confirmation_seeds": seeds,
+        "comparison": "representation_vs_fixed_compact_msah" if representation_ablation else "cache_aware_vs_tuned_msah",
     }, indent=2) + "\n")
     with (output / "summary.md").open("w") as handle:
         handle.write("# RTX 5070 confirmation\n\n")
+        if representation_ablation:
+            handle.write("This ablation measures aligned 40-byte triangles and lazy stack initialization against "
+                         "the fixed compact MSAH baseline. All MSAH variants used byte-identical BVH files.\n\n")
         handle.write(f"The joint target {'passed' if traffic and speed else 'was not met'}. "
                      "Comparisons below use the frozen tuned MSAH baseline. Negative changes are reductions.\n\n")
         handle.write("| Scene | DRAM read change (95% CI) | Kernel-time change (95% CI) |\n"
@@ -412,6 +421,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--confirmation-seeds", nargs=3, type=int, default=CONFIRM_SEEDS)
     parser.add_argument("--traffic-target-pct", type=float, default=INTERIM_TRAFFIC_TARGET_PCT)
+    parser.add_argument("--representation-ablation", action="store_true", help="verify the MSAH tree stays identical")
     parser.add_argument("runs", nargs="+", type=Path)
     args = parser.parse_args()
     if not 0 < args.traffic_target_pct < 100:
@@ -423,7 +433,7 @@ def main():
     else:
         if len(set(args.confirmation_seeds)) != 3 or any(seed <= 0 for seed in args.confirmation_seeds):
             parser.error("confirmation requires three distinct positive seeds")
-        confirmation(args.runs, args.output, args.confirmation_seeds, args.traffic_target_pct)
+        confirmation(args.runs, args.output, args.confirmation_seeds, args.traffic_target_pct, args.representation_ablation)
 
 
 if __name__ == "__main__":

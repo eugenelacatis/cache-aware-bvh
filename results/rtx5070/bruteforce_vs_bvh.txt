@@ -1,0 +1,3 @@
+16384 rays x 86016 triangles in 32.061 ms (0.51 Mrays/s)
+6 hits; 16381 of 16384 rays match CPU traversal exactly; 0 mismatches
+NVIDIA GeForce RTX 5070 | /home/harsha/Developer/cache-aware-bvh/build/bench_work/t8_large_sah2.bvh (sah2, width 2, 10198240 B) | 16384 isotropic rays (closest-hit): 0.037 ms +/- 0.001 ms (446.93 Mrays/s), 6 hits

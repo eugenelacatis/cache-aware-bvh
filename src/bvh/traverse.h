@@ -151,6 +151,17 @@ struct CountProbe {
     HD void leaf(uint32_t ref) { stats.trianglesTested += refLeafCount(ref); }
 };
 
+template <class Probe>
+HD inline auto visitNode(Probe& probe, uint32_t index, int children, float cutoff, int)
+    -> decltype(probe.node(index, children, cutoff)) {
+    return probe.node(index, children, cutoff);
+}
+
+template <class Probe>
+HD inline void visitNode(Probe& probe, uint32_t index, int children, float, long) {
+    probe.node(index, children);
+}
+
 // Plain array stack used on the CPU.
 struct LocalStack {
     uint32_t ref[kMaxStack];
@@ -272,7 +283,7 @@ HD inline Hit traverseWithStack(const Node* nodes, const unsigned char* triSecti
             hitT[j] = t;
             hitRef[j] = node.child[c];
         }
-        probe.node(refNode(ref), children);
+        visitNode(probe, refNode(ref), children, tFar, 0);
         for (int i = 0; i < count; ++i) {  // validateTree guarantees room
             stack.push(hitRef[i], hitT[i]);
         }

@@ -67,3 +67,6 @@ target_compile_options(bruteforce PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
 add_executable(bvhtrace src/tools/bvhtrace.cu)
 target_link_libraries(bvhtrace PRIVATE bvhcore)
 target_compile_options(bvhtrace PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-lineinfo>)
+
+add_executable(bvhrepartition src/tools/bvhrepartition.cu)
+target_link_libraries(bvhrepartition PRIVATE bvhcore)

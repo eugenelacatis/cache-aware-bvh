@@ -1,0 +1,278 @@
+#pragma once
+
+#include <cfloat>
+
+#include "compact_node.h"
+#include "traverse.h"
+
+namespace leaf_repartition {
+
+constexpr int kTraceThreads = 128;
+constexpr int kRankThreads = 128;
+constexpr int kLeafCapacity = 8;
+
+struct Pair {
+    uint32_t node;
+    uint8_t left, right;
+    uint8_t leftSectors, rightSectors, sharedSectors;
+};
+
+struct RayVisits {
+    const Ray* rays;
+    const uint64_t* offsets;
+    const uint64_t* keys;
+    const float* cutoffs;
+};
+
+struct VisitProbe {
+    const uint8_t* eligible;
+    const uint64_t* offsets;
+    uint32_t* counts;
+    uint64_t* keys;
+    float* cutoffs;
+    uint32_t ray;
+
+    HD void node(uint32_t index, int, float cutoff) {
+#ifdef __CUDA_ARCH__
+        if (eligible[index]) {
+            const uint32_t slot = atomicAdd(counts + index, 1u);
+            if (keys) {
+                const uint64_t position = offsets[index] + slot;
+                keys[position] = (uint64_t(index) << 32) | ray;
+                cutoffs[position] = cutoff;
+            }
+        }
+#endif
+    }
+
+    HD void leaf(uint32_t) {}
+};
+
+__global__ void recordVisits(const CompactNode4* nodes, const unsigned char* triangles, Box sceneBox,
+                             const Ray* rays, uint32_t rayCount, VisitProbe probe) {
+    __shared__ uint32_t stackRefs[kShortStack * kTraceThreads];
+    __shared__ float stackDistances[kShortStack * kTraceThreads];
+    const uint32_t ray = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ray >= rayCount) return;
+    probe.ray = ray;
+    LazyShortStack<kShortStack, kTraceThreads> stack(stackRefs + threadIdx.x, stackDistances + threadIdx.x);
+    traverseWithStack<4, false>(nodes, triangles, sceneBox, rays[ray], probe, stack);
+}
+
+struct Score {
+    uint32_t sectors = 0;
+    uint32_t triangleTests = 0;
+};
+
+struct Move {
+    uint32_t mask = 0;
+    uint32_t savedSectors = 0;
+    uint32_t savedTests = 0;
+};
+
+__device__ inline void extend(Box& bounds, const Triangle& triangle) {
+    for (int axis = 0; axis < 3; ++axis) {
+        bounds.lo[axis] = fminf(bounds.lo[axis], fminf(triangle.v0[axis], fminf(triangle.v1[axis], triangle.v2[axis])));
+        bounds.hi[axis] = fmaxf(bounds.hi[axis], fmaxf(triangle.v0[axis], fmaxf(triangle.v1[axis], triangle.v2[axis])));
+    }
+}
+
+__device__ inline Box fittedBounds(const Triangle* triangles, uint32_t selected) {
+    Box bounds{{FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+    while (selected) {
+        extend(bounds, triangles[__ffs(selected) - 1]);
+        selected &= selected - 1;
+    }
+    return bounds;
+}
+
+// Fixed leaf counts preserve the packed sector ranges. Round candidate boxes
+// outward onto the input node's grid for a traversal-cost estimate.
+__device__ inline Box projectBounds(Box bounds, const CompactNode4& grid) {
+    for (int axis = 0; axis < 3; ++axis) {
+        const float origin = grid.origin[axis];
+        const float step = grid.step[axis];
+        int lo = 0;
+        int hi = 0;
+        if (step > 0.0f) {
+            lo = static_cast<int>(fmax(0.0, fmin(255.0, floor((double(bounds.lo[axis]) - origin) / step))));
+            hi = static_cast<int>(fmax(0.0, fmin(255.0, ceil((double(bounds.hi[axis]) - origin) / step))));
+            while (lo > 0 && decodeBound(origin, step, lo) > bounds.lo[axis]) --lo;
+            while (hi < 255 && decodeBound(origin, step, hi) < bounds.hi[axis]) ++hi;
+        }
+        bounds.lo[axis] = fminf(bounds.lo[axis], decodeBound(origin, step, lo));
+        bounds.hi[axis] = fmaxf(bounds.hi[axis], decodeBound(origin, step, hi));
+    }
+    return bounds;
+}
+
+__device__ inline bool hitBefore(const Triangle* triangles, uint32_t mask, const Ray& ray, float cutoff) {
+    while (mask) {
+        float t;
+        if (intersectTriangle(triangles[__ffs(mask) - 1], ray, ray.tmin, cutoff, t)) return true;
+        mask &= mask - 1;
+    }
+    return false;
+}
+
+__device__ inline uint32_t chargeSectors(uint32_t group, uint32_t reuseGroups, uint32_t& lastGroup,
+                                         uint32_t sectors) {
+    const bool miss = lastGroup == UINT32_MAX || group - lastGroup > reuseGroups;
+    lastGroup = group;
+    return miss ? sectors : 0;
+}
+
+__device__ Score scorePair(const Pair& pair, const Triangle* triangles, uint32_t leftMask, uint32_t rightMask,
+                           const Box& leftBox, const Box& rightBox, const RayVisits& sample, uint32_t reuseGroups) {
+    const uint32_t leftCount = __popc(leftMask);
+    const uint32_t rightCount = __popc(rightMask);
+    uint32_t lastLeft = UINT32_MAX, lastRight = UINT32_MAX, lastShared = UINT32_MAX;
+    Score score;
+    for (uint64_t i = sample.offsets[pair.node]; i < sample.offsets[pair.node + 1]; ++i) {
+        const auto index = static_cast<uint32_t>(sample.keys[i]);
+        const Ray ray = sample.rays[index];
+        const RayInv inverse = makeRayInv(ray);
+        const float cutoff = sample.cutoffs[i];
+        float leftEntry, rightEntry;
+        bool left = intersectBox(leftBox, inverse, ray.tmin, cutoff, leftEntry);
+        bool right = intersectBox(rightBox, inverse, ray.tmin, cutoff, rightEntry);
+        if (left && right) {
+            // Equal child distances are popped in reverse slot order.
+            if (leftEntry < rightEntry) right = !hitBefore(triangles, leftMask, ray, rightEntry);
+            else left = !hitBefore(triangles, rightMask, ray, leftEntry);
+        }
+        // Submitted groups approximate access order. A zero window still
+        // coalesces visits from the same group, but charges each new group.
+        const uint32_t group = index / 32;
+        if (left) {
+            score.triangleTests += leftCount;
+            score.sectors += chargeSectors(group, reuseGroups, lastLeft, pair.leftSectors - pair.sharedSectors);
+        }
+        if (right) {
+            score.triangleTests += rightCount;
+            score.sectors += chargeSectors(group, reuseGroups, lastRight, pair.rightSectors - pair.sharedSectors);
+        }
+        if (pair.sharedSectors && (left || right)) {
+            score.sectors += chargeSectors(group, reuseGroups, lastShared, pair.sharedSectors);
+        }
+    }
+    return score;
+}
+
+__device__ inline bool better(const Move& a, const Move& b) {
+    if (a.savedSectors != b.savedSectors) return a.savedSectors > b.savedSectors;
+    if (a.savedTests != b.savedTests) return a.savedTests > b.savedTests;
+    return a.mask < b.mask;
+}
+
+__global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const Node4* diskNodes,
+                          const unsigned char* triangles, RayVisits training, RayVisits selection,
+                          uint32_t reuseGroups, uint32_t minVisits, Move* accepted, unsigned long long* winner) {
+    const Pair pair = pairs[blockIdx.x];
+    if (training.offsets[pair.node + 1] - training.offsets[pair.node] < minVisits ||
+        selection.offsets[pair.node + 1] - selection.offsets[pair.node] < minVisits) return;
+
+    const int lane = threadIdx.x;
+    const CompactNode4& node = nodes[pair.node];
+    const uint32_t leftRef = diskNodes[pair.node].child[pair.left];
+    const uint32_t rightRef = diskNodes[pair.node].child[pair.right];
+    const uint32_t leftCount = refLeafCount(leftRef);
+    const uint32_t rightCount = refLeafCount(rightRef);
+    const uint32_t count = leftCount + rightCount;
+    const uint32_t original = (1u << leftCount) - 1;
+    const uint32_t all = (1u << count) - 1;
+    const Box leftBox = childBox(node, pair.left);
+    const Box rightBox = childBox(node, pair.right);
+
+    __shared__ Triangle blockTriangles[2 * kLeafCapacity];
+    __shared__ uint32_t baselineSectors, baselineTests;
+    __shared__ uint32_t masks[kRankThreads], sectorGains[kRankThreads], testGains[kRankThreads];
+    if (lane < count) {
+        blockTriangles[lane] = lane < leftCount ? leafTriangles(triangles, leftRef)[lane]
+                                                 : leafTriangles(triangles, rightRef)[lane - leftCount];
+    }
+    __syncthreads();
+    if (lane == 0) {
+        const Score baseline = scorePair(pair, blockTriangles, original, all ^ original,
+                                         leftBox, rightBox, training, reuseGroups);
+        baselineSectors = baseline.sectors;
+        baselineTests = baseline.triangleTests;
+    }
+    __syncthreads();
+
+    Move best;
+    const uint32_t candidates = count <= 8 ? (1u << count) : leftCount * rightCount;
+    for (uint32_t i = lane; i < candidates; i += blockDim.x) {
+        const uint32_t mask = count <= 8 ? i : original ^ (1u << (i / rightCount)) ^
+            (1u << (leftCount + i % rightCount));
+        if (__popc(mask) != leftCount || mask == original || mask == (all ^ original)) continue;
+        const Score score = scorePair(pair, blockTriangles, mask, all ^ mask,
+                                      projectBounds(fittedBounds(blockTriangles, mask), node),
+                                      projectBounds(fittedBounds(blockTriangles, all ^ mask), node), training, reuseGroups);
+        if (score.sectors < baselineSectors && score.triangleTests <= baselineTests) {
+            const Move candidate{mask, baselineSectors - score.sectors, baselineTests - score.triangleTests};
+            if (better(candidate, best)) best = candidate;
+        }
+    }
+
+    masks[lane] = best.mask;
+    sectorGains[lane] = best.savedSectors;
+    testGains[lane] = best.savedTests;
+    __syncthreads();
+    for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
+        if (lane < stride) {
+            const Move next{masks[lane + stride], sectorGains[lane + stride], testGains[lane + stride]};
+            if (better(next, best)) best = next;
+            masks[lane] = best.mask;
+            sectorGains[lane] = best.savedSectors;
+            testGains[lane] = best.savedTests;
+        }
+        __syncthreads();
+    }
+
+    if (lane == 0 && best.mask) {
+        const Score before = scorePair(pair, blockTriangles, original, all ^ original,
+                                       leftBox, rightBox, selection, reuseGroups);
+        const Score after = scorePair(pair, blockTriangles, best.mask, all ^ best.mask,
+                                      projectBounds(fittedBounds(blockTriangles, best.mask), node),
+                                      projectBounds(fittedBounds(blockTriangles, all ^ best.mask), node),
+                                      selection, reuseGroups);
+        if (after.sectors < before.sectors && after.triangleTests <= before.triangleTests) {
+            accepted[blockIdx.x] = {best.mask, before.sectors - after.sectors, before.triangleTests - after.triangleTests};
+            const auto priority = (static_cast<unsigned long long>(best.savedSectors) << 32) | (UINT32_MAX - blockIdx.x);
+            atomicMax(winner + pair.node, priority);
+        }
+    }
+}
+
+__global__ void applyMoves(const Pair* pairs, const Move* accepted, const unsigned long long* winner,
+                           Node4* nodes, unsigned char* triangles) {
+    const Pair pair = pairs[blockIdx.x];
+    const auto choice = winner[pair.node];
+    if (!choice || uint32_t(choice) != UINT32_MAX - blockIdx.x) return;
+
+    Node4& node = nodes[pair.node];
+    const uint32_t leftRef = node.child[pair.left], rightRef = node.child[pair.right];
+    const uint32_t leftCount = refLeafCount(leftRef);
+    const uint32_t count = leftCount + refLeafCount(rightRef);
+    const uint32_t mask = accepted[blockIdx.x].mask;
+    const uint32_t rightMask = ((1u << count) - 1) ^ mask;
+    auto* left = reinterpret_cast<Triangle*>(triangles + uint64_t(refLeafSector(leftRef)) * kSectorBytes);
+    auto* right = reinterpret_cast<Triangle*>(triangles + uint64_t(refLeafSector(rightRef)) * kSectorBytes);
+    __shared__ Triangle original[2 * kLeafCapacity];
+    const uint32_t index = threadIdx.x;
+    if (index < count) original[index] = index < leftCount ? left[index] : right[index - leftCount];
+    __syncthreads();
+    if (index == 0) {
+        node.box[pair.left] = fittedBounds(original, mask);
+        node.box[pair.right] = fittedBounds(original, rightMask);
+    }
+    if (index < count) {
+        const bool goesLeft = mask & (1u << index);
+        const uint32_t preceding = (1u << index) - 1;
+        if (goesLeft) left[__popc(preceding & mask)] = original[index];
+        else right[__popc(preceding & rightMask)] = original[index];
+    }
+}
+
+}  // namespace leaf_repartition

@@ -30,8 +30,10 @@ inline constexpr std::size_t leafOffsetUnit = kSectorBytes;
 template <>
 inline constexpr std::size_t leafOffsetUnit<DenseTriangle> = 8;
 
+inline constexpr std::size_t kGroupedDenseWindow = 64;
+
 inline std::vector<std::size_t> groupedDenseOffsets(const std::vector<uint32_t*>& leaves, std::size_t& bytes) {
-    constexpr std::size_t windowSize = 64;
+    constexpr std::size_t windowSize = kGroupedDenseWindow;
     constexpr std::size_t unset = std::numeric_limits<std::size_t>::max();
     std::vector<std::size_t> offsets(leaves.size(), unset);
     std::array<std::size_t, windowSize> sourceOrder;

@@ -16,6 +16,8 @@ passes=${CUDA_LEAF_PASSES:-1}
 cross_passes=${CUDA_LEAF_CROSS_PASSES:-0}
 merge_passes=${CUDA_LEAF_MERGE_PASSES:-0}
 merge_boxes_per_triangle=${CUDA_LEAF_MERGE_BOXES_PER_TRIANGLE:-4}
+placement_passes=${CUDA_LEAF_PLACEMENT_PASSES:-0}
+placement_reuse=${CUDA_LEAF_PLACEMENT_REUSE_GROUPS:-4}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -24,9 +26,11 @@ if [[ $mode == layout-first* || $mode == primary-* ]]; then layout_first=true; f
 [[ $cross_passes =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $merge_passes =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $merge_boxes_per_triangle =~ ^[1-9][0-9]*$ ]]
+[[ $placement_passes =~ ^(0|[1-9][0-9]*)$ ]]
+[[ $placement_reuse =~ ^(0|[1-9][0-9]*)$ ]]
 [[ $profile_launches =~ ^([1-9][0-9]*)?[13579]$ ]]
-if (( merge_passes > 0 )) && [[ $layout_first != true ]]; then
-    printf 'CUDA_LEAF_MERGE_PASSES requires a layout-first or primary benchmark mode\n' >&2
+if (( merge_passes > 0 || placement_passes > 0 )) && [[ $layout_first != true ]]; then
+    printf 'Merge and placement arms require a layout-first or primary benchmark mode\n' >&2
     exit 2
 fi
 search_flags=(--passes "$passes" --cross-parent-passes "$cross_passes")
@@ -84,11 +88,14 @@ case $mode in
         ;;
 esac
 if [[ $mode == layout-first ]]; then
-    arms=(msah msah_sector sector_repartition sector_cold)
-    if [[ $score_neighbors == true ]]; then arms=(msah msah_sector sector_cold sector_neighbors); fi
-    if (( merge_passes > 0 )); then
-        arms=(msah msah_sector sector_cold sector_merged)
-        if [[ $score_neighbors == true ]]; then arms+=(sector_neighbors); fi
+    experiments=()
+    if [[ $score_neighbors == true ]]; then experiments+=(sector_neighbors); fi
+    if (( merge_passes > 0 )); then experiments+=(sector_merged); fi
+    if (( placement_passes > 0 )); then experiments+=(sector_placed); fi
+    if (( ${#experiments[@]} > 0 )); then
+        arms=(msah msah_sector sector_cold "${experiments[@]}")
+    else
+        arms=(msah msah_sector sector_repartition sector_cold)
     fi
 elif [[ $layout_first == true ]]; then
     full_arm=${CUDA_LEAF_FULL_ARM:-sector_cold}
@@ -96,6 +103,7 @@ elif [[ $layout_first == true ]]; then
         sector_repartition|sector_cold) ;;
         sector_neighbors) [[ $score_neighbors == true ]] ;;
         sector_merged) (( merge_passes > 0 )) ;;
+        sector_placed) (( placement_passes > 0 )) ;;
         *) printf 'Unknown layout-first arm %s\n' "$full_arm" >&2; exit 2 ;;
     esac
     arms=(msah msah_sector "$full_arm")
@@ -126,6 +134,7 @@ jq -n \
     --argjson profile_launches "$profile_launches" \
     --argjson passes "$passes" --argjson cross_passes "$cross_passes" --argjson merge_passes "$merge_passes" \
     --argjson merge_boxes_per_triangle "$merge_boxes_per_triangle" \
+    --argjson placement_passes "$placement_passes" --argjson placement_reuse "$placement_reuse" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
@@ -133,6 +142,7 @@ jq -n \
       profile_warmups:$profile_warmups,profile_launches:$profile_launches,
       vary_leaf_counts:$vary_counts,repartition_passes:$passes,
       cross_parent_passes:$cross_passes,merge_passes:$merge_passes,merge_boxes_per_triangle:$merge_boxes_per_triangle,
+      placement_passes:$placement_passes,placement_reuse_groups:$placement_reuse,
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
@@ -211,6 +221,10 @@ PY
                 options+=(--merge-passes "$merge_passes" --merge-boxes-per-triangle "$merge_boxes_per_triangle")
                 edited_tree="$job/$variant-unordered.bvh"
                 ordered_tree="$job/$variant.bvh"
+                ;;
+            sector_placed)
+                groups=0
+                options+=(--sector-placement-passes "$placement_passes" --placement-reuse-groups "$placement_reuse")
                 ;;
         esac
         "$build/bvhrepartition" "$search_tree" "$ranking" "$selection" "$edited_tree" --reuse-groups "$groups" "${options[@]}" \

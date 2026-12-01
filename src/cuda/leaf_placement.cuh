@@ -1,0 +1,102 @@
+#pragma once
+
+#include "leaf_repartition.cuh"
+
+namespace leaf_repartition {
+
+struct PlacementSlot {
+    uint32_t node, packed;
+    uint8_t child;
+    bool movable;
+};
+
+struct PlacementSwap {
+    uint32_t a, b;
+    int32_t rankingGain, selectionGain;
+};
+
+__device__ VisitRange leafVisitRange(const RayVisits& sample, uint32_t leaf) {
+    return {sample.leafOffsets[leaf], sample.leafOffsets[leaf + 1]};
+}
+
+__global__ void countLeafCharges(const PlacementSlot* slots, uint32_t count, RayVisits ranking, RayVisits selection,
+                                  uint32_t reuseGroups, uint32_t* rankingCharges, uint32_t* selectionCharges) {
+    const uint32_t index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count) return;
+    const uint32_t leaf = packedLeafIndex(slots[index].packed);
+    rankingCharges[leaf] = countCharges(ranking.leafGroups, leafVisitRange(ranking, leaf), reuseGroups, 1);
+    selectionCharges[leaf] = countCharges(selection.leafGroups, leafVisitRange(selection, leaf), reuseGroups, 1);
+}
+
+__device__ int32_t sharedSectorSavings(uint32_t a, uint32_t b, const RayVisits& sample,
+                                       uint32_t reuseGroups, const uint32_t* charges) {
+    const uint32_t combined = countUnionCharges(sample.leafGroups, leafVisitRange(sample, a),
+                                                leafVisitRange(sample, b), reuseGroups);
+    return static_cast<int32_t>(charges[a] + charges[b] - combined);
+}
+
+__device__ int32_t boundaryGain(uint32_t a, uint32_t b, uint32_t neighbor, const RayVisits& sample,
+                                uint32_t reuseGroups, const uint32_t* charges) {
+    // The sector between the two exchanged slots keeps the same occupants.
+    if (neighbor == UINT32_MAX || neighbor == b) return 0;
+    return sharedSectorSavings(b, neighbor, sample, reuseGroups, charges) -
+           sharedSectorSavings(a, neighbor, sample, reuseGroups, charges);
+}
+
+__device__ int32_t placementGain(const PlacementSlot& first, const PlacementSlot& second,
+                                 const BoundaryNeighbors* neighbors, const RayVisits& sample,
+                                 uint32_t reuseGroups, const uint32_t* charges) {
+    const uint32_t a = packedLeafIndex(first.packed);
+    const uint32_t b = packedLeafIndex(second.packed);
+    const SectorRange spanA = packedSectorRange(first.packed);
+    const SectorRange spanB = packedSectorRange(second.packed);
+    const int32_t spanDifference = static_cast<int32_t>(spanA.end - spanA.first) -
+                                   static_cast<int32_t>(spanB.end - spanB.first);
+    const int32_t chargeDifference = static_cast<int32_t>(charges[a]) - static_cast<int32_t>(charges[b]);
+    return chargeDifference * spanDifference +
+           boundaryGain(a, b, neighbors[a].previous, sample, reuseGroups, charges) +
+           boundaryGain(a, b, neighbors[a].next, sample, reuseGroups, charges) +
+           boundaryGain(b, a, neighbors[b].previous, sample, reuseGroups, charges) +
+           boundaryGain(b, a, neighbors[b].next, sample, reuseGroups, charges);
+}
+
+__device__ bool betterPlacement(const PlacementSwap& a, const PlacementSwap& b) {
+    if (a.rankingGain != b.rankingGain) return a.rankingGain > b.rankingGain;
+    if (a.selectionGain != b.selectionGain) return a.selectionGain > b.selectionGain;
+    if (a.a != b.a) return a.a < b.a;
+    return a.b < b.b;
+}
+
+__global__ void rankPlacement(const PlacementSlot* slots, uint32_t count, const BoundaryNeighbors* neighbors,
+                               RayVisits ranking, RayVisits selection, uint32_t reuseGroups,
+                               const uint32_t* rankingCharges, const uint32_t* selectionCharges,
+                               PlacementSwap* selected) {
+    // Packing aligns every window to sectors, so swaps in separate windows
+    // have no shared boundary and can be applied together.
+    const uint32_t start = blockIdx.x * kGroupedDenseWindow;
+    const uint32_t width = min(static_cast<uint32_t>(kGroupedDenseWindow), count - start);
+    const uint32_t lane = threadIdx.x;
+    PlacementSwap best{};
+    for (uint32_t index = lane; index < width * width; index += blockDim.x) {
+        const uint32_t a = start + index / width;
+        const uint32_t b = start + index % width;
+        if (a >= b || !slots[a].movable || !slots[b].movable ||
+            refLeafCount(slots[a].packed) != refLeafCount(slots[b].packed)) continue;
+        const int32_t rankingGain = placementGain(slots[a], slots[b], neighbors, ranking, reuseGroups, rankingCharges);
+        if (rankingGain <= 0 || rankingGain < best.rankingGain) continue;
+        const int32_t selectionGain = placementGain(slots[a], slots[b], neighbors, selection, reuseGroups, selectionCharges);
+        const PlacementSwap candidate{a, b, rankingGain, selectionGain};
+        if (selectionGain > 0 && betterPlacement(candidate, best)) best = candidate;
+    }
+
+    __shared__ PlacementSwap winners[kRankThreads];
+    winners[lane] = best;
+    __syncthreads();
+    for (uint32_t stride = blockDim.x / 2; stride > 0; stride /= 2) {
+        if (lane < stride && betterPlacement(winners[lane + stride], winners[lane])) winners[lane] = winners[lane + stride];
+        __syncthreads();
+    }
+    if (lane == 0) selected[blockIdx.x] = winners[0];
+}
+
+}  // namespace leaf_repartition

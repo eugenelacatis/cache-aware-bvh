@@ -1,0 +1,30 @@
+
+variant=stock_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/sponza/stock_msah4.bvh (msah4, width 4, 17812928 B) | 32768 bounce rays (closest-hit): 0.251 ms +/- 0.001 ms (130.44 Mrays/s), 16194 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 77.916 ms (0.00 Mrays/s)
+122 hits; 245 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=sah4
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/sponza/sah4.bvh (sah4, width 4, 19682976 B) | 32768 bounce rays (closest-hit): 0.262 ms +/- 0.002 ms (125.25 Mrays/s), 16194 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 84.096 ms (0.00 Mrays/s)
+122 hits; 245 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=tuned_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/sponza/tuned_msah4.bvh (msah4, width 4, 12995648 B) | 32768 bounce rays (closest-hit): 0.235 ms +/- 0.003 ms (139.63 Mrays/s), 16194 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 63.609 ms (0.00 Mrays/s)
+122 hits; 245 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=matched_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/sponza/matched_msah4.bvh (msah4, width 4, 12995648 B) | 32768 bounce rays (closest-hit): 0.235 ms +/- 0.001 ms (139.31 Mrays/s), 16194 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 74.016 ms (0.00 Mrays/s)
+122 hits; 245 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=finalist
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/sponza/finalist.bvh (mem4, width 4, 12995296 B) | 32768 bounce rays (closest-hit): 0.234 ms +/- 0.002 ms (140.22 Mrays/s), 16194 hits
+  CPU verification: 0 mismatches
+256 rays x 262267 triangles in 88.746 ms (0.00 Mrays/s)
+122 hits; 245 of 256 rays match CPU traversal exactly; 0 mismatches

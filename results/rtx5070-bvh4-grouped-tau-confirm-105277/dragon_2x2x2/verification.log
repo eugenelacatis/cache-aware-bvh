@@ -1,0 +1,30 @@
+
+variant=stock_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/dragon_2x2x2/stock_msah4.bvh (msah4, width 4, 489306208 B) | 32768 bounce rays (closest-hit): 0.441 ms +/- 0.000 ms (74.24 Mrays/s), 16321 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2578.183 ms (0.00 Mrays/s)
+134 hits; 185 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=sah4
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/dragon_2x2x2/sah4.bvh (sah4, width 4, 565225344 B) | 32768 bounce rays (closest-hit): 0.457 ms +/- 0.001 ms (71.67 Mrays/s), 16321 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2581.598 ms (0.00 Mrays/s)
+134 hits; 185 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=tuned_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/dragon_2x2x2/tuned_msah4.bvh (msah4, width 4, 350834976 B) | 32768 bounce rays (closest-hit): 0.316 ms +/- 0.001 ms (103.53 Mrays/s), 16321 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2590.817 ms (0.00 Mrays/s)
+134 hits; 185 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=matched_msah4
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/dragon_2x2x2/matched_msah4.bvh (msah4, width 4, 350834976 B) | 32768 bounce rays (closest-hit): 0.315 ms +/- 0.002 ms (104.17 Mrays/s), 16321 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2588.750 ms (0.00 Mrays/s)
+134 hits; 185 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=finalist
+NVIDIA GeForce RTX 5070 | build/bvh4-sa-reuse/matched-work/rtx5070-bvh4-grouped-tau-confirm-105277/dragon_2x2x2/finalist.bvh (mem4, width 4, 350834976 B) | 32768 bounce rays (closest-hit): 0.316 ms +/- 0.001 ms (103.63 Mrays/s), 16321 hits
+  CPU verification: 0 mismatches
+256 rays x 6971312 triangles in 2576.602 ms (0.00 Mrays/s)
+134 hits; 185 of 256 rays match CPU traversal exactly; 0 mismatches

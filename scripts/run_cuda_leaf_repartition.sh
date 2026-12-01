@@ -27,6 +27,7 @@ vertex_tracer=${CUDA_LEAF_VERTEX_TRACER:-}
 vertex_window_kib=${CUDA_LEAF_VERTEX_WINDOW_KIB:-8192}
 vertex_windows=${CUDA_LEAF_VERTEX_WINDOWS:-false}
 vertex_swap_passes=${CUDA_LEAF_VERTEX_SWAP_PASSES:-0}
+indexed_cost=${CUDA_LEAF_INDEXED_COST:-false}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -46,6 +47,11 @@ if (( merge_passes > 0 || split_passes > 0 || placement_passes > 0 || treelet_pa
     printf 'Merge, split, placement, persistence, and treelet arms require a layout-first or primary benchmark mode\n' >&2
     exit 2
 fi
+case $indexed_cost in
+    true) vertex_windows=true ;;
+    false) ;;
+    *) printf 'CUDA_LEAF_INDEXED_COST must be true or false\n' >&2; exit 2 ;;
+esac
 case $vertex_windows in
     true)
         [[ $vertex_swap_passes =~ ^(0|[1-9][0-9]*)$ ]]
@@ -138,6 +144,7 @@ if [[ -n $vertex_tracer ]]; then
     if [[ $vertex_windows == true ]]; then
         arms+=(sector_encoded_vertex)
         if (( vertex_swap_passes > 0 )); then arms+=(sector_shared_vertex); fi
+        if [[ $indexed_cost == true ]]; then arms+=(sector_cost_vertex); fi
     fi
 elif (( persist_kib > 0 )); then
     arms=(msah msah_persist sector_cold sector_cold_persist sector_persist sector_window_order)
@@ -213,6 +220,7 @@ jq -n \
     --argjson persist_kib "$persist_kib" \
     --arg vertex_tracer "$vertex_tracer" --argjson vertex_window_kib "$vertex_window_kib" \
     --argjson vertex_windows "$vertex_windows" --argjson vertex_swap_passes "$vertex_swap_passes" \
+    --argjson indexed_cost "$indexed_cost" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
@@ -227,6 +235,7 @@ jq -n \
       vertex_window_kib:(if ($vertex_tracer | length) > 0 then $vertex_window_kib else null end),
       vertex_windows:$vertex_windows,
       vertex_swap_passes:$vertex_swap_passes,
+      indexed_vertex_cost:$indexed_cost,
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
@@ -317,6 +326,11 @@ PY
                 search_input="$job/sector_cold_vertex.bvh"
                 options=(--passes 0 --vertex-placement-passes "$vertex_swap_passes" --placement-tile-leaves "$placement_tile"
                          --pack-vertex-windows-kib "$vertex_window_kib" --placement-reuse-groups "$placement_reuse")
+                ;;
+            sector_cost_vertex)
+                groups=0
+                options+=(--indexed-vertex-payload-cost --pack-vertex-windows-kib "$vertex_window_kib"
+                          --placement-reuse-groups "$placement_reuse")
                 ;;
             sector_cold_persist)
                 ln -s "$job/sector_cold.bvh" "$edited_tree"

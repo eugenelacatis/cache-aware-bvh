@@ -47,6 +47,12 @@ HD inline uint32_t vertexLeafByteOffset(uint32_t ref) {
     return (refLeafSector(ref) & ~kVertexDictionaryFlag) * leafOffsetUnit<VertexDictionaryTriangle>;
 }
 
+HD inline uint32_t vertexDictionaryBytes(uint32_t count, uint32_t vertexSlots) {
+    constexpr auto unit = leafOffsetUnit<VertexDictionaryTriangle>;
+    const auto bytes = (count - 1) * sizeof(uint32_t) + count * sizeof(Triangle::id) + vertexSlots * sizeof(Triangle::v0);
+    return (bytes + unit - 1) / unit * unit;
+}
+
 namespace packed_triangle_detail {
 
 inline std::vector<uint32_t*> sortedLeafReferences(std::vector<Node4>& nodes) {
@@ -231,9 +237,7 @@ struct VertexDictionary {
     }
 
     std::size_t paddedBytes(uint32_t count) const {
-        constexpr auto unit = leafOffsetUnit<VertexDictionaryTriangle>;
-        const auto bytes = (count - 1) * sizeof(uint32_t) + count * sizeof(Triangle::id) + vertexCount * vertexBytes;
-        return (bytes + unit - 1) / unit * unit;
+        return vertexDictionaryBytes(count, vertexCount);
     }
 
     // The leaf reference supplies the triangle count, so both the index

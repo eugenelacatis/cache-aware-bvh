@@ -411,7 +411,7 @@ ReplayWork replaySplitWork(const TreeFile& tree, const Sample& sample) {
 }
 bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
                  uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, EditPass pass,
-                 bool scoreNeighbors, bool vertexCost, uint32_t boxesPerTriangle = 4) {
+                 bool scoreNeighbors, VertexCost vertexCost, uint32_t boxesPerTriangle = 4) {
     const auto started = std::chrono::steady_clock::now();
     const bool merging = pass == EditPass::Merge;
     const bool splitting = pass == EditPass::Split;
@@ -584,7 +584,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
                 "resized_pairs=%u removed_nodes=%zu reuse_groups=%u "
                 "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIi64 " "
                 "modeled_vertex_payload_bytes_saved=%" PRIu64 " seconds=%.3f\n",
-                crossParents, merging, splitting, scoreNeighbors, vertexCost, pairs.size(),
+                crossParents, merging, splitting, scoreNeighbors, static_cast<unsigned>(vertexCost), pairs.size(),
                 training.keys.size(), selection.keys.size(),
                 training.leafGroups.size(), selection.leafGroups.size(), jobs.size(), conflictsSkipped, resized,
                 merging ? jobs.size() : 0, reuseGroups,
@@ -989,7 +989,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
                              "[--merge-passes N] [--merge-boxes-per-triangle N] [--split-passes N] [--vary-leaf-counts] "
-                             "[--score-packed-neighbors|--vertex-payload-cost] [--treelet-passes N] [--pack-hot-leaves] "
+                             "[--score-packed-neighbors|--vertex-payload-cost|--indexed-vertex-payload-cost] "
+                             "[--treelet-passes N] [--pack-hot-leaves] "
                              "[--pack-persistent-kib N|--pack-vertex-windows-kib N] "
                              "[--sector-placement-passes N] [--vertex-placement-passes N] "
                              "[--placement-reuse-groups N] [--placement-tile-leaves N]\n", argv[0]);
@@ -1000,7 +1001,8 @@ int main(int argc, char** argv) {
         uint32_t placementPasses = 0, vertexPlacementPasses = 0, placementReuse = 4, persistLeafKiB = 0;
         uint32_t treeletPasses = 0, splitPasses = 0;
         uint32_t placementTile = kGroupedDenseWindow;
-        bool varyLeafCounts = false, scoreNeighbors = false, vertexCost = false, hotPacking = false;
+        bool varyLeafCounts = false, scoreNeighbors = false, hotPacking = false;
+        VertexCost vertexCost = VertexCost::None;
         bool vertexWindows = false;
         for (int i = 5; i < argc; ++i) {
             const std::string_view option(argv[i]);
@@ -1012,8 +1014,8 @@ int main(int argc, char** argv) {
                 scoreNeighbors = true;
                 continue;
             }
-            if (option == "--vertex-payload-cost") {
-                vertexCost = true;
+            if (option == "--vertex-payload-cost" || option == "--indexed-vertex-payload-cost") {
+                vertexCost = option == "--vertex-payload-cost" ? VertexCost::Legacy : VertexCost::Indexed;
                 continue;
             }
             if (option == "--pack-hot-leaves") {
@@ -1053,8 +1055,8 @@ int main(int argc, char** argv) {
         if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
             throw std::runtime_error("packed neighbor scoring requires fixed leaf counts and --reuse-groups 0");
         }
-        if (scoreNeighbors && vertexCost) {
-            throw std::runtime_error("choose one of --score-packed-neighbors and --vertex-payload-cost");
+        if (scoreNeighbors && vertexCost != VertexCost::None) {
+            throw std::runtime_error("choose either packed neighbor scoring or vertex payload scoring");
         }
         TreeFile tree;
         std::string error;
@@ -1077,11 +1079,12 @@ int main(int argc, char** argv) {
                              scoreNeighbors, vertexCost)) break;
         }
         for (uint32_t pass = 0; pass < mergePasses; ++pass) {
-            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Merge, false, false,
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Merge, false, VertexCost::None,
                              boxesPerTriangle)) break;
         }
         for (uint32_t pass = 0; pass < splitPasses; ++pass) {
-            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Split, false, false)) break;
+            if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Split, false,
+                             VertexCost::None)) break;
         }
         for (uint32_t pass = 0; pass < treeletPasses; ++pass) {
             if (!refineTreelets(tree, ranking, selection, reuseGroups, minVisits)) break;

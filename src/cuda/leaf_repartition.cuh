@@ -393,23 +393,29 @@ __device__ uint64_t vertexSet(const Triangle* triangles, uint32_t index) {
     return vertices;
 }
 
-__device__ uint32_t packedVertexBytes(uint32_t mask, const uint64_t* triangleVertices) {
+enum class VertexCost { None, Legacy, Indexed };
+
+__device__ uint32_t packedVertexBytes(uint32_t mask, const uint64_t* triangleVertices, VertexCost cost) {
     const uint32_t count = __popc(mask);
+    const uint32_t first = __ffs(mask) - 1;
     uint64_t vertices = 0;
     while (mask) {
         vertices |= triangleVertices[__ffs(mask) - 1];
         mask &= mask - 1;
     }
-    // The exact-vertex prototype stores a four-byte count, seven bytes per
-    // triangle, and 12 bytes per distinct vertex. Blocks align to eight bytes.
-    const uint32_t dictionaryBytes = (4 + 7 * count + 12 * __popcll(vertices) + 7) & ~7u;
+    const uint32_t unique = __popcll(vertices);
+    // Indexed leaves reserve all three positions of the first triangle, even
+    // if it repeats a vertex. Retain the original prototype's estimate too.
+    const uint32_t dictionaryBytes = cost == VertexCost::Indexed
+        ? vertexDictionaryBytes(count, unique + 3 - __popcll(triangleVertices[first]))
+        : (4 + 7 * count + 12 * unique + 7) & ~7u;
     return min(dictionaryBytes, count * static_cast<uint32_t>(sizeof(DenseTriangle)));
 }
 
 __device__ Pair estimateVertexPair(Pair pair, uint32_t leftMask, uint32_t rightMask,
-                                   const uint64_t* triangleVertices, uint32_t& payloadBytes) {
-    const uint32_t leftBytes = packedVertexBytes(leftMask, triangleVertices);
-    const uint32_t rightBytes = packedVertexBytes(rightMask, triangleVertices);
+                                   const uint64_t* triangleVertices, VertexCost cost, uint32_t& payloadBytes) {
+    const uint32_t leftBytes = packedVertexBytes(leftMask, triangleVertices, cost);
+    const uint32_t rightBytes = packedVertexBytes(rightMask, triangleVertices, cost);
     payloadBytes = leftBytes + rightBytes;
     // Changing block footprints can move the final shared boundaries. Use
     // aligned sector estimates while evaluating the geometry alternatives.
@@ -422,7 +428,7 @@ __device__ Pair estimateVertexPair(Pair pair, uint32_t leftMask, uint32_t rightM
 template <bool ScoreNeighbors>
 __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const Node4* diskNodes,
                           const unsigned char* triangles, RayVisits training, RayVisits selection,
-                          uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, bool vertexCost,
+                          uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, VertexCost vertexCost,
                           const BoundaryNeighbors* neighbors, Move* accepted, unsigned long long* winner) {
     const Pair pair = pairs[blockIdx.x];
     if (!enoughVisits(pair, training, minVisits) || !enoughVisits(pair, selection, minVisits)) return;
@@ -449,14 +455,15 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
                                                  : leafTriangles(triangles, rightRef)[lane - leftCount];
     }
     __syncthreads();
-    if (vertexCost) {
+    const bool scoreVertex = vertexCost != VertexCost::None;
+    if (scoreVertex) {
         if (lane < count) triangleVertices[lane] = vertexSet(blockTriangles, lane);
         __syncthreads();
     }
     if (lane == 0) {
         baselinePayload = 0;
-        const Pair before = vertexCost ? estimateVertexPair(pair, original, all ^ original, triangleVertices, baselinePayload)
-                                       : pair;
+        const Pair before = scoreVertex
+            ? estimateVertexPair(pair, original, all ^ original, triangleVertices, vertexCost, baselinePayload) : pair;
         const Score baseline = scorePair<ScoreNeighbors>(before, blockTriangles, original, all ^ original,
                                                          leftBox, rightBox, training, reuseGroups, neighbors);
         baselineSectors = baseline.sectors;
@@ -483,8 +490,9 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
             (!contains(diskNodes[pair.group].box[pair.leftBranch], fittedLeft) ||
              !contains(diskNodes[pair.group].box[pair.rightBranch], fittedRight))) continue;
         uint32_t payloadBytes = 0;
-        const Pair alternative = vertexCost ? estimateVertexPair(pair, mask, all ^ mask, triangleVertices, payloadBytes)
-                                            : estimateResizedPair(pair, leftCount, newLeftCount, newRightCount);
+        const Pair alternative = scoreVertex
+            ? estimateVertexPair(pair, mask, all ^ mask, triangleVertices, vertexCost, payloadBytes)
+            : estimateResizedPair(pair, leftCount, newLeftCount, newRightCount);
         if (payloadBytes > baselinePayload) continue;
         const Score score = scorePair<ScoreNeighbors>(alternative, blockTriangles, mask, all ^ mask,
             projectBounds(fittedLeft, leftNode), projectBounds(fittedRight, rightNode), training, reuseGroups, neighbors);
@@ -510,13 +518,14 @@ __global__ void rankPairs(const Pair* pairs, const CompactNode4* nodes, const No
 
     if (lane == 0 && best.mask) {
         uint32_t beforeBytes = 0, afterBytes = 0;
-        const Pair beforePair = vertexCost ? estimateVertexPair(pair, original, all ^ original, triangleVertices, beforeBytes)
-                                           : pair;
+        const Pair beforePair = scoreVertex
+            ? estimateVertexPair(pair, original, all ^ original, triangleVertices, vertexCost, beforeBytes) : pair;
         const Score before = scorePair<ScoreNeighbors>(beforePair, blockTriangles, original, all ^ original,
                                                        leftBox, rightBox, selection, reuseGroups, neighbors);
         const uint32_t newLeftCount = __popc(best.mask);
-        const Pair alternative = vertexCost ? estimateVertexPair(pair, best.mask, all ^ best.mask, triangleVertices, afterBytes)
-                                            : estimateResizedPair(pair, leftCount, newLeftCount, count - newLeftCount);
+        const Pair alternative = scoreVertex
+            ? estimateVertexPair(pair, best.mask, all ^ best.mask, triangleVertices, vertexCost, afterBytes)
+            : estimateResizedPair(pair, leftCount, newLeftCount, count - newLeftCount);
         const Score after = scorePair<ScoreNeighbors>(alternative, blockTriangles, best.mask, all ^ best.mask,
             projectBounds(fittedBounds(blockTriangles, best.mask), leftNode),
             projectBounds(fittedBounds(blockTriangles, all ^ best.mask), rightNode), selection, reuseGroups, neighbors);

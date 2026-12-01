@@ -1,7 +1,7 @@
 #pragma once
 
+#include <cfloat>
 #include <cmath>
-#include <limits>
 
 #include "bvh_format.h"
 
@@ -30,7 +30,7 @@ HD inline Box childBox(const CompactNode4& node, int child) {
     return box;
 }
 
-inline bool encodeNode(const Node4& source, CompactNode4& encoded) {
+HD inline bool encodeNode(const Node4& source, CompactNode4& encoded) {
     for (int child = 0; child < 4; ++child) encoded.child[child] = source.child[child];
     if (refIsEmpty(source.child[0])) return false;
 
@@ -38,16 +38,17 @@ inline bool encodeNode(const Node4& source, CompactNode4& encoded) {
         float origin = source.box[0].lo[axis];
         float end = source.box[0].hi[axis];
         for (int child = 1; child < 4 && !refIsEmpty(source.child[child]); ++child) {
-            origin = std::fmin(origin, source.box[child].lo[axis]);
-            end = std::fmax(end, source.box[child].hi[axis]);
+            origin = fminf(origin, source.box[child].lo[axis]);
+            end = fmaxf(end, source.box[child].hi[axis]);
         }
-        if (!std::isfinite(origin) || !std::isfinite(end)) return false;
+        if (!(fabsf(origin) <= FLT_MAX && fabsf(end) <= FLT_MAX)) return false;
         const double extent = double(end) - double(origin);
         float step = static_cast<float>(extent / 255.0);
         if (decodeBound(origin, step, 255) < end) {
-            step = std::nextafter(step, std::numeric_limits<float>::infinity());
+            step = nextafterf(step, HUGE_VALF);
         }
-        if (!std::isfinite(decodeBound(origin, step, 255)) || decodeBound(origin, step, 255) < end) return false;
+        const float endEncoded = decodeBound(origin, step, 255);
+        if (!(fabsf(endEncoded) <= FLT_MAX) || endEncoded < end) return false;
         encoded.origin[axis] = origin;
         encoded.step[axis] = step;
 
@@ -57,8 +58,8 @@ inline bool encodeNode(const Node4& source, CompactNode4& encoded) {
             int lower = 0;
             int upper = 0;
             if (step > 0.0f) {
-                lower = static_cast<int>(std::fmin(255.0, std::floor((double(lo) - origin) / step)));
-                upper = static_cast<int>(std::fmin(255.0, std::ceil((double(hi) - origin) / step)));
+                lower = static_cast<int>(fmin(255.0, floor((double(lo) - origin) / step)));
+                upper = static_cast<int>(fmin(255.0, ceil((double(hi) - origin) / step)));
                 while (lower > 0 && decodeBound(origin, step, lower) > lo) --lower;
                 while (upper < 255 && decodeBound(origin, step, upper) < hi) ++upper;
             }

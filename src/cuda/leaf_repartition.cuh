@@ -45,6 +45,7 @@ struct RayVisits {
     const float* cutoffs;
     const uint64_t* leafOffsets;
     const uint64_t* leafGroups;
+    const uint8_t* stackDepths;
 };
 
 struct VisitProbe {
@@ -58,6 +59,8 @@ struct VisitProbe {
     uint32_t* leafCounts;
     const uint64_t* leafOffsets;
     uint64_t* leafGroups;
+    uint8_t* stackDepths;
+    const int* stackTop;
 
     HD void node(uint32_t index, int, float cutoff) {
 #ifdef __CUDA_ARCH__
@@ -67,6 +70,7 @@ struct VisitProbe {
                 const uint64_t position = offsets[index] + slot;
                 keys[position] = (uint64_t(index) << 32) | ray;
                 cutoffs[position] = cutoff;
+                if (stackDepths) stackDepths[position] = static_cast<uint8_t>(*stackTop);
             }
         }
 #endif
@@ -93,6 +97,7 @@ __global__ void recordVisits(const CompactNode4* nodes, const unsigned char* tri
     if (ray >= rayCount) return;
     probe.ray = ray;
     LazyShortStack<kShortStack, kTraceThreads> stack(stackRefs + threadIdx.x, stackDistances + threadIdx.x);
+    probe.stackTop = &stack.sp;
     traverseWithStack<4, false, Record>(nodes, triangles, sceneBox, rays[ray], probe, stack);
 }
 

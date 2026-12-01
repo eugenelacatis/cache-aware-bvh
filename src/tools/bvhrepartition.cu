@@ -12,12 +12,15 @@
 #include <thrust/device_vector.h>
 #include <thrust/fill.h>
 #include <thrust/host_vector.h>
+#include <thrust/iterator/zip_iterator.h>
 #include <thrust/scan.h>
 #include <thrust/sort.h>
+#include <thrust/tuple.h>
 
 #include "bvh_io.h"
 #include "cuda_check.h"
 #include "leaf_placement.cuh"
+#include "leaf_treelet.cuh"
 
 namespace {
 
@@ -40,25 +43,26 @@ struct Sample {
     thrust::device_vector<float> cutoffs;
     thrust::device_vector<uint64_t> leafOffsets;
     thrust::device_vector<uint64_t> leafGroups;
+    thrust::device_vector<uint8_t> stackDepths;
 
     RayVisits view() const {
         return {deviceData(rays), deviceData(offsets), deviceData(keys), deviceData(cutoffs),
-                deviceData(leafOffsets), deviceData(leafGroups)};
+                deviceData(leafOffsets), deviceData(leafGroups), deviceData(stackDepths)};
     }
 };
 
 template <class Record>
 Sample collect(const std::vector<Ray>& rays, Box sceneBox, const thrust::device_vector<CompactNode4>& nodes,
                const thrust::device_vector<unsigned char>& triangles, const thrust::device_vector<uint8_t>& eligible,
-               const thrust::device_vector<uint8_t>& observedLeaves) {
+               const thrust::device_vector<uint8_t>& observedLeaves, bool recordDepth = false) {
     Sample sample{thrust::device_vector<Ray>(rays.begin(), rays.end()), thrust::device_vector<uint64_t>(nodes.size() + 1),
-                  {}, {}, {}, {}};
+                  {}, {}, {}, {}, {}};
     thrust::device_vector<uint32_t> counts(nodes.size() + 1, 0);
     thrust::device_vector<uint32_t> leafCounts(observedLeaves.empty() ? 0 : observedLeaves.size() + 1, 0);
     const auto rayCount = static_cast<uint32_t>(rays.size());
     const uint32_t blocks = (rayCount + kTraceThreads - 1) / kTraceThreads;
     VisitProbe probe{deviceData(eligible), nullptr, deviceData(counts), nullptr, nullptr, 0,
-                     deviceData(observedLeaves), deviceData(leafCounts), nullptr, nullptr};
+                     deviceData(observedLeaves), deviceData(leafCounts), nullptr, nullptr, nullptr, nullptr};
     recordVisits<Record><<<blocks, kTraceThreads>>>(deviceData(nodes), deviceData(triangles), sceneBox,
                                                    deviceData(sample.rays), rayCount, probe);
     CUDA_CHECK(cudaGetLastError());
@@ -67,10 +71,12 @@ Sample collect(const std::vector<Ray>& rays, Box sceneBox, const thrust::device_
     if (total == 0 && observedLeaves.empty()) return sample;
     sample.keys.resize(total);
     sample.cutoffs.resize(total);
+    if (recordDepth) sample.stackDepths.resize(total);
     thrust::fill(counts.begin(), counts.end(), 0u);
     probe.offsets = deviceData(sample.offsets);
     probe.keys = deviceData(sample.keys);
     probe.cutoffs = deviceData(sample.cutoffs);
+    probe.stackDepths = deviceData(sample.stackDepths);
     if (!observedLeaves.empty()) {
         sample.leafOffsets.resize(leafCounts.size());
         thrust::exclusive_scan(leafCounts.begin(), leafCounts.end(), sample.leafOffsets.begin(), uint64_t{0});
@@ -82,7 +88,12 @@ Sample collect(const std::vector<Ray>& rays, Box sceneBox, const thrust::device_
     recordVisits<Record><<<blocks, kTraceThreads>>>(deviceData(nodes), deviceData(triangles), sceneBox,
                                                    deviceData(sample.rays), rayCount, probe);
     CUDA_CHECK(cudaGetLastError());
-    thrust::sort_by_key(sample.keys.begin(), sample.keys.end(), sample.cutoffs.begin());
+    if (recordDepth) {
+        auto state = thrust::make_zip_iterator(thrust::make_tuple(sample.cutoffs.begin(), sample.stackDepths.begin()));
+        thrust::sort_by_key(sample.keys.begin(), sample.keys.end(), state);
+    } else {
+        thrust::sort_by_key(sample.keys.begin(), sample.keys.end(), sample.cutoffs.begin());
+    }
     if (!sample.leafGroups.empty()) thrust::sort(sample.leafGroups.begin(), sample.leafGroups.end());
     return sample;
 }
@@ -217,24 +228,36 @@ std::vector<Pair> collectPairs(const TreeFile& tree, const std::vector<Node4>& p
     return pairs;
 }
 
-void inlineLeafNodes(std::vector<Node4>& nodes, const std::vector<uint32_t>& inlined) {
-    // Keep the order of the surviving nodes and the incoming bounds of each
-    // eliminated node. Only its reference changes from interior to leaf.
+void compactNodeIndices(std::vector<Node4>& nodes, const std::vector<uint8_t>& removed) {
     std::vector<uint32_t> remap(nodes.size());
     uint32_t count = 0;
     for (uint32_t i = 0; i < nodes.size(); ++i) {
         remap[i] = count;
-        count += refIsEmpty(inlined[i]);
+        count += !removed[i];
     }
     for (uint32_t i = 0; i < nodes.size(); ++i) {
-        if (!refIsEmpty(inlined[i])) continue;
+        if (removed[i]) continue;
         Node4& node = nodes[i];
         for (uint32_t& ref : node.child) {
-            if (!refIsLeaf(ref)) ref = refIsEmpty(inlined[ref]) ? remap[ref] : inlined[ref];
+            if (refIsLeaf(ref)) continue;
+            if (removed[ref]) throw std::runtime_error("reference to a removed node");
+            ref = remap[ref];
         }
         nodes[remap[i]] = node;
     }
     nodes.resize(count);
+}
+
+void inlineLeafNodes(std::vector<Node4>& nodes, const std::vector<uint32_t>& inlined) {
+    // Only replace incoming references. Their bounds stay valid for the leaf.
+    std::vector<uint8_t> removed(nodes.size(), 0);
+    for (uint32_t i = 0; i < nodes.size(); ++i) {
+        removed[i] = !refIsEmpty(inlined[i]);
+        for (uint32_t& ref : nodes[i].child) {
+            if (!refIsLeaf(ref) && !refIsEmpty(inlined[ref])) ref = inlined[ref];
+        }
+    }
+    compactNodeIndices(nodes, removed);
 }
 
 uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::vector<uint32_t>& jobs,
@@ -460,6 +483,114 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
     return !jobs.empty();
 }
 
+double boxArea(const Box& box) {
+    const double x = double(box.hi[0]) - box.lo[0];
+    const double y = double(box.hi[1]) - box.lo[1];
+    const double z = double(box.hi[2]) - box.lo[2];
+    return 2.0 * (x * y + y * z + z * x);
+}
+
+bool refineTreelets(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
+                    uint32_t reuseGroups, uint32_t minVisits) {
+    const auto started = std::chrono::steady_clock::now();
+    const auto header = tree.header();
+    const auto* original = tree.nodes<4>();
+    const auto triangleBytes = std::size_t(header.triSectorCount) * kSectorBytes;
+    std::vector<Node4> packed(original, original + header.nodeCount);
+    std::vector<unsigned char> payload;
+    if (!packTriangleLeaves<DenseTriangle>(packed, tree.triSection(), triangleBytes, payload, true)) {
+        throw std::runtime_error("cannot map the grouped leaf layout");
+    }
+
+    std::vector<CompactNode4> compact(header.nodeCount);
+    std::vector<Box> incoming(header.nodeCount);
+    std::vector<uint8_t> internalChildren(header.nodeCount, 0), eligible(header.nodeCount, 0);
+    incoming[0] = header.sceneBox;
+    for (uint32_t i = 0; i < header.nodeCount; ++i) {
+        if (!encodeNode(packed[i], compact[i])) throw std::runtime_error("cannot encode compact node bounds");
+        for (uint32_t slot = 0; slot < 4; ++slot) {
+            const uint32_t ref = packed[i].child[slot];
+            if (refIsLeaf(ref)) continue;
+            incoming[ref] = childBox(compact[i], slot);
+            ++internalChildren[i];
+        }
+    }
+
+    std::vector<TreeletJob> jobs;
+    for (uint32_t i = 0; i < header.nodeCount; ++i) {
+        if (internalChildren[i] != 1) continue;
+        for (uint32_t slot = 0; slot < 4; ++slot) {
+            const uint32_t ref = packed[i].child[slot];
+            if (refIsLeaf(ref) || internalChildren[ref] || refIsEmpty(packed[ref].child[1])) continue;
+            jobs.push_back({i, ref, slot, incoming[i]});
+            eligible[i] = 1;
+        }
+    }
+    if (jobs.empty()) {
+        std::printf("treelets=0 applied=0\n");
+        return false;
+    }
+
+    const thrust::device_vector<TreeletJob> deviceJobs(jobs.begin(), jobs.end());
+    const thrust::device_vector<Node4> devicePacked(packed.begin(), packed.end());
+    const thrust::device_vector<CompactNode4> nodes(compact.begin(), compact.end());
+    const thrust::device_vector<unsigned char> triangles(payload.begin(), payload.end());
+    const thrust::device_vector<uint8_t> deviceEligible(eligible.begin(), eligible.end());
+    const thrust::device_vector<uint8_t> noLeafVisits;
+    const Sample training = collect<DenseTriangle>(ranking, header.sceneBox, nodes, triangles,
+                                                    deviceEligible, noLeafVisits, true);
+    const Sample selection = collect<DenseTriangle>(validation, header.sceneBox, nodes, triangles,
+                                                     deviceEligible, noLeafVisits, true);
+    thrust::device_vector<TreeletMove> selected(jobs.size(), TreeletMove{});
+    rankTreelets<<<static_cast<uint32_t>(jobs.size()), kRankThreads>>>(deviceData(deviceJobs), deviceData(devicePacked),
+        deviceData(nodes), deviceData(triangles), training.view(), selection.view(), reuseGroups, minVisits, deviceData(selected));
+    CUDA_CHECK(cudaGetLastError());
+
+    const thrust::host_vector<TreeletMove> moves = selected;
+    std::vector<Node4> edited(original, original + header.nodeCount);
+    std::vector<uint8_t> removed(header.nodeCount, 0);
+    const double sceneArea = boxArea(header.sceneBox);
+    uint32_t applied = 0, flattened = 0;
+    uint64_t sectors = 0, spills = 0, boxes = 0, triangleTests = 0;
+    // Each outer node has only one inner node and only leaves beyond that.
+    // Consequently all eligible treelets are isolated in this pass.
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+        const TreeletMove& move = moves[i];
+        if (!move.sectors && !move.spills) continue;
+        const TreeletJob& job = jobs[i];
+        const auto frontier = treeletFrontier(original[job.parent], job.slot, original[job.child]);
+        const int group = buildTreelet(frontier, move.mask, job.slot, job.child, edited[job.parent], edited[job.child]);
+        if (group < 0) {
+            removed[job.child] = 1;
+            ++flattened;
+        } else if (header.pSource == uint32_t(PSource::SurfaceArea)) {
+            edited[job.parent].p[group] = sceneArea > 0 ? boxArea(edited[job.parent].box[group]) / sceneArea : 1.0;
+        } else {
+            edited[job.parent].p[group] = float(move.childVisits) / validation.size();
+        }
+        ++applied;
+        sectors += move.sectors;
+        spills += move.spills;
+        boxes += move.boxes;
+        triangleTests += move.triangles;
+    }
+    if (flattened) {
+        compactNodeIndices(edited, removed);
+        const std::vector<unsigned char> blocks(tree.triSection(), tree.triSection() + triangleBytes);
+        tree = makeTree<4>(edited, blocks, header.triCount, header.sceneBox, static_cast<TreeKind>(header.treeKind),
+                           static_cast<PSource>(header.pSource), header.tau, header.rootP);
+    } else if (applied) {
+        std::memcpy(tree.bytes.data() + header.nodeOffset, edited.data(), edited.size() * sizeof(Node4));
+    }
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    std::printf("treelets=%zu applied=%u removed_nodes=%u reuse_groups=%u ranking_visits=%zu selection_visits=%zu "
+                "selection_sectors_saved=%" PRIu64 " selection_spill_pushes_saved=%" PRIu64 " "
+                "selection_boxes_saved=%" PRIu64 " selection_triangles_saved=%" PRIu64 " seconds=%.3f\n",
+                jobs.size(), applied, flattened, reuseGroups, training.keys.size(), selection.keys.size(),
+                sectors, spills, boxes, triangleTests, seconds);
+    return applied != 0;
+}
+
 bool placeLeafSectors(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
                       uint32_t reuseGroups, uint32_t tileLeaves) {
     const auto started = std::chrono::steady_clock::now();
@@ -553,13 +684,14 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
                              "[--merge-passes N] [--merge-boxes-per-triangle N] [--vary-leaf-counts] "
-                             "[--score-packed-neighbors|--vertex-payload-cost] "
+                             "[--score-packed-neighbors|--vertex-payload-cost] [--treelet-passes N] "
                              "[--sector-placement-passes N] [--placement-reuse-groups N] [--placement-tile-leaves N]\n", argv[0]);
         return EXIT_FAILURE;
     }
     try {
         uint32_t reuseGroups = 64, minVisits = 8, passes = 1, crossParentPasses = 0, mergePasses = 0, boxesPerTriangle = 4;
         uint32_t placementPasses = 0, placementReuse = 4;
+        uint32_t treeletPasses = 0;
         uint32_t placementTile = kGroupedDenseWindow;
         bool varyLeafCounts = false, scoreNeighbors = false, vertexCost = false;
         for (int i = 5; i < argc; ++i) {
@@ -589,6 +721,7 @@ int main(int argc, char** argv) {
             else if (option == "--cross-parent-passes") crossParentPasses = number;
             else if (option == "--merge-passes") mergePasses = number;
             else if (option == "--merge-boxes-per-triangle" && number > 0) boxesPerTriangle = number;
+            else if (option == "--treelet-passes") treeletPasses = number;
             else if (option == "--sector-placement-passes") placementPasses = number;
             else if (option == "--placement-reuse-groups") placementReuse = number;
             else if (option == "--placement-tile-leaves" && number >= kGroupedDenseWindow &&
@@ -596,7 +729,7 @@ int main(int argc, char** argv) {
             else throw std::runtime_error("unknown option or invalid count");
         }
 
-        if (passes == 0 && crossParentPasses == 0 && mergePasses == 0 && placementPasses == 0) {
+        if (passes == 0 && crossParentPasses == 0 && mergePasses == 0 && placementPasses == 0 && treeletPasses == 0) {
             throw std::runtime_error("at least one CUDA refinement pass is required");
         }
         if (scoreNeighbors && (reuseGroups != 0 || varyLeafCounts)) {
@@ -628,6 +761,9 @@ int main(int argc, char** argv) {
         for (uint32_t pass = 0; pass < mergePasses; ++pass) {
             if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Merge, false, false,
                              boxesPerTriangle)) break;
+        }
+        for (uint32_t pass = 0; pass < treeletPasses; ++pass) {
+            if (!refineTreelets(tree, ranking, selection, reuseGroups, minVisits)) break;
         }
         for (uint32_t pass = 0; pass < placementPasses; ++pass) {
             if (!placeLeafSectors(tree, ranking, selection, placementReuse, placementTile)) break;

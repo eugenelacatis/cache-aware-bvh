@@ -1,0 +1,6 @@
+variant,worst_slowdown_vs_tuned_pct,dram_change_vs_tuned_pct,selected
+mem_aligned_bfs,-2.0028790600990054,0.8352403818903342,
+mem_aligned_dfs,0.6753757970987762,0.27003421701365937,finalist
+msah_aligned_bfs,-0.29667555522763234,0.7248353293199283,
+msah_aligned_dfs,0.0,0.0,reference
+msah_sa_8,21.81317205449236,35.77104009428205,

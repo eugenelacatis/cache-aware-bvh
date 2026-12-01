@@ -1,0 +1,30 @@
+
+variant=msah_sa_8
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-node-order/t8_small/msah_sa_8.bvh (msah4, width 4, 369184 B) | 32768 bounce rays (closest-hit): 0.068 ms +/- 0.001 ms (483.93 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.971 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_aligned_dfs
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-node-order/t8_small/msah_aligned_dfs.bvh (msah4, width 4, 298720 B) | 32768 bounce rays (closest-hit): 0.051 ms +/- 0.001 ms (643.70 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.984 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_aligned_bfs
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-node-order/t8_small/msah_aligned_bfs.bvh (msah4, width 4, 298720 B) | 32768 bounce rays (closest-hit): 0.050 ms +/- 0.001 ms (656.66 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.970 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_aligned_dfs
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-node-order/t8_small/mem_aligned_dfs.bvh (mem4, width 4, 298432 B) | 32768 bounce rays (closest-hit): 0.051 ms +/- 0.001 ms (643.94 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 0.970 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_aligned_bfs
+NVIDIA GeForce RTX 5070 | build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-node-order/t8_small/mem_aligned_bfs.bvh (mem4, width 4, 298432 B) | 32768 bounce rays (closest-hit): 0.049 ms +/- 0.001 ms (664.85 Mrays/s), 2966 hits
+  CPU verification: 0 mismatches
+256 rays x 4480 triangles in 1.000 ms (0.26 Mrays/s)
+28 hits; 240 of 256 rays match CPU traversal exactly; 0 mismatches

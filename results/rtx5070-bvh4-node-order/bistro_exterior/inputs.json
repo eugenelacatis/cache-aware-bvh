@@ -1,0 +1,39 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/bistro_exterior_sah2.bvh",
+  "base_sha256": "5b3d3cf81ffe66057a5856b4902ac541758c46efc4c6b0b6715c4212e2333446",
+  "input_sha256": "5b3d3cf81ffe66057a5856b4902ac541758c46efc4c6b0b6715c4212e2333446",
+  "training_rays_sha256": "0cbd8f168a3a6eacb20bbb4d71e1e39f8b9ae167d97378d6098404f3aea294b3",
+  "profile_rays_sha256": "6c768d589b727c35aee8549046d76bc62ac0596ca069a174434ac7623b3b1685",
+  "training_seed": 104729,
+  "profile_seed": 104759,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 1.0291954089989304,
+  "build_seconds": {
+    "msah_sa_8": 0.0,
+    "msah_aligned_dfs": 0.0,
+    "msah_aligned_bfs": 0.3777536820016394,
+    "mem_aligned_dfs": 0.0,
+    "mem_aligned_bfs": 0.4019169589992089
+  },
+  "trees_sha256": {
+    "msah_sa_8": "9d817bb3f9843737419b88739d80e81b45924b3632e738f6a3e2c26c3f4d5b90",
+    "msah_aligned_dfs": "9d817bb3f9843737419b88739d80e81b45924b3632e738f6a3e2c26c3f4d5b90",
+    "msah_aligned_bfs": "5cc0ed424b46774ba1ff9a9a7bc14019d5292f48fdeb7745cb4a6f683d87fa51",
+    "mem_aligned_dfs": "94ddd07a9f4e5f97645a1080a7c349992d0b6eb75eef55e87d729aa022eeb0cb",
+    "mem_aligned_bfs": "8342291184f05a3c3d7e945ff27b9ef91dba38a13135314bb01bb2ed760a1516"
+  },
+  "traversal_sha256": {
+    "msah_sa_8": "4c2c1b04b0f1f47d0b2a822103e011164ecc9df0e0e8ebc7285f5c58171fa7a1",
+    "msah_aligned_dfs": "4c2c1b04b0f1f47d0b2a822103e011164ecc9df0e0e8ebc7285f5c58171fa7a1",
+    "msah_aligned_bfs": "85c0f3487418ac80fe6669ef4cf77fd77635235b60ea05219c4bb1996ecff426",
+    "mem_aligned_dfs": "816ff60d17f4229bfa554e6482ee29001b22153fee2e0a536136133746c5baeb",
+    "mem_aligned_bfs": "aa8ab3eb7244f16494bad58510f1a11be09cdd93dd09fd29895e1a55ccf47682"
+  },
+  "reused_trees": {
+    "msah_sa_8": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_sa_8.bvh",
+    "msah_aligned_dfs": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_sa_8.bvh",
+    "msah_aligned_bfs": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/msah_sa_8.bvh",
+    "mem_aligned_dfs": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/mem_sa_compact_nodes_0.1_packed_lazy.bvh",
+    "mem_aligned_bfs": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-lazy-stack/matched-work/rtx5070-bvh4-kernel-replay/bistro_exterior/mem_sa_compact_nodes_0.1_packed_lazy.bvh"
+  }
+}

@@ -25,6 +25,7 @@ hot_pack=${CUDA_LEAF_HOT_PACK:-false}
 persist_kib=${CUDA_LEAF_PERSIST_KIB:-0}
 vertex_tracer=${CUDA_LEAF_VERTEX_TRACER:-}
 vertex_window_kib=${CUDA_LEAF_VERTEX_WINDOW_KIB:-8192}
+vertex_windows=${CUDA_LEAF_VERTEX_WINDOWS:-false}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -44,6 +45,11 @@ if (( merge_passes > 0 || split_passes > 0 || placement_passes > 0 || treelet_pa
     printf 'Merge, split, placement, persistence, and treelet arms require a layout-first or primary benchmark mode\n' >&2
     exit 2
 fi
+case $vertex_windows in
+    true) vertex_tracer="$build/bvhtrace" ;;
+    false) ;;
+    *) printf 'CUDA_LEAF_VERTEX_WINDOWS must be true or false\n' >&2; exit 2 ;;
+esac
 if [[ -n $vertex_tracer && ( $layout_first != true || $persist_kib != 0 ) ]]; then
     printf 'The vertex prototype uses layout-first or primary mode with the default L2 policy\n' >&2
     exit 2
@@ -121,6 +127,7 @@ case $mode in
 esac
 if [[ -n $vertex_tracer ]]; then
     arms=(msah msah_vertex sector_cold_vertex sector_window_vertex)
+    if [[ $vertex_windows == true ]]; then arms+=(sector_encoded_vertex); fi
 elif (( persist_kib > 0 )); then
     arms=(msah msah_persist sector_cold sector_cold_persist sector_persist sector_window_order)
 elif [[ $mode == layout-first ]]; then
@@ -194,6 +201,7 @@ jq -n \
     --argjson hot_pack "$hot_pack" \
     --argjson persist_kib "$persist_kib" \
     --arg vertex_tracer "$vertex_tracer" --argjson vertex_window_kib "$vertex_window_kib" \
+    --argjson vertex_windows "$vertex_windows" \
     --arg arm "${full_arm:-}" \
     --argjson score_neighbors "$score_neighbors" \
     '{revision:$revision,gpu:$gpu,metric:$metric,work_dir:$work_dir,reference:$source,rounds:$rounds,
@@ -206,6 +214,7 @@ jq -n \
       hot_pack:$hot_pack,persist_leaf_kib:$persist_kib,
       vertex_tracer:($vertex_tracer | select(length > 0) // null),
       vertex_window_kib:(if ($vertex_tracer | length) > 0 then $vertex_window_kib else null end),
+      vertex_windows:$vertex_windows,
       score_packed_neighbors:$score_neighbors,full_arm:$arm,
       reuse_groups:($reuse_groups|tonumber),bvhrepartition_sha256:$repartitioner,bvhtrace_sha256:$trace_binary,
       layout_tool_sha256:$layout_tool,layout_optimizer_sha256:$layout_optimizer,
@@ -285,6 +294,11 @@ PY
                 groups=0
                 search_input="$job/sector_cold_vertex.bvh"
                 options=(--passes 0 --pack-persistent-kib "$vertex_window_kib" --placement-reuse-groups "$placement_reuse")
+                ;;
+            sector_encoded_vertex)
+                groups=0
+                search_input="$job/sector_cold_vertex.bvh"
+                options=(--passes 0 --pack-vertex-windows-kib "$vertex_window_kib" --placement-reuse-groups "$placement_reuse")
                 ;;
             sector_cold_persist)
                 ln -s "$job/sector_cold.bvh" "$edited_tree"

@@ -27,10 +27,18 @@ struct LeafWindow {
     uint32_t bytes;
 };
 
-__device__ uint64_t repeatedSectors(uint32_t ref, BoundaryNeighbors boundary, RayVisits sample,
+struct WindowSlot {
+    uint32_t leaf, firstByte, endByte;
+
+    HD SectorRange sectors() const {
+        return {firstByte / kSectorBytes, (endByte + kSectorBytes - 1) / kSectorBytes};
+    }
+};
+
+__device__ uint64_t repeatedSectors(const WindowSlot& slot, BoundaryNeighbors boundary, RayVisits sample,
                                     uint32_t reuseGroups, const uint32_t* charges) {
-    const uint32_t leaf = packedLeafIndex(ref);
-    const auto [first, end] = packedSectorRange(ref);
+    const uint32_t leaf = slot.leaf;
+    const auto [first, end] = slot.sectors();
     const bool sharesPrevious = boundary.previous != UINT32_MAX;
     const bool sharesNext = boundary.next != UINT32_MAX;
     const uint32_t ownSectors = end - first - sharesPrevious - sharesNext;
@@ -44,7 +52,7 @@ __device__ uint64_t repeatedSectors(uint32_t ref, BoundaryNeighbors boundary, Ra
     return repeats;
 }
 
-__global__ void rankLeafWindows(const PlacementSlot* slots, uint32_t count, const BoundaryNeighbors* neighbors,
+__global__ void rankLeafWindows(const WindowSlot* slots, uint32_t count,
                                  RayVisits ranking, RayVisits selection, uint32_t reuseGroups,
                                  const uint32_t* rankingCharges, const uint32_t* selectionCharges,
                                  LeafWindow* windows, double* rank) {
@@ -54,10 +62,15 @@ __global__ void rankLeafWindows(const PlacementSlot* slots, uint32_t count, cons
     __shared__ uint64_t rankingRepeats[kGroupedDenseWindow], selectionRepeats[kGroupedDenseWindow];
     rankingRepeats[lane] = selectionRepeats[lane] = 0;
     if (index < count) {
-        const uint32_t ref = slots[index].packed;
-        const auto boundary = neighbors[packedLeafIndex(ref)];
-        rankingRepeats[lane] = repeatedSectors(ref, boundary, ranking, reuseGroups, rankingCharges);
-        selectionRepeats[lane] = repeatedSectors(ref, boundary, selection, reuseGroups, selectionCharges);
+        const WindowSlot slot = slots[index];
+        const auto [beginSector, endSector] = slot.sectors();
+        BoundaryNeighbors boundary;
+        if (lane > 0 && slots[index - 1].sectors().end > beginSector) boundary.previous = slots[index - 1].leaf;
+        if (lane + 1 < kGroupedDenseWindow && index + 1 < count && slots[index + 1].sectors().first < endSector) {
+            boundary.next = slots[index + 1].leaf;
+        }
+        rankingRepeats[lane] = repeatedSectors(slot, boundary, ranking, reuseGroups, rankingCharges);
+        selectionRepeats[lane] = repeatedSectors(slot, boundary, selection, reuseGroups, selectionCharges);
     }
     __syncthreads();
     for (uint32_t stride = blockDim.x / 2; stride > 0; stride /= 2) {
@@ -69,8 +82,7 @@ __global__ void rankLeafWindows(const PlacementSlot* slots, uint32_t count, cons
     }
     if (lane == 0) {
         const uint32_t last = min(first + uint32_t(kGroupedDenseWindow), count) - 1;
-        const uint32_t bytes = (packedSectorRange(slots[last].packed).end -
-                                packedSectorRange(slots[first].packed).first) * kSectorBytes;
+        const uint32_t bytes = (slots[last].sectors().end - slots[first].sectors().first) * kSectorBytes;
         windows[blockIdx.x] = {rankingRepeats[0], selectionRepeats[0], bytes};
         rank[blockIdx.x] = double(rankingRepeats[0]) / bytes;
     }

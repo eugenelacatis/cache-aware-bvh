@@ -1,0 +1,42 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/bistro_exterior_sah2.bvh",
+  "base_sha256": "5b3d3cf81ffe66057a5856b4902ac541758c46efc4c6b0b6715c4212e2333446",
+  "input_sha256": "5b3d3cf81ffe66057a5856b4902ac541758c46efc4c6b0b6715c4212e2333446",
+  "profile_rays_sha256": "6c768d589b727c35aee8549046d76bc62ac0596ca069a174434ac7623b3b1685",
+  "training_seed": 104729,
+  "profile_seed": 104759,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 4.586377453997557,
+  "build_seconds": {
+    "msah_sa_8": 0.0,
+    "msah_grouped_bfs": 0.0,
+    "mem_grouped_tau": 0.0,
+    "mem_grouped_reuse24_w0125": 2.047327928001323,
+    "mem_grouped_reuse24_w025": 2.0707932600016647
+  },
+  "trees_sha256": {
+    "msah_sa_8": "9d817bb3f9843737419b88739d80e81b45924b3632e738f6a3e2c26c3f4d5b90",
+    "msah_grouped_bfs": "cebbe0c207b16562e83ba097f1d394fbf0b05b0a96cbc413feec597719c0c3b8",
+    "mem_grouped_tau": "a18348b9d2bfe6f189294f8a7d3e6039438de1e295f60084e5d12d8560585a1a",
+    "mem_grouped_reuse24_w0125": "04559585b325d9faa108538557ddedd3ffac704d865d3ac0cb250ef63150a092",
+    "mem_grouped_reuse24_w025": "029e95529ac4a2a96846e0db89bf3c3b354ea0f5e86db7836c878d8b8f838bc6"
+  },
+  "traversal_sha256": {
+    "msah_sa_8": "4c2c1b04b0f1f47d0b2a822103e011164ecc9df0e0e8ebc7285f5c58171fa7a1",
+    "msah_grouped_bfs": "37ef50cf3b2a7d45b0b6a78ddaa5bced7a617b2cb324e193b355417ef61f45d7",
+    "mem_grouped_tau": "115a24b4b055a0840e68f1b360aa32f5a05e679215feaa5518682865f72e15db",
+    "mem_grouped_reuse24_w0125": "d687a582c694ee05d7598801b18b720d396329b158124696168a8010da93d19e",
+    "mem_grouped_reuse24_w025": "3a397b97c0b1a449fc690d1a6457ca874eba39f79d6ce25bfcd55cf2efa9c4e8"
+  },
+  "training_rays_sha256": "0cbd8f168a3a6eacb20bbb4d71e1e39f8b9ae167d97378d6098404f3aea294b3",
+  "training_trace_sha256": "9cd8937d40aad004d23632fb0fe811c131b92adbe7971a5051720d98209edf64",
+  "reuse_seed": 104747,
+  "reuse_ray_count": 262144,
+  "reuse_rays_sha256": "0300c1d07af82fdd73db866a5bc75f7b8c8b44655540a51a6a2e2f45221f405a",
+  "reuse_trace_sha256": "15cb450580c825a144573a2324c1eceb5cdad3507be497b3fdb735874b1d6693",
+  "reused_trees": {
+    "msah_sa_8": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-dense/bistro_exterior/msah_sa_8.bvh",
+    "msah_grouped_bfs": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/bistro_exterior/msah_grouped_bfs.bvh",
+    "mem_grouped_tau": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/bistro_exterior/mem_grouped_bfs.bvh"
+  }
+}

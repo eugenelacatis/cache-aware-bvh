@@ -1,0 +1,30 @@
+
+variant=msah_sa_8
+NVIDIA GeForce RTX 5070 | build/bvh4-bounded-reuse/matched-work/rtx5070-bvh4-bounded-reuse/t8_large/msah_sa_8.bvh (msah4, width 4, 6953856 B) | 32768 bounce rays (closest-hit): 0.103 ms +/- 0.001 ms (317.20 Mrays/s), 2290 hits
+  CPU verification: 0 mismatches
+256 rays x 86016 triangles in 17.836 ms (0.01 Mrays/s)
+15 hits; 249 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=msah_grouped_bfs
+NVIDIA GeForce RTX 5070 | build/bvh4-bounded-reuse/matched-work/rtx5070-bvh4-bounded-reuse/t8_large/msah_grouped_bfs.bvh (msah4, width 4, 4742464 B) | 32768 bounce rays (closest-hit): 0.079 ms +/- 0.002 ms (415.89 Mrays/s), 2290 hits
+  CPU verification: 0 mismatches
+256 rays x 86016 triangles in 17.001 ms (0.02 Mrays/s)
+15 hits; 249 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_tau
+NVIDIA GeForce RTX 5070 | build/bvh4-bounded-reuse/matched-work/rtx5070-bvh4-bounded-reuse/t8_large/mem_grouped_tau.bvh (mem4, width 4, 4742464 B) | 32768 bounce rays (closest-hit): 0.079 ms +/- 0.001 ms (413.87 Mrays/s), 2290 hits
+  CPU verification: 0 mismatches
+256 rays x 86016 triangles in 17.906 ms (0.01 Mrays/s)
+15 hits; 249 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_reuse24_w0125
+NVIDIA GeForce RTX 5070 | build/bvh4-bounded-reuse/matched-work/rtx5070-bvh4-bounded-reuse/t8_large/mem_grouped_reuse24_w0125.bvh (mem4, width 4, 4837696 B) | 32768 bounce rays (closest-hit): 0.079 ms +/- 0.002 ms (416.97 Mrays/s), 2290 hits
+  CPU verification: 0 mismatches
+256 rays x 86016 triangles in 17.470 ms (0.01 Mrays/s)
+15 hits; 249 of 256 rays match CPU traversal exactly; 0 mismatches
+
+variant=mem_grouped_reuse24_w025
+NVIDIA GeForce RTX 5070 | build/bvh4-bounded-reuse/matched-work/rtx5070-bvh4-bounded-reuse/t8_large/mem_grouped_reuse24_w025.bvh (mem4, width 4, 4938912 B) | 32768 bounce rays (closest-hit): 0.080 ms +/- 0.001 ms (411.54 Mrays/s), 2290 hits
+  CPU verification: 0 mismatches
+256 rays x 86016 triangles in 18.041 ms (0.01 Mrays/s)
+15 hits; 249 of 256 rays match CPU traversal exactly; 0 mismatches

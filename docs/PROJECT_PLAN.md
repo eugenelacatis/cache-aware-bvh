@@ -55,7 +55,7 @@ The [matched node-order comparison](../results/rtx5070-bvh4-selection-grouped-no
 
 In the [measured-reuse calibration](../results/rtx5070-bvh4-selection-surface-area-reuse/summary.md), both measured-reuse settings missed the timing limit. The saved node-only threshold at τ = 0.1 met the interim calibration screen against equivalently optimized MSAH. The [three-seed confirmation](../results/rtx5070-bvh4-confirmation-grouped-tau/summary.md) passed the timing guard on all five workloads. DRAM reads rose 2.01% on Dragon and fell 0.88% on Sponza 2×2×1, so the builder missed the 3% traffic target.
 
-The raw measured discount nearly eliminated the modeled node charge on T8, where the trace fits in cache. `scripts/bvh4_configs/bounded-surface-area-reuse.json` keeps the same 24 MiB reuse sample and applies 12.5% or 25% of the measured internal-node discount. Use the saved MSAH and threshold controls from the measured-reuse calibration. The bounded node charge is at least 87.5% or 75% of the MSAH charge, respectively. Leave leaf pricing and traversal settings as in the matched comparison.
+The raw measured discount nearly eliminated the modeled node charge on T8, where the trace fits in cache. The [bounded-reuse calibration](../results/rtx5070-bvh4-selection-bounded-reuse/summary.md) kept the same 24 MiB reuse sample and applied 12.5% or 25% of the measured discount with full leaf pricing and identical traversal settings. The smaller discount limited worst calibration slowdown to 0.72%, with a 0.71% increase in Bistro DRAM reads.
 
 ## Original proposal and schedule
 

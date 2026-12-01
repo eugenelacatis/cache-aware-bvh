@@ -84,6 +84,7 @@ void printUsage(const char* prog) {
                  "  --compact-nodes       Upload quantized 64-byte 4-wide nodes (experimental)\n"
                  "  --packed-triangles    Upload 40-byte triangles for a 4-wide tree (experimental)\n"
                  "  --dense-triangles     Allow adjacent 40-byte leaf records to share sectors (experimental)\n"
+                 "  --grouped-dense-triangles  Group 40-byte leaves in sector-aligned windows (experimental)\n"
                  "  --lazy-stack          Initialize spill slots only when pushed (experimental)\n"
                  "  --scene <label>       Scene label written to CSV (default: tree filename)\n"
                  "  --csv <path>          Append benchmark row to CSV\n",
@@ -170,6 +171,7 @@ int main(int argc, char** argv) {
     bool compactNodes = false;
     bool packedTriangles = false;
     bool denseTriangles = false;
+    bool groupedDenseTriangles = false;
     bool lazyStack = false;
     std::string sceneLabel = treePath;
     std::string csvPath;
@@ -206,6 +208,8 @@ int main(int argc, char** argv) {
             packedTriangles = true;
         } else if (arg == "--dense-triangles") {
             denseTriangles = true;
+        } else if (arg == "--grouped-dense-triangles") {
+            groupedDenseTriangles = true;
         } else if (arg == "--lazy-stack") {
             lazyStack = true;
         } else if (arg == "--scene") {
@@ -219,10 +223,11 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (packedTriangles && denseTriangles) {
-        std::fprintf(stderr, "choose only one of --packed-triangles and --dense-triangles\n");
+    if (int(packedTriangles) + int(denseTriangles) + int(groupedDenseTriangles) > 1) {
+        std::fprintf(stderr, "choose only one of --packed-triangles, --dense-triangles, and --grouped-dense-triangles\n");
         return EXIT_FAILURE;
     }
+    denseTriangles = denseTriangles || groupedDenseTriangles;
     std::string error;
     TreeFile tree;
     if (!readTree(treePath, tree, error)) {
@@ -244,7 +249,9 @@ int main(int argc, char** argv) {
     const uint32_t rayCount = static_cast<uint32_t>(rays.size());
     const bool repackLeaves = packedTriangles || denseTriangles;
     if ((compactNodes || repackLeaves) && h.width != 4) {
-        const char* option = compactNodes ? "--compact-nodes" : denseTriangles ? "--dense-triangles" : "--packed-triangles";
+        const char* option = compactNodes ? "--compact-nodes" :
+                             groupedDenseTriangles ? "--grouped-dense-triangles" :
+                             denseTriangles ? "--dense-triangles" : "--packed-triangles";
         std::fprintf(stderr, "%s requires a 4-wide tree\n", option);
         return EXIT_FAILURE;
     }
@@ -265,7 +272,8 @@ int main(int argc, char** argv) {
         if (repackLeaves) {
             remappedNodes.assign(sourceNodes, sourceNodes + h.nodeCount);
             const bool packed = denseTriangles
-                ? packTriangleLeaves<DenseTriangle>(remappedNodes, triangleData, triangleBytes, packedLeaves)
+                ? packTriangleLeaves<DenseTriangle>(remappedNodes, triangleData, triangleBytes,
+                                                    packedLeaves, groupedDenseTriangles)
                 : packTriangleLeaves(remappedNodes, triangleData, triangleBytes, packedLeaves);
             if (!packed) {
                 std::fprintf(stderr, "triangle leaf offsets exceed the selected layout's reference range\n");

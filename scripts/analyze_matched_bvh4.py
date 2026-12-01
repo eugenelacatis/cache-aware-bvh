@@ -4,10 +4,11 @@ import argparse
 import csv
 import json
 import math
+import mmap
 import random
 import statistics
 import struct
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -125,8 +126,8 @@ def select(directories, output):
     finalist = min(eligible or candidates, key=lambda label: (
         score(label, tuned)[1:] if eligible else score(label, tuned),
         sum(bool(getattr(configurations[label], name)) for name in
-            ("reuse_mib", "triangle_cost", "compact_gpu", "refine_mib", "box_cost", "node_reuse_only", "packed_gpu",
-             "breadth_first", "lazy_stack", "compact_refine")), label,
+            ("reuse_mib", "triangle_cost", "compact_gpu", "refine_mib", "box_cost", "node_reuse_only", "packed_gpu", "dense_gpu",
+             "grouped_dense_gpu", "breadth_first", "lazy_stack", "compact_refine")), label,
     ))
     chosen = configurations[finalist]
     matched = replace(chosen, name="matched_msah4", objective="msah4", tau="", reuse_mib=0,
@@ -175,24 +176,76 @@ def paired_effect(lookup, scene, variant, baseline, metric, rounds, seeds):
     return interval(pairs)
 
 
+def grouped_leaf_blocks(leaves):
+    """Yield aligned groups in the same window and residue order as the uploader."""
+    for first in range(0, len(leaves), 64):
+        window = leaves[first:first + 64]
+        bins = [deque() for _ in range(4)]
+        for ref in window:
+            bins[(ref >> 27) & 3].append(ref)
+        for group in ((0,), (2, 2), (3, 1), (2, 1, 1), (1, 1, 1, 1)):
+            requirements = [(residue, group.count(residue)) for residue in set(group)]
+            while all(len(bins[residue]) >= count for residue, count in requirements):
+                yield [bins[residue].popleft() for residue in group]
+        leftover = {ref for bucket in bins for ref in bucket}
+        for ref in window:
+            if ref in leftover:
+                yield [ref]
+
+
+def dense_leaf_addresses(path, compact, grouped=False):
+    sector_mask = (1 << 27) - 1
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        width, node_bytes, nodes = struct.unpack_from("<III", data, 12)
+        node_offset, tri_offset = struct.unpack_from("<QQ", data, 32)
+        if width != 4 or node_bytes != 128:
+            raise ValueError(f"dense upload requires a four-wide BVH: {path}")
+        leaves = set()
+        for index in range(nodes):
+            refs = struct.unpack_from("<4I", data, node_offset + node_bytes * index + 96)
+            leaves.update(ref for ref in refs if ref > (1 << 31))
+        file_sectors = (len(data) + 31) // 32
+    address = nodes * 64 if compact else tri_offset
+    addresses = {}
+    ordered = sorted(leaves, key=lambda value: (value & sector_mask, value))
+    blocks = grouped_leaf_blocks(ordered) if grouped else (ordered,)
+    for block in blocks:
+        address = (address + 31) // 32 * 32
+        for ref in block:
+            count = (ref >> 27) & 15
+            addresses[(tri_offset // 32 + (ref & sector_mask), count)] = address
+            address += 40 * count
+    return node_offset // 32, file_sectors, addresses
+
+
 def working_set(run_directory, scene, output):
     manifest = json.loads((run_directory / "run.json").read_text())
     location = Path(manifest["work_dir"]) / scene
     finalist = next(item for item in manifest["variants"] if item["name"] == "finalist")
+    tree = location / "finalist.bvh"
     with TemporaryDirectory(dir=output) as directory:
         trace = Path(directory) / "working-set.trace"
-        run(Path(manifest["binary_dir"]) / "tracedump", location / "finalist.bvh",
+        run(Path(manifest["binary_dir"]) / "tracedump", tree,
             location / "verify.rays", trace, "closest")
         contents = trace.read_bytes()
     records = memoryview(contents)[32:]
-    last = max((first + count for _, first, count, _, _ in struct.iter_unpack("<IIHBB", records)), default=0)
+    grouped = finalist.get("grouped_dense_gpu", False)
+    dense = finalist.get("dense_gpu", False) or grouped
+    if dense:
+        original_node_sector, last, addresses = dense_leaf_addresses(tree, finalist["compact_gpu"], grouped)
+    else:
+        last = max((first + count for _, first, count, _, _ in struct.iter_unpack("<IIHBB", records)), default=0)
     touched = bytearray(last)
     for _, first, count, kind, _ in struct.iter_unpack("<IIHBB", records):
         if kind == 0 and finalist["compact_gpu"]:
-            count = 2  # Compact node occupies two sectors and has an unchanged node index.
-        elif kind == 1 and finalist.get("packed_gpu", False):
+            if dense:
+                first = (first - original_node_sector) // 4 * 2
+            count = 2
+        elif kind == 1 and (dense or finalist.get("packed_gpu", False)):
             triangle_count = 2 * count // 3  # Original leaves have 48-byte triangles in 32-byte sectors.
-            count = (40 * triangle_count + 31) // 32
+            start = addresses[(first, triangle_count)] if dense else first * 32
+            first = start // 32
+            count = (start + 40 * triangle_count + 31) // 32 - first
         touched[first:first + count] = b"\x01" * count
     return touched.count(1) * 32
 

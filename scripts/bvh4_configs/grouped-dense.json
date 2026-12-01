@@ -1,0 +1,77 @@
+[
+  {
+    "name": "msah_sa_8",
+    "objective": "msah4",
+    "source": "sa",
+    "cap": 8
+  },
+  {
+    "objective": "msah4",
+    "source": "sa",
+    "cap": 8,
+    "compact_gpu": true,
+    "lazy_stack": true,
+    "name": "msah_compact_lazy"
+  },
+  {
+    "objective": "msah4",
+    "source": "sa",
+    "cap": 8,
+    "compact_gpu": true,
+    "lazy_stack": true,
+    "name": "msah_aligned_packed",
+    "packed_gpu": true
+  },
+  {
+    "objective": "msah4",
+    "source": "sa",
+    "cap": 8,
+    "compact_gpu": true,
+    "lazy_stack": true,
+    "name": "msah_dense",
+    "dense_gpu": true
+  },
+  {
+    "objective": "msah4",
+    "source": "sa",
+    "cap": 8,
+    "compact_gpu": true,
+    "lazy_stack": true,
+    "name": "msah_grouped",
+    "grouped_dense_gpu": true
+  },
+  {
+    "objective": "msah4",
+    "source": "sa",
+    "cap": 8,
+    "compact_gpu": true,
+    "lazy_stack": true,
+    "name": "msah_grouped_box025",
+    "grouped_dense_gpu": true,
+    "box_cost": 0.25
+  },
+  {
+    "objective": "mem4",
+    "source": "sa",
+    "cap": 8,
+    "compact_gpu": true,
+    "lazy_stack": true,
+    "name": "mem_grouped_nodes_0.01",
+    "tau": "0.01",
+    "grouped_dense_gpu": true,
+    "node_reuse_only": true,
+    "box_cost": 0.25
+  },
+  {
+    "objective": "mem4",
+    "source": "sa",
+    "cap": 8,
+    "compact_gpu": true,
+    "lazy_stack": true,
+    "name": "mem_grouped_nodes_0.1",
+    "tau": "0.1",
+    "grouped_dense_gpu": true,
+    "node_reuse_only": true,
+    "box_cost": 0.25
+  }
+]

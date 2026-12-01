@@ -39,6 +39,8 @@ If the first finalist misses, compare the cache-aware and MSAH compact builds wi
 
 `bvhrefine --compact-replay --batch-edits N` replays conservatively quantized bounds and compact node addresses before accepting disjoint local edits. `bvhtrace --lazy-stack` avoids zeroing spill slots before the first push. Compare the stack variants with the same topology, ray stream, and GPU representation. `tools/reorder_bvh4.py SOURCE DEST` provides the breadth-first ordering control on a separate file.
 
+`bvhtrace --dense-triangles` uses 8-byte device-only offsets so adjacent 40-byte triangle blocks can share sectors. `--grouped-dense-triangles` groups compatible leaf sizes in 64-leaf windows and preserves each leaf's aligned sector count. Compare both against aligned packing on the same topology before attributing any gain to the cache-aware builder.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

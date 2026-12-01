@@ -13,6 +13,7 @@
 #include "collapse.h"
 #include "compact_node.h"
 #include "obj_loader.h"
+#include "packed_triangles.h"
 #include "raygen.h"
 #include "refine.h"
 #include "sah_builder.h"
@@ -593,6 +594,61 @@ static void testCompactNodes() {
     }
 }
 
+static void testGroupedTrianglePacking() {
+    const uint32_t counts[] = {1, 2, 3, 4, 3, 1, 2, 1};
+    std::vector<Node4> original(18);
+    std::vector<unsigned char> source;
+    uint32_t leaf = 0;
+    uint32_t id = 0;
+    for (auto& node : original) {
+        for (auto& ref : node.child) {
+            const uint32_t count = counts[leaf++ % 8];
+            const auto start = source.size();
+            ref = makeLeafRef(static_cast<uint32_t>(start / kSectorBytes), count);
+            source.resize(start + leafSectors(count) * kSectorBytes);
+            for (uint32_t index = 0; index < count; ++index) {
+                Triangle triangle{};
+                triangle.v0[0] = static_cast<float>(id);
+                triangle.id = id++;
+                std::memcpy(source.data() + start + index * sizeof(Triangle), &triangle, sizeof(triangle));
+            }
+        }
+    }
+    original.back().child[3] = original.front().child[0];
+    auto groupedNodes = original;
+    auto alignedNodes = original;
+    std::vector<unsigned char> grouped, aligned;
+    if (!packTriangleLeaves<DenseTriangle>(groupedNodes, source.data(), source.size(), grouped, true) ||
+        !packTriangleLeaves(alignedNodes, source.data(), source.size(), aligned)) {
+        CHECK(false, "could not pack triangle fixture");
+        return;
+    }
+    CHECK(grouped.size() < aligned.size(), "grouped leaves should share boundary sectors");
+    CHECK(groupedNodes.back().child[3] == groupedNodes.front().child[0], "shared leaf reference was lost");
+    for (std::size_t node = 0; node < original.size(); ++node) {
+        for (int slot = 0; slot < 4; ++slot) {
+            const auto oldRef = original[node].child[slot];
+            const auto newRef = groupedNodes[node].child[slot];
+            const auto count = refLeafCount(oldRef);
+            CHECK(count == refLeafCount(newRef), "packed leaf count changed");
+            const auto oldStart = refLeafSector(oldRef) * kSectorBytes;
+            const auto start = refLeafSector(newRef) * leafOffsetUnit<DenseTriangle>;
+            const auto bytes = count * sizeof(DenseTriangle);
+            CHECK((start + bytes + 31) / 32 - start / 32 == (bytes + 31) / 32,
+                  "grouped packing added a sector to one leaf");
+            if (start + bytes > grouped.size()) {
+                CHECK(false, "grouped leaf falls outside the triangle section");
+                continue;
+            }
+            for (uint32_t index = 0; index < count; ++index) {
+                CHECK(std::memcmp(grouped.data() + start + index * sizeof(DenseTriangle),
+                                  source.data() + oldStart + index * sizeof(Triangle), sizeof(DenseTriangle)) == 0,
+                      "grouped packing changed vertex or ID bits");
+            }
+        }
+    }
+}
+
 static void testSectorReplay() {
     SectorCache cache(4, 2);
     CHECK(!cache.touch(0) && !cache.touch(1), "initial sectors must miss");
@@ -787,6 +843,7 @@ int main(int argc, char** argv) {
     testShortStack<2>(tris, rays);
     testShortStack<4>(tris, rays);
     testCompactNodes();
+    testGroupedTrianglePacking();
     testSectorReplay();
     testReferenceCollapseEnumeration();
     testReplayRefinementCoverage();

@@ -44,6 +44,8 @@ class Variant:
     box_cost: float = 0.0
     node_reuse_only: bool = False
     packed_gpu: bool = False
+    dense_gpu: bool = False
+    grouped_dense_gpu: bool = False
     breadth_first: bool = False
     lazy_stack: bool = False
     compact_refine: bool = False
@@ -52,6 +54,8 @@ class Variant:
     def traversal_flags(self):
         return [flag for enabled, flag in ((self.compact_gpu, "--compact-nodes"),
                                             (self.packed_gpu, "--packed-triangles"),
+                                            (self.dense_gpu, "--dense-triangles"),
+                                            (self.grouped_dense_gpu, "--grouped-dense-triangles"),
                                             (self.lazy_stack, "--lazy-stack")) if enabled]
 
 
@@ -299,9 +303,12 @@ def main():
         if not names or len(names) != len(args.variants) or any(not name or Path(name).name != name for name in names):
             parser.error("configuration names must be unique, nonempty file stems")
         for variant in args.variants:
+            triangle_layouts = (variant.packed_gpu, variant.dense_gpu, variant.grouped_dense_gpu)
+            if sum(triangle_layouts) > 1:
+                parser.error("choose at most one packed triangle layout")
             if variant.refine_mib is None and (variant.compact_refine or variant.batch_edits != 1):
                 parser.error("replay options require a refinement capacity")
-            if variant.compact_refine and (not variant.compact_gpu or variant.packed_gpu):
+            if variant.compact_refine and (not variant.compact_gpu or any(triangle_layouts)):
                 parser.error("compact replay requires compact GPU nodes with the original triangle layout")
             if variant.refine_mib is not None and variant.compact_cost and not variant.compact_refine:
                 parser.error("FP32 replay requires a full-precision starting build")

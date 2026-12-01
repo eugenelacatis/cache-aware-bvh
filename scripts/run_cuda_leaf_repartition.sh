@@ -90,6 +90,8 @@ case $mode in
     full) ;;
     *) printf 'Unknown benchmark mode %s\n' "$mode" >&2; exit 2 ;;
 esac
+profile_warmups=${CUDA_LEAF_PROFILE_WARMUPS:-$profile_warmups}
+[[ $profile_warmups =~ ^(0|[1-9][0-9]*)$ ]]
 if [[ ! -r $reference/run.json ]]; then
     printf 'Missing benchmark archive %s/run.json. Set CUDA_LEAF_REFERENCE to a prepared local run.\n' "$reference" >&2
     exit 1
@@ -106,7 +108,7 @@ case $mode in
         ;;
 esac
 if (( persist_kib > 0 )); then
-    arms=(msah msah_persist sector_cold sector_cold_persist sector_persist)
+    arms=(msah msah_persist sector_cold sector_cold_persist sector_persist sector_window_order)
 elif [[ $mode == layout-first ]]; then
     experiments=()
     if [[ $score_neighbors == true ]]; then experiments+=(sector_neighbors); fi
@@ -260,6 +262,10 @@ PY
             cold|sector_cold) groups=0 ;;
             sector_cold_persist)
                 ln -s "$job/sector_cold.bvh" "$edited_tree"
+                continue
+                ;;
+            sector_window_order)
+                ln -s "$job/sector_persist.bvh" "$edited_tree"
                 continue
                 ;;
             sector_persist)

@@ -1,0 +1,7 @@
+
+variant=mem_grouped_spill24
+grouped replay: rounds=0 edits=0 selection_misses=610498->610498
+candidates=4 invalid=0 no_spill_improvement=0 excessive_work=4 best_misses_before_work_guard=610368
+gpu_tree_sectors=4364027->4364027
+selection_overflow_pushes=81320->81320 training_overflow_pushes=82595 ranked_overflow_pushes=2106 best_overflow_pushes_before_work_guard=80623
+geometry_guard_failures=2 triangle_guard_failures=4 other_work_guard_failures=0

@@ -83,6 +83,8 @@ The next builder comparison retains the tuned 4-wide MSAH traversal settings and
 
 The [ray-group calibration](../results/rtx5070-bvh4-ray-group-reuse/summary.md) found 0.03% fewer Bistro DRAM reads and a 0.48% slowdown with the 50% discount. The 25% discount saved 0.18% and slowed traversal by 1.44% in the direct paired comparison. Continue builder experiments with the existing 12-slot traversal. Use offline replay to estimate how many overflow pushes grouping small subtrees under their existing parent bounds can remove. Require fewer overflow pushes on independent rays and hold geometry misses and traversal work at or below the starting tree before profiling revised trees.
 
+The [spill-aware subtree replay](../results/rtx5070-bvh4-spill-preflight/summary.md) attributed 2,106 of 82,595 Bistro training overflow pushes to its first ranked batch. The largest selection improvement was 697 of 81,320 pushes before the work checks. All four proposed batches added triangle tests, and two also added geometry misses. All three final trees were byte-identical to the tuned MSAH starting trees. The result limits the expected benefit of further ranking changes for small subtree merges.
+
 ## Original proposal and schedule
 
 Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.

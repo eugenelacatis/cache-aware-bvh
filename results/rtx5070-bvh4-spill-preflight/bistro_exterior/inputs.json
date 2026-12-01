@@ -1,0 +1,57 @@
+{
+  "base_tree": "/home/harsha/Developer/cache-aware-bvh/build/bench_work/bistro_exterior_sah2.bvh",
+  "base_sha256": "5b3d3cf81ffe66057a5856b4902ac541758c46efc4c6b0b6715c4212e2333446",
+  "input_sha256": "5b3d3cf81ffe66057a5856b4902ac541758c46efc4c6b0b6715c4212e2333446",
+  "profile_rays_sha256": "6c768d589b727c35aee8549046d76bc62ac0596ca069a174434ac7623b3b1685",
+  "training_seed": 104729,
+  "profile_seed": 104759,
+  "profile_ray_kind": "bounce",
+  "preparation_seconds": 3.699977640993893,
+  "build_seconds": {
+    "msah_sa_8": 0.0,
+    "msah_grouped_bfs": 0.0,
+    "mem_grouped_subtree24": 0.0,
+    "mem_grouped_spill24": 10.169108472000516
+  },
+  "trees_sha256": {
+    "msah_sa_8": "9d817bb3f9843737419b88739d80e81b45924b3632e738f6a3e2c26c3f4d5b90",
+    "msah_grouped_bfs": "cebbe0c207b16562e83ba097f1d394fbf0b05b0a96cbc413feec597719c0c3b8",
+    "mem_grouped_subtree24": "cebbe0c207b16562e83ba097f1d394fbf0b05b0a96cbc413feec597719c0c3b8",
+    "mem_grouped_spill24": "cebbe0c207b16562e83ba097f1d394fbf0b05b0a96cbc413feec597719c0c3b8"
+  },
+  "traversal_sha256": {
+    "msah_sa_8": "4c2c1b04b0f1f47d0b2a822103e011164ecc9df0e0e8ebc7285f5c58171fa7a1",
+    "msah_grouped_bfs": "37ef50cf3b2a7d45b0b6a78ddaa5bced7a617b2cb324e193b355417ef61f45d7",
+    "mem_grouped_subtree24": "37ef50cf3b2a7d45b0b6a78ddaa5bced7a617b2cb324e193b355417ef61f45d7",
+    "mem_grouped_spill24": "37ef50cf3b2a7d45b0b6a78ddaa5bced7a617b2cb324e193b355417ef61f45d7"
+  },
+  "training_rays_sha256": "0cbd8f168a3a6eacb20bbb4d71e1e39f8b9ae167d97378d6098404f3aea294b3",
+  "training_trace_sha256": "9cd8937d40aad004d23632fb0fe811c131b92adbe7971a5051720d98209edf64",
+  "grouped_refine_samples": {
+    "ranking": {
+      "seed": 104741,
+      "ray_count": 131072,
+      "sha256": "ac97f31edb3e95b722d3ca1cce4be3a2fe8f947f9ac976cff3761d2adae4c6a2"
+    },
+    "selection": {
+      "seed": 104743,
+      "ray_count": 131072,
+      "sha256": "236f40d935dd65d1ed46a45d1e2b4f428edbbda814e468fe6a898a6b1387ece8"
+    }
+  },
+  "grouped_refine_starts": {
+    "mem_grouped_subtree24": {
+      "path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/bistro_exterior/msah_grouped_bfs.bvh",
+      "sha256": "cebbe0c207b16562e83ba097f1d394fbf0b05b0a96cbc413feec597719c0c3b8"
+    },
+    "mem_grouped_spill24": {
+      "path": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/bistro_exterior/msah_grouped_bfs.bvh",
+      "sha256": "cebbe0c207b16562e83ba097f1d394fbf0b05b0a96cbc413feec597719c0c3b8"
+    }
+  },
+  "reused_trees": {
+    "msah_sa_8": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-dense/bistro_exterior/msah_sa_8.bvh",
+    "msah_grouped_bfs": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-grouped/matched-work/rtx5070-bvh4-grouped-node-order/bistro_exterior/msah_grouped_bfs.bvh",
+    "mem_grouped_subtree24": "/home/harsha/Developer/cache-aware-bvh/build/bvh4-subtree-refine/matched-work/rtx5070-bvh4-subtree-refine/bistro_exterior/mem_grouped_subtree24.bvh"
+  }
+}

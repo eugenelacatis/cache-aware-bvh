@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "traffic_passed": true,
+  "speed_passed": true,
+  "traffic_target_pct": 3.0,
+  "confirmation_seeds": [
+    105251,
+    105253,
+    105263
+  ],
+  "comparison": "representation_vs_fixed_compact_msah"
+}

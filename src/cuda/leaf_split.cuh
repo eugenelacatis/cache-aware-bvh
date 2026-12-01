@@ -94,7 +94,7 @@ struct ReplayWork {
     unsigned long long boxes, triangles, spills;
 };
 
-struct SplitReplayStack : LazyShortStack<kShortStack, kTraceThreads> {
+struct WorkReplayStack : LazyShortStack<kShortStack, kTraceThreads> {
     using LazyShortStack::LazyShortStack;
     uint32_t spills = 0;
 
@@ -104,12 +104,12 @@ struct SplitReplayStack : LazyShortStack<kShortStack, kTraceThreads> {
     }
 };
 
-__global__ void measureSplitWork(const CompactNode4* nodes, const unsigned char* triangles, Box sceneBox,
-                                 const Ray* rays, uint32_t count, ReplayWork* work) {
+__global__ void measureReplayWork(const CompactNode4* nodes, const unsigned char* triangles, Box sceneBox,
+                                  const Ray* rays, uint32_t count, ReplayWork* work) {
     __shared__ uint32_t stackRefs[kShortStack * kTraceThreads];
     __shared__ float stackDistances[kShortStack * kTraceThreads];
     const uint32_t ray = blockIdx.x * blockDim.x + threadIdx.x;
-    SplitReplayStack stack(stackRefs + threadIdx.x, stackDistances + threadIdx.x);
+    WorkReplayStack stack(stackRefs + threadIdx.x, stackDistances + threadIdx.x);
     CountProbe probe;
     if (ray < count) traverseWithStack<4, false, DenseTriangle>(nodes, triangles, sceneBox, rays[ray], probe, stack);
     unsigned long long boxes = probe.stats.boxesVisited, tests = probe.stats.trianglesTested, spills = stack.spills;

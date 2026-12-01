@@ -341,7 +341,7 @@ double boxArea(const Box& box) {
 }
 
 uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::vector<uint32_t>& jobs,
-                    const thrust::host_vector<LeafEdit>& edits, EditPass pass) {
+                    const thrust::host_vector<LeafEdit>& edits, EditPass pass, std::size_t firstEdit = 0) {
     const bool merging = pass == EditPass::Merge;
     const bool splitting = pass == EditPass::Split;
     const auto header = tree.header();
@@ -360,7 +360,7 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
     uint32_t resized = 0;
     for (std::size_t i = 0; i < jobs.size(); ++i) {
         const Pair& pair = pairs[jobs[i]];
-        const LeafEdit& edit = edits[i];
+        const LeafEdit& edit = edits[firstEdit + i];
         Node4& leftNode = nodes[pair.leftNode];
         Node4& rightNode = nodes[pair.rightNode];
         resized += refLeafCount(leftNode.child[pair.left]) != edit.leftCount;
@@ -437,37 +437,38 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
     return resized;
 }
 
-ReplayWork replaySplitWork(Box sceneBox, const thrust::device_vector<CompactNode4>& nodes,
-                           const thrust::device_vector<unsigned char>& payload, const Sample& sample) {
+ReplayWork replayWork(Box sceneBox, const thrust::device_vector<CompactNode4>& nodes,
+                      const thrust::device_vector<unsigned char>& payload, const Sample& sample) {
     const auto count = static_cast<uint32_t>(sample.rays.size());
     thrust::device_vector<ReplayWork> work(1);
-    measureSplitWork<<<(count + kTraceThreads - 1) / kTraceThreads, kTraceThreads>>>(
+    measureReplayWork<<<(count + kTraceThreads - 1) / kTraceThreads, kTraceThreads>>>(
         deviceData(nodes), deviceData(payload), sceneBox, deviceData(sample.rays), count, deviceData(work));
     CUDA_CHECK(cudaGetLastError());
     return work[0];
 }
 
-ReplayWork replaySplitWork(const TreeFile& tree, const Sample& sample) {
+ReplayWork replayWork(const TreeFile& tree, const Sample& sample) {
     const auto& header = tree.header();
     const auto* nodes = tree.nodes<4>();
     std::vector<Node4> packed(nodes, nodes + header.nodeCount);
     std::vector<unsigned char> payload;
     if (!packTriangleLeaves<DenseTriangle>(packed, tree.triSection(), std::size_t(header.triSectorCount) * kSectorBytes,
-                                          payload, true)) throw std::runtime_error("cannot map the split leaf layout");
+                                          payload, true)) throw std::runtime_error("cannot map the replay leaf layout");
     std::vector<CompactNode4> compact(packed.size());
     for (std::size_t i = 0; i < packed.size(); ++i) {
-        if (!encodeNode(packed[i], compact[i])) throw std::runtime_error("cannot encode split node bounds");
+        if (!encodeNode(packed[i], compact[i])) throw std::runtime_error("cannot encode replay node bounds");
     }
-    return replaySplitWork(header.sceneBox, thrust::device_vector<CompactNode4>(compact.begin(), compact.end()),
-                           thrust::device_vector<unsigned char>(payload.begin(), payload.end()), sample);
+    return replayWork(header.sceneBox, thrust::device_vector<CompactNode4>(compact.begin(), compact.end()),
+                      thrust::device_vector<unsigned char>(payload.begin(), payload.end()), sample);
 }
 bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vector<Ray>& validation,
                  uint32_t reuseGroups, uint32_t minVisits, bool varyLeafCounts, EditPass pass,
-                 bool scoreNeighbors, VertexCost vertexCost, uint32_t boxesPerTriangle = 4) {
+                 bool scoreNeighbors, VertexCost vertexCost, uint32_t groupWarps = 1, uint32_t boxesPerTriangle = 4) {
     const auto started = std::chrono::steady_clock::now();
     const bool merging = pass == EditPass::Merge;
     const bool splitting = pass == EditPass::Split;
     const bool crossParents = pass == EditPass::CrossParent;
+    const bool indexedNeighbors = scoreNeighbors && vertexCost == VertexCost::Indexed;
     const bool packedVisits = scoreNeighbors || merging || splitting;
     const auto& h = tree.header();
     const auto* diskNodes = tree.nodes<4>();
@@ -486,7 +487,7 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         }
         pairs = collectPairs(tree, packedNodes, eligible, pass);
         if (scoreNeighbors) {
-            if (vertexCost == VertexCost::Indexed) {
+            if (indexedNeighbors) {
                 if (!collectIndexedBoundaries(tree, packedNodes, packedTriangles.size() / sizeof(DenseTriangle),
                                               pairs, neighbors)) {
                     std::printf("indexed_neighbor_layout=unavailable applied=0\n");
@@ -559,8 +560,8 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
     } else {
         auto rank = scoreNeighbors ? rankPairs<true> : rankPairs<false>;
         rank<<<blocks, kRankThreads>>>(deviceData(devicePairs), deviceData(compact), deviceData(nodes), deviceData(triangles),
-            training.view(), selection.view(), reuseGroups, minVisits, varyLeafCounts, vertexCost, deviceData(deviceNeighbors),
-            deviceData(accepted), deviceData(winners));
+            training.view(), selection.view(), reuseGroups, minVisits, varyLeafCounts, vertexCost,
+            deviceData(deviceNeighbors), groupWarps, deviceData(accepted), deviceData(winners));
     }
     CUDA_CHECK(cudaGetLastError());
     thrust::host_vector<unsigned long long> choices = winners;
@@ -606,24 +607,51 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
         }
         CUDA_CHECK(cudaGetLastError());
         const thrust::host_vector<LeafEdit> result = edits;
-        if (splitting) {
-            const ReplayWork before = replaySplitWork(h.sceneBox, compact, devicePacked, selection);
-            while (!jobs.empty()) {
+        if (splitting || indexedNeighbors) {
+            ReplayWork before = replayWork(h.sceneBox, compact, devicePacked, selection);
+            auto tryBatch = [&](const std::vector<uint32_t>& batch, std::size_t first) {
                 TreeFile staged = tree;
-                const uint32_t stagedResized = writeEdits(staged, pairs, jobs, result, pass);
-                const ReplayWork after = replaySplitWork(staged, selection);
-                const bool keep = after.spills <= before.spills && after.triangles < before.triangles &&
-                                  after.boxes + after.triangles <= before.boxes + before.triangles;
-                std::printf("split_replay=%s jobs=%zu boxes=%llu->%llu triangles=%llu->%llu spills=%llu->%llu\n",
-                            keep ? "accepted" : "rejected", jobs.size(), before.boxes, after.boxes,
+                const uint32_t stagedResized = writeEdits(staged, pairs, batch, result, pass, first);
+                const ReplayWork after = replayWork(staged, selection);
+                const bool workGuard = splitting
+                    ? after.triangles < before.triangles && after.boxes + after.triangles <= before.boxes + before.triangles
+                    : after.triangles <= before.triangles && after.boxes <= before.boxes;
+                const bool keep = after.spills <= before.spills && workGuard;
+                std::printf("%s_replay=%s jobs=%zu boxes=%llu->%llu triangles=%llu->%llu spills=%llu->%llu\n",
+                            splitting ? "split" : "indexed_neighbor", keep ? "accepted" : "rejected",
+                            batch.size(), before.boxes, after.boxes,
                             before.triangles, after.triangles, before.spills, after.spills);
                 if (keep) {
-                    resized = stagedResized;
+                    resized += stagedResized;
                     tree = std::move(staged);
-                    break;
+                    before = after;
                 }
-                // Retry the highest-ranked half of a rejected batch without reranking on selection rays.
-                jobs.resize(jobs.size() / 2);
+                return keep;
+            };
+            if (splitting) {
+                while (!jobs.empty() && !tryBatch(jobs, 0)) jobs.resize(jobs.size() / 2);
+            } else {
+                // A single unsafe edit can reject a large batch. Retest its
+                // halves in rank order and retain any individually safe batches.
+                constexpr uint32_t maxReplayBatches = 32;
+                std::vector<std::pair<std::size_t, std::size_t>> pending{{0, jobs.size()}};
+                std::vector<uint32_t> kept;
+                uint32_t replays = 0;
+                while (!pending.empty() && replays < maxReplayBatches) {
+                    const auto [first, end] = pending.back();
+                    pending.pop_back();
+                    const std::vector<uint32_t> batch(jobs.begin() + first, jobs.begin() + end);
+                    ++replays;
+                    if (tryBatch(batch, first)) {
+                        kept.insert(kept.end(), batch.begin(), batch.end());
+                    } else if (end - first > 1) {
+                        const auto mid = first + (end - first) / 2;
+                        pending.emplace_back(mid, end);
+                        pending.emplace_back(first, mid);
+                    }
+                }
+                std::printf("indexed_neighbor_replay_batches=%u pending_batches=%zu\n", replays, pending.size());
+                jobs = std::move(kept);
             }
         } else {
             resized = writeEdits(tree, pairs, jobs, result, pass);
@@ -641,13 +669,13 @@ bool repartition(TreeFile& tree, const std::vector<Ray>& ranking, const std::vec
     std::printf("cross_parents=%u merge=%u split=%u score_packed_neighbors=%u vertex_payload_cost=%u pairs=%zu "
                 "ranking_visits=%zu selection_visits=%zu "
                 "ranking_leaf_visits=%zu selection_leaf_visits=%zu applied=%zu conflicts_skipped=%u "
-                "resized_pairs=%u removed_nodes=%zu reuse_groups=%u "
+                "resized_pairs=%u removed_nodes=%zu reuse_groups=%u neighbor_group_warps=%u "
                 "modeled_sectors_saved=%" PRIu64 " modeled_triangle_tests_saved=%" PRIi64 " "
                 "modeled_vertex_payload_bytes_saved=%" PRIu64 " seconds=%.3f\n",
                 crossParents, merging, splitting, scoreNeighbors, static_cast<unsigned>(vertexCost), pairs.size(),
                 training.keys.size(), selection.keys.size(),
                 training.leafGroups.size(), selection.leafGroups.size(), jobs.size(), conflictsSkipped, resized,
-                merging ? jobs.size() : 0, reuseGroups,
+                merging ? jobs.size() : 0, reuseGroups, groupWarps,
                 savedSectors, savedTriangleTests, savedPayloadBytes, seconds);
     return !jobs.empty();
 }
@@ -1140,7 +1168,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "Usage: %s INPUT.bvh RANKING.rays SELECTION.rays OUTPUT.bvh "
                              "[--reuse-groups N] [--min-visits N] [--passes N] [--cross-parent-passes N] "
                              "[--merge-passes N] [--merge-boxes-per-triangle N] [--split-passes N] [--vary-leaf-counts] "
-                             "[--score-packed-neighbors] [--vertex-payload-cost|--indexed-vertex-payload-cost] "
+                             "[--score-packed-neighbors] [--neighbor-group-warps N] "
+                             "[--vertex-payload-cost|--indexed-vertex-payload-cost] "
                              "[--treelet-passes N] [--pack-hot-leaves] "
                              "[--pack-persistent-kib N|--pack-vertex-windows-kib N] "
                              "[--pack-node-windows-kib N] [--node-window-nodes 2|4|8|16|32|64] "
@@ -1155,6 +1184,7 @@ int main(int argc, char** argv) {
         uint32_t nodeWindowNodes = kNodeWindow;
         uint32_t treeletPasses = 0, splitPasses = 0;
         uint32_t placementTile = kGroupedDenseWindow;
+        uint32_t neighborGroupWarps = 1;
         bool varyLeafCounts = false, scoreNeighbors = false, hotPacking = false;
         VertexCost vertexCost = VertexCost::None;
         bool vertexWindows = false;
@@ -1189,6 +1219,7 @@ int main(int argc, char** argv) {
             else if (option == "--cross-parent-passes") crossParentPasses = number;
             else if (option == "--merge-passes") mergePasses = number;
             else if (option == "--split-passes") splitPasses = number;
+            else if (option == "--neighbor-group-warps" && number > 0) neighborGroupWarps = number;
             else if (option == "--merge-boxes-per-triangle" && number > 0) boxesPerTriangle = number;
             else if (option == "--treelet-passes") treeletPasses = number;
             else if (option == "--pack-persistent-kib" || option == "--pack-vertex-windows-kib") {
@@ -1212,6 +1243,9 @@ int main(int argc, char** argv) {
         if (scoreNeighbors && reuseGroups != 0) {
             throw std::runtime_error("packed neighbor scoring requires --reuse-groups 0");
         }
+        if (neighborGroupWarps != 1 && !scoreNeighbors) {
+            throw std::runtime_error("--neighbor-group-warps requires --score-packed-neighbors");
+        }
         if (scoreNeighbors && (vertexCost == VertexCost::Legacy || (varyLeafCounts && vertexCost != VertexCost::Indexed))) {
             throw std::runtime_error("use indexed vertex payload scoring for packed neighbor scoring with vertex costs or leaf resizing");
         }
@@ -1229,15 +1263,15 @@ int main(int argc, char** argv) {
         }
         for (uint32_t pass = 0; pass < passes; ++pass) {
             if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, EditPass::Siblings,
-                             scoreNeighbors, vertexCost)) break;
+                             scoreNeighbors, vertexCost, neighborGroupWarps)) break;
         }
         for (uint32_t pass = 0; pass < crossParentPasses; ++pass) {
             if (!repartition(tree, ranking, selection, reuseGroups, minVisits, varyLeafCounts, EditPass::CrossParent,
-                             scoreNeighbors, vertexCost)) break;
+                             scoreNeighbors, vertexCost, neighborGroupWarps)) break;
         }
         for (uint32_t pass = 0; pass < mergePasses; ++pass) {
             if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Merge, false, VertexCost::None,
-                             boxesPerTriangle)) break;
+                             1, boxesPerTriangle)) break;
         }
         for (uint32_t pass = 0; pass < splitPasses; ++pass) {
             if (!repartition(tree, ranking, selection, reuseGroups, minVisits, false, EditPass::Split, false,

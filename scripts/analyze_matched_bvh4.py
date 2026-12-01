@@ -298,6 +298,22 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=IN
     configurations = [[Variant(**item) for item in manifest["variants"]] for manifest in manifests]
     if any(items != configurations[0] for items in configurations[1:]):
         raise ValueError("confirmation seeds use different frozen configurations")
+    if representation_ablation:
+        by_name = {variant.name: variant for variant in configurations[0]}
+        baseline = by_name["tuned_msah4"]
+        expected_flags = {
+            "stock_msah4": [],
+            "tuned_msah4": ["--compact-nodes"],
+            "matched_msah4": ["--compact-nodes", "--lazy-stack"],
+            "finalist": ["--compact-nodes", "--packed-triangles", "--lazy-stack"],
+        }
+        for role, flags in expected_flags.items():
+            variant = by_name[role]
+            if (baseline.objective != "msah4" or variant.build_settings() != baseline.build_settings() or
+                    variant.traversal_flags() != flags):
+                raise ValueError(f"unexpected builder settings or traversal flags for {role}")
+        if any(manifest["ray_kind"] != "bounce" for manifest in manifests):
+            raise ValueError("representation confirmation requires bounce rays")
     for scene in EVALUATION:
         inputs = [scene_metadata(directory, scene) for directory in directories]
         checksums = inputs[0]["trees_sha256"]
@@ -321,6 +337,8 @@ def confirmation(directories, output, seeds=CONFIRM_SEEDS, traffic_target_pct=IN
                     row = lookup.get((scene, variant, seed, index))
                     if not row or not row["mean_ms"] or (index <= 7 and not row["dram_read_bytes"]):
                         raise ValueError(f"missing confirmation pair: {scene}, {variant}, seed {seed}, round {index}")
+                    if representation_ablation and int(row["rays"]) != 1_000_000:
+                        raise ValueError(f"representation confirmation requires one million rays per arm: {scene}, {variant}")
     results = {}
     output.mkdir(parents=True)
     with (output / "confirmation.csv").open("w", newline="") as handle:

@@ -55,3 +55,34 @@ To isolate the slowdown in `harsha_sibling_direct`, each representation and trav
 
 `--sibling-direct-child-order` accounts for the entire Turing regression (+24.0% slower on `dragon`, +23.5% slower on `sponza` relative to `sibling_prepared`), while dropping L2 hit rate by 6.1 to 8.2 percentage points and cutting long-scoreboard stalls in half. Without that single flag, `sibling_prepared` (`--compact-nodes --grouped-dense-triangles --lazy-stack --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails --sibling-prepared-decode`) cuts DRAM reads by 10.5% to 15.4% vs `compact_grouped` (~47% vs `stock_msah4`), reaches the highest L2 hit rate (91.7% to 93.2%), and matches `compact_grouped` on kernel time (within 0.4% to 2.0%, faster than `stock_msah4`).
 
+## 7-scene baseline sweep: RTX 2070 Super (4 MiB L2) vs RTX 5070 (48 MiB L2)
+
+`./scripts/run_benchmarks.sh rtx2070s_wsl` completed all 7 scenes and 336 workloads with 0 Nsight failures and 0 CPU/GPU mismatches (`bruteforce_vs_bvh.txt`: 34.486 ms brute force vs 0.071 ms BVH). The table below compares `msah4` on 1M bounce rays (closest-hit) against the RTX 5070 baseline in `results/rtx5070/`:
+
+| Scene | BVH (MiB) | 2070S DRAM (B/ray) | 2070S L2 (%) | 2070S (ms) | 5070 DRAM (B/ray) | 5070 L2 (%) | 5070 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `t8_small` | 0.4 | 84.6 | 96.2 | 4.70 | 34.8 | 97.2 | 1.28 |
+| `t8_large` | 6.6 | 297.8 | 91.6 | 6.60 | 48.5 | 97.7 | 1.80 |
+| `sponza` | 17.0 | 888.2 | 91.1 | 20.30 | 60.2 | 98.8 | 5.90 |
+| `dragon` | 58.3 | 1270.7 | 88.3 | 19.89 | 272.8 | 94.4 | 6.21 |
+| `sponza_2x2x1` | 68.0 | 1231.7 | 89.8 | 22.48 | 292.5 | 95.5 | 6.88 |
+| `sponza_large` | 305.8 | 1578.1 | 88.7 | 23.44 | 645.3 | 91.2 | 7.81 |
+| `dragon_2x2x2` | 466.6 | 2025.8 | 85.9 | 24.02 | 937.5 | 87.2 | 8.01 |
+
+### Collapse-only (`sah4` -> `msah4` / `mem4`) vs representation gains on 2070S
+
+| Scene | `sah4` DRAM (B/ray) | `msah4` vs `sah4` (DRAM / ms) | Best `mem4` tag | Best `mem4` vs `sah4` (DRAM / ms) |
+| --- | ---: | ---: | --- | ---: |
+| `t8_small` | 93.4 | -9.4% / -5.1% | `mem4_sa_0.0003` | -13.9% / -1.8% |
+| `t8_large` | 307.5 | -3.2% / -2.3% | `mem4_sa_0.01` | -5.9% / -2.0% |
+| `sponza` | 907.1 | -2.1% / -1.1% | `mem4_sa_0.1` | -2.5% / -1.3% |
+| `dragon` | 1295.1 | -1.9% / -2.1% | `mem4_sa_0.03` | -1.7% / -0.9% |
+| `sponza_2x2x1` | 1249.4 | -1.4% / -0.8% | `mem4_sa_0.03` | -0.8% / -6.5% |
+| `sponza_large` | 1596.0 | -1.1% / -5.1% | `mem4_sa_0.003` | -0.4% / +4.6% |
+| `dragon_2x2x2` | 2049.2 | -1.1% / +1.1% | `mem4_sa_0.03` | -1.1% / +2.8% |
+
+1. L2 capacity drives the cross-GPU gap: `sponza` (17.0 MiB) fits in the RTX 5070's 48 MiB L2 (98.8% hit, 60.2 B/ray) but spills the RTX 2070 Super's 4 MiB L2 (91.1% hit, 888.2 B/ray, 14.8x more DRAM traffic per ray).
+2. Tree collapse alone (`msah4` and `mem4` on stock 128 B nodes) yields modest DRAM savings on scenes that overflow the 4 MiB L2 (-0.4% to -2.5% vs `sah4`), and larger relative gains only on small scenes (`t8_small` -13.9%, `t8_large` -5.9%).
+3. Compact node and triangle representation (`compact_grouped` and `sibling_prepared`) accounts for nearly all of the large-scene win on Turing: 36% to 48% less DRAM traffic and 3% to 16% faster kernel time vs `stock_msah4`.
+
+

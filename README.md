@@ -13,13 +13,14 @@ The proposal is in `docs/`, and the roles, schedule, and proof outline are in [`
 | [src/mesh/](src/mesh/) | Loads OBJ meshes (with polygon fan triangulation), tiles geometry grids, and builds the synthetic T8 scene |
 | [src/rays/](src/rays/) | Generates isotropic random lines, tiled camera rays, and diffuse bounce rays |
 | [src/trace/](src/trace/) | Runs traversal on the CPU and records node accesses |
-| [src/tools/](src/tools/) | Entry points for `pathtracer` (GPU sanity check), `bruteforce` (GPU reference tracer), `bvhtrace` (GPU traversal benchmark and counter runner), `bvhbuild`, `objinfo`, `raygen`, and `tracedump` |
+| [src/tools/](src/tools/) | Entry points for `pathtracer` (GPU sanity check), `bruteforce` (GPU reference tracer), `bvhtrace` (GPU traversal benchmark and counter runner), `bvhview` (desktop BVH viewer), `bvhrender` (scene previews and traversal heatmaps), `bvhbuild`, `objinfo`, `raygen`, and `tracedump` |
+| [src/viewer/](src/viewer/) | Orbit camera, OpenGL viewport, and ray traversal inspection for `bvhview` |
 | `scripts/run_benchmarks.sh` | Runs the full tree build, ray generation, `bvhtrace`, and Nsight Compute sweep into `results/<gpu>/` |
 | `tools/cabvh.py` | Python reader that loads tree, ray, and trace files into numpy arrays and decodes leaf references and trace sectors back to node indices |
 | `tools/summarize_benchmarks.py` | Compares BVH metrics in the terminal using one GPU's benchmark CSVs |
 | `tests/test_bvh.cpp` | CPU tests for traversal, short stack, counters, trace dumps, file round trips, validation, ray generation, OBJ import, SAH building, 4-wide collapses, and T8 |
 | `tests/test_cabvh.py` | Checks `cabvh.py` against files written by `bvh_tests` and `tracedump` |
-| `CMakeLists.txt` | Builds `pathtracer`, `bruteforce`, and `bvhtrace` for sm_75 and sm_120 in Release with `-lineinfo`, plus `bvhbuild`, `objinfo`, `raygen`, `tracedump`, and `bvh_tests` |
+| `CMakeLists.txt` | Builds `pathtracer`, `bruteforce`, and `bvhtrace` for sm_75 and sm_120 in Release with `-lineinfo`, plus `bvhbuild`, `objinfo`, `raygen`, `tracedump`, `bvhrender`, and `bvh_tests` |
 | `docs/FORMATS.md` | Byte layouts of the tree, ray, and node-access trace files |
 | `docs/PROJECT_PLAN.md` | Roles, schedule, cache model, theorems, and benchmark matrix |
 | `docs/LEARNING.md` | Notes from the earlier path tracer idea, not part of the current plan |
@@ -48,6 +49,54 @@ Build a 2-wide SAH tree from the OBJ, generate rays, and compare CPU traversal w
 ```
 
 The build defaults to Release, because only Release numbers count as benchmarks. To build for one GPU only, pass `-DCMAKE_CUDA_ARCHITECTURES=75` (2070 Super) or `-DCMAKE_CUDA_ARCHITECTURES=120` (5070) to the first command.
+
+## Explore a BVH in 3D
+
+`bvhview` opens a Linux desktop window and displays the geometry and bounding boxes in a saved BVH2 or BVH4. CMake adds the target when the X11 and OpenGL development libraries are available (`libx11-dev` and `libgl-dev` on Ubuntu). Launch it from an X11 or XWayland desktop session.
+
+```sh
+cmake -S . -B build
+cmake --build build --target bvhview -j
+./build/bvhview build/dragon_mem4.bvh
+```
+
+- Drag to orbit, Shift+drag or middle-drag to pan, scroll to zoom, and press **F** to frame the scene.
+- Use the **−** and **+** buttons to show boxes at a particular depth. Depth 0 is the root. **X-ray overlay** lets you see boxes and rays through the mesh.
+- Right-click a point in the viewport to cast a ray, then orbit to see the ray from the side. **Prev**, **Next**, and **Play** follow the actual closest-hit visit order. The active box is amber. Green child boxes passed the bounds test at that step, and gray ones failed it.
+
+Pass `--rays build/dragon_bounce.rays` after the tree path to inspect the saved benchmark rays. The sidebar lets you move between those rays and step through each one's visits.
+
+### Compare one ray across trees
+
+Pass multiple paths to open them in one window. Each pane shows its builder, cost model, filename, and tree width. The panes share a camera, a world-space ray, and the playback controls.
+
+```sh
+./build/bvhview build/dragon_sah2.bvh build/dragon_mem4.bvh --rays build/dragon_bounce.rays
+```
+
+Right-click any pane to cast the ray into every tree, or select a saved ray from the sidebar. Each pane reports its own hit, node and leaf visits, and triangle tests. Playback advances one visit per tree and holds the last visit in panes that finish early. Use trees built from the same mesh to compare the traversal of identical geometry.
+
+## Render and compare BVHs
+
+`bvhrender` uses the shared closest-hit traversal to render a saved BVH2 or BVH4 to a PPM image on the CPU. Use the Dragon trees built above to compare SAH4 and Mem4 from the same camera on the same color scale.
+
+```sh
+./build/bvhbuild build/dragon_sah2.bvh build/dragon_sah4.bvh --kind sah4
+./build/bvhrender build/dragon_mem4.bvh build/dragon.ppm
+./build/bvhrender build/dragon_sah4.bvh build/dragon_sah4_sectors.ppm --mode sectors --scale-max 160
+./build/bvhrender build/dragon_mem4.bvh build/dragon_mem4_sectors.ppm --mode sectors --scale-max 160
+```
+
+| `--mode` | What each pixel shows | Default scale maximum |
+| --- | --- | --- |
+| `shaded` (default) | Nearest triangle with surface-normal shading | — |
+| `nodes` | Internal nodes visited by the ray | 64 |
+| `sectors` | 32-byte sectors requested from nodes and triangle blocks | 256 |
+| `cache-misses` | Requested sectors absent from the simulated LRU cache | 128 |
+
+The heatmaps run from dark navy at zero to pale yellow at `--scale-max`. Higher values share the top color. The terminal summary reports the actual mean and maximum across all pixels. The cache mode models the serialized tree layout in a fully associative cache that starts empty and retains resident sectors as pixels are traced from left to right, top to bottom. It defaults to `--cache-kib 256`. Use Nsight for GPU cache and DRAM measurements.
+
+The camera fits the scene bounds at the requested `--width` and `--height`. Set `--orbit AZIMUTH ELEVATION` in degrees to change the exterior view, with zero azimuth looking from +Z. Use `--interior` for scenes such as Sponza.
 
 ## Profiling
 

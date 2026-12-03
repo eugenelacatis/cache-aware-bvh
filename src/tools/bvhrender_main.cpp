@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "compact_node.h"
+#include "packed_triangles.h"
 #include "sector_cache.h"
 #include "trace_dump.h"
 #include "vec3.h"
@@ -23,11 +25,13 @@ using geometry::Vec3;
 using geometry::vec;
 
 enum class Mode { Shaded, Nodes, Sectors, CacheMisses };
+enum class Layout { Stock, Compact, Sibling };
 
 struct Options {
     uint32_t width = 960;
     uint32_t height = 600;
     Mode mode = Mode::Shaded;
+    Layout layout = Layout::Stock;
     bool interior = false;
     double azimuth = -25.0;
     double elevation = 14.0;
@@ -39,6 +43,7 @@ void usage(FILE* stream, const char* prog) {
     std::fprintf(stream,
                  "Usage: %s <tree.bvh> <out.ppm> [options]\n"
                  "  --mode shaded|nodes|sectors|cache-misses  Image to render (default: shaded)\n"
+                 "  --layout stock|compact|sibling            BVH4 representation (default: stock)\n"
                  "  --width N --height N                     Image dimensions (default: 960 by 600)\n"
                  "  --orbit AZIMUTH ELEVATION                Exterior camera angles in degrees\n"
                  "  --interior                               Look along the room from inside the scene\n"
@@ -93,6 +98,12 @@ Options parseOptions(int argc, char** argv) {
             else if (mode == "sectors") options.mode = Mode::Sectors;
             else if (mode == "cache-misses") options.mode = Mode::CacheMisses;
             else throw std::invalid_argument("unknown render mode: " + std::string(mode));
+        } else if (arg == "--layout") {
+            const std::string_view layout = next();
+            if (layout == "stock") options.layout = Layout::Stock;
+            else if (layout == "compact") options.layout = Layout::Compact;
+            else if (layout == "sibling") options.layout = Layout::Sibling;
+            else throw std::invalid_argument("unknown layout: " + std::string(layout));
         } else if (arg == "--width") {
             options.width = parseInteger(next(), arg, 1, 8192);
         } else if (arg == "--height") {
@@ -120,6 +131,9 @@ Options parseOptions(int argc, char** argv) {
     }
     if (options.cacheKiB && options.mode != Mode::CacheMisses) {
         throw std::invalid_argument("--cache-kib requires --mode cache-misses");
+    }
+    if (options.layout != Layout::Stock && (options.mode == Mode::Sectors || options.mode == Mode::CacheMisses)) {
+        throw std::invalid_argument("--layout compact|sibling supports --mode shaded or --mode nodes");
     }
     if (options.scaleMax == 0) options.scaleMax = defaultScale(options.mode);
     return options;
@@ -297,6 +311,100 @@ RenderStats render(const TreeFile& tree, const Camera& camera, const Options& op
     return stats;
 }
 
+template <class LeafRecord>
+RenderStats renderCompactLoop(const std::vector<CompactNode4>& encodedNodes, const std::vector<unsigned char>& packedLeaves,
+                              const TreeHeader& header, const std::vector<Triangle>& triangles, const Camera& camera,
+                              const Options& options, std::vector<Pixel>& pixels) {
+    const bool shaded = options.mode == Mode::Shaded;
+    const Vec3 light = unit(camera.forward * -0.75 + camera.right * -0.50 + camera.up * 0.65);
+    RenderStats stats;
+    for (uint32_t y = 0; y < options.height; ++y) {
+        for (uint32_t x = 0; x < options.width; ++x) {
+            const Ray ray = camera.ray((x + 0.5) / options.width, (y + 0.5) / options.height);
+            RenderProbe probe{header, nullptr};
+            LocalStack stack;
+            const Hit hit = shaded
+                ? [&] {
+                      NoProbe noProbe;
+                      return traverseWithStack<4, false, LeafRecord>(
+                          encodedNodes.data(), packedLeaves.data(), header.sceneBox, ray, noProbe, stack);
+                  }()
+                : traverseWithStack<4, false, LeafRecord>(
+                      encodedNodes.data(), packedLeaves.data(), header.sceneBox, ray, probe, stack);
+            stats.hits += hit.triId != UINT32_MAX;
+            Pixel& pixel = pixels[std::size_t(y) * options.width + x];
+            if (shaded) {
+                pixel = shade(triangles, ray, hit, light);
+            } else {
+                const uint64_t value = probe.value(options.mode);
+                stats.total += value;
+                stats.peak = std::max(stats.peak, value);
+                pixel = heatColor(value, options.scaleMax);
+            }
+        }
+    }
+    return stats;
+}
+
+RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Options& options,
+                           std::vector<Pixel>& pixels) {
+    const auto& header = tree.header();
+    const auto* sourceNodes = tree.nodes<4>();
+    const auto* triangleData = tree.triSection();
+    const std::size_t triangleBytes = tree.bytes.size() - header.triOffset;
+
+    std::vector<Node4> remappedNodes(sourceNodes, sourceNodes + header.nodeCount);
+    std::vector<unsigned char> packedLeaves;
+    VertexPackingResult vertexLayout = VertexPackingResult::ExistingLayout;
+
+    if (options.layout == Layout::Sibling) {
+        std::size_t siblingPairs = 0;
+        std::size_t siblingGroups = 0;
+        std::size_t filledTails = 0;
+        vertexLayout = packSiblingVertexLeaves(remappedNodes, triangleData, triangleBytes,
+                                               &packedLeaves, &siblingPairs, false, 4, &siblingGroups, &filledTails);
+        if (vertexLayout == VertexPackingResult::ExistingLayout) {
+            vertexLayout = packVertexDictionaryLeaves(remappedNodes, triangleData, triangleBytes, &packedLeaves);
+        }
+        if (vertexLayout == VertexPackingResult::Invalid) {
+            throw std::runtime_error("invalid source triangle leaf for sibling vertex layout");
+        }
+    }
+    if (vertexLayout == VertexPackingResult::ExistingLayout) {
+        if (!packTriangleLeaves<DenseTriangle>(remappedNodes, triangleData, triangleBytes, packedLeaves, true)) {
+            throw std::runtime_error("triangle leaf offsets exceed the compact dense layout range");
+        }
+    }
+
+    std::vector<CompactNode4> encodedNodes(header.nodeCount);
+    for (uint32_t i = 0; i < header.nodeCount; ++i) {
+        if (!encodeNode(remappedNodes[i], encodedNodes[i])) {
+            throw std::runtime_error("node " + std::to_string(i) + " cannot be encoded on a finite quantization grid");
+        }
+    }
+
+    const std::size_t compactBytes = encodedNodes.size() * sizeof(CompactNode4) + packedLeaves.size();
+    const double pct = 100.0 * (1.0 - double(compactBytes) / double(tree.bytes.size()));
+    std::printf("Compacted BVH4 (%s): %.2f MiB vs %.2f MiB stock (-%.1f%%)\n",
+                options.layout == Layout::Sibling ? "sibling" : "compact",
+                double(compactBytes) / (1024.0 * 1024.0),
+                double(tree.bytes.size()) / (1024.0 * 1024.0), pct);
+
+    std::vector<Triangle> triangles;
+    if (options.mode == Mode::Shaded) {
+        triangles = treeTriangles(tree);
+        std::sort(triangles.begin(), triangles.end(), [](const Triangle& a, const Triangle& b) { return a.id < b.id; });
+    }
+
+    if (vertexLayout == VertexPackingResult::SiblingDictionary) {
+        return renderCompactLoop<SiblingVertexTriangle>(encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
+    }
+    if (vertexLayout == VertexPackingResult::Dictionary) {
+        return renderCompactLoop<VertexDictionaryTriangle>(encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
+    }
+    return renderCompactLoop<DenseTriangle>(encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
+}
+
 void writePpm(const char* path, const Options& options, const std::vector<Pixel>& pixels) {
     std::ofstream out(path, std::ios::binary);
     out << "P6\n" << options.width << ' ' << options.height << "\n255\n";
@@ -336,10 +444,16 @@ int main(int argc, char** argv) {
         std::string error;
         if (!readTree(argv[1], tree, error)) throw std::runtime_error(std::string(argv[1]) + ": " + error);
 
+        if (options.layout != Layout::Stock && tree.header().width != 4) {
+            throw std::invalid_argument("--layout compact|sibling requires a 4-wide BVH");
+        }
+
         const Camera camera = makeCamera(tree.header().sceneBox, options);
         std::vector<Pixel> pixels(std::size_t(options.width) * options.height);
-        const RenderStats stats = tree.header().width == 2 ? render<2>(tree, camera, options, pixels)
-                                                          : render<4>(tree, camera, options, pixels);
+        const RenderStats stats = options.layout != Layout::Stock
+            ? renderCompact4(tree, camera, options, pixels)
+            : (tree.header().width == 2 ? render<2>(tree, camera, options, pixels)
+                                        : render<4>(tree, camera, options, pixels));
         writePpm(argv[2], options, pixels);
         std::printf("Wrote %s (%u x %u, %llu of %zu rays hit geometry)\n", argv[2], options.width, options.height,
                     static_cast<unsigned long long>(stats.hits), pixels.size());

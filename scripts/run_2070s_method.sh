@@ -6,7 +6,8 @@
 # Usage:
 #   ./scripts/run_2070s_method.sh [gpu_tag]
 # Environment overrides:
-#   BUILD_DIR=build   RAY_COUNT=1000000   RUN_NCU=1   NCU_CLOCK_CONTROL=base   SCENES="dragon sponza sponza_2x2x1"
+#   BUILD_DIR=build   RAY_COUNT=1000000   RUN_NCU=1   NCU_CLOCK_CONTROL=base
+#   HEAVY_5070=0      SCENES="dragon sponza sponza_2x2x1"
 
 set -euo pipefail
 
@@ -17,7 +18,13 @@ RAY_COUNT="${RAY_COUNT:-1000000}"
 VERIFY_RAYS="${VERIFY_RAYS:-32768}"
 RUN_NCU="${RUN_NCU:-1}"
 NCU_CLOCK_CONTROL="${NCU_CLOCK_CONTROL:-base}"
-SCENES="${SCENES:-dragon sponza sponza_2x2x1}"
+HEAVY_5070="${HEAVY_5070:-0}"
+if [[ "${HEAVY_5070}" == "1" ]]; then
+    DEFAULT_SCENES="dragon sponza sponza_2x2x1 dragon_2x2x2 sponza_4x4x2 dragon_3x3x2"
+else
+    DEFAULT_SCENES="dragon sponza sponza_2x2x1"
+fi
+SCENES="${SCENES:-${DEFAULT_SCENES}}"
 
 OUT_DIR="${ROOT_DIR}/results/${GPU_TAG}"
 WORK_DIR="${BUILD_DIR}/method_work"
@@ -90,9 +97,21 @@ run_scene() {
     local scene="$1"
     local mesh=""
     local grid_flags=()
+    local run_sibling=1
     case "${scene}" in
         dragon)
             mesh="${ROOT_DIR}/meshes/dragon.obj"
+            ;;
+        dragon_2x2x2)
+            mesh="${ROOT_DIR}/meshes/dragon.obj"
+            grid_flags=(--grid 2,2,2)
+            ;;
+        dragon_3x3x2)
+            # Option B1: ~1.05 GiB stock BVH (~22x 5070 L2). Exceeds SiblingVertexTriangle's
+            # 256 MiB 25-bit leaf offset ceiling, so run stock + compact_grouped (1 GiB limit).
+            mesh="${ROOT_DIR}/meshes/dragon.obj"
+            grid_flags=(--grid 3,3,2)
+            run_sibling=0
             ;;
         sponza)
             mesh="${ROOT_DIR}/meshes/sponza.obj"
@@ -100,6 +119,13 @@ run_scene() {
         sponza_2x2x1)
             mesh="${ROOT_DIR}/meshes/sponza.obj"
             grid_flags=(--grid 2,2,1)
+            ;;
+        sponza_4x4x2)
+            mesh="${ROOT_DIR}/meshes/sponza.obj"
+            grid_flags=(--grid 4,4,2)
+            ;;
+        bistro)
+            mesh="${ROOT_DIR}/meshes/bistro.obj"
             ;;
         *)
             echo "error: unknown scene '${scene}'" >&2
@@ -133,7 +159,7 @@ run_scene() {
         python3 "${ROOT_DIR}/tools/reorder_bvh4.py" "${tuned_raw}" "${tuned}"
         rm -f "${tuned_raw}"
     fi
-    if [[ ! -f "${mem}" ]]; then
+    if [[ "${run_sibling}" == "1" && ! -f "${mem}" ]]; then
         "${BUILD_DIR}/bvhbuild" "${sah2}" "${mem_raw}" --kind mem4 --tau 0.1 --node-reuse-only --max-leaf 8 \
             --compact-node-cost --packed-triangle-cost --box-test-cost 0.25
         python3 "${ROOT_DIR}/tools/reorder_bvh4.py" "${mem_raw}" "${mem}"
@@ -149,14 +175,22 @@ run_scene() {
     run_arm "${scene}" "stock_msah4" "${stock}" "${rays}" "${vrays}"
     run_arm "${scene}" "compact_grouped" "${tuned}" "${rays}" "${vrays}" \
         --compact-nodes --grouped-dense-triangles --lazy-stack
-    run_arm "${scene}" "harsha_sibling_direct" "${tuned}" "${rays}" "${vrays}" \
-        --compact-nodes --grouped-dense-triangles --lazy-stack \
-        --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails \
-        --sibling-prepared-decode --sibling-direct-child-order
-    run_arm "${scene}" "mem4_sibling_direct" "${mem}" "${rays}" "${vrays}" \
-        --compact-nodes --grouped-dense-triangles --lazy-stack \
-        --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails \
-        --sibling-prepared-decode --sibling-direct-child-order
+    if [[ "${run_sibling}" == "1" ]]; then
+        run_arm "${scene}" "sibling_prepared" "${tuned}" "${rays}" "${vrays}" \
+            --compact-nodes --grouped-dense-triangles --lazy-stack \
+            --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails \
+            --sibling-prepared-decode
+        run_arm "${scene}" "harsha_sibling_direct" "${tuned}" "${rays}" "${vrays}" \
+            --compact-nodes --grouped-dense-triangles --lazy-stack \
+            --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails \
+            --sibling-prepared-decode --sibling-direct-child-order
+        run_arm "${scene}" "mem4_sibling_direct" "${mem}" "${rays}" "${vrays}" \
+            --compact-nodes --grouped-dense-triangles --lazy-stack \
+            --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails \
+            --sibling-prepared-decode --sibling-direct-child-order
+    else
+        echo "  [${scene}] skipping sibling arms (exceeds 256 MiB 25-bit sibling leaf offset limit)"
+    fi
 }
 
 for sc in ${SCENES}; do
@@ -193,7 +227,7 @@ with timing_path.open() as f:
             "tris": float(r["tris_tested_per_ray"]),
         }
 
-arms = ("stock_msah4", "compact_grouped", "harsha_sibling_direct", "mem4_sibling_direct")
+arms = ("stock_msah4", "compact_grouped", "sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct")
 print("\n=== SUMMARY (bounce, closest-hit) ===")
 for scene in order:
     print(f"\nScene: {scene}")
@@ -201,6 +235,8 @@ for scene in order:
     base = rows[(scene, "stock_msah4")]
     cmpct = rows[(scene, "compact_grouped")]
     for arm in arms:
+        if (scene, arm) not in rows:
+            continue
         d = rows[(scene, arm)]
         dram_s = "--" if d["dram_bpr"] is None else f"{d['dram_bpr']:.1f}"
         ds = "--" if (d["dram_bpr"] is None or base["dram_bpr"] is None) else f"{(d['dram_bpr']/base['dram_bpr']-1)*100:+.2f}%"

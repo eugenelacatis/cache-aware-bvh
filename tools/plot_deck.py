@@ -382,13 +382,186 @@ def plot4_collapse_vs_representation() -> None:
     plt.close(fig)
 
 
+def plot2b_track2_5070(res_5070: Path = RES_5070, out_dir: Path = OUT_DIR) -> bool:
+    timing_csv = res_5070 / "harsha_method_timing.csv"
+    ncu_csv = res_5070 / "harsha_method_ncu.csv"
+    if not (timing_csv.exists() and ncu_csv.exists()):
+        print(f"note: skipping plot2_track2_dram_and_time_5070.png (missing {timing_csv.name} or {ncu_csv.name})")
+        return False
+
+    rows = load_method(res_5070)
+    candidate_scenes = [
+        ("sponza", "sponza\n(262K tris)"),
+        ("dragon", "dragon\n(871K tris)"),
+        ("sponza_2x2x1", "sponza_2x2\n(1.05M tris)"),
+        ("dragon_2x2x2", "dragon_2x2x2\n(6.97M tris)"),
+        ("sponza_4x4x2", "sponza_4x4x2\n(8.39M tris)"),
+    ]
+    all_arms = [
+        ("stock_msah4", "Stock MSAH4", C_SLATE),
+        ("compact_grouped", "Compact + Grouped", C_TEAL),
+        ("sibling_prepared", "Sibling Prepared", C_BLUE),
+        ("harsha_sibling_direct", "Harsha Sibling Direct", C_ORANGE),
+        ("mem4_sibling_direct", "Mem4 Sibling Direct", C_PURPLE),
+    ]
+    scenes = [s for s, _ in candidate_scenes if (s, "stock_msah4") in rows and (s, "harsha_sibling_direct") in rows]
+    if not scenes:
+        print("note: skipping plot2_track2_dram_and_time_5070.png (no complete Track 2 scenes found)")
+        return False
+
+    label_map = dict(candidate_scenes)
+    arms = [a for a in all_arms if all((s, a[0]) in rows for s in scenes)]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(max(13.5, 3.2 * len(scenes) + 3.5), 5.3))
+    x = np.arange(len(scenes))
+    n_arms = len(arms)
+    w = min(0.20, 0.80 / n_arms)
+
+    max_d = 0.0
+    max_t = 0.0
+    for i, (arm, label, color) in enumerate(arms):
+        offset = (i - (n_arms - 1) / 2.0) * w
+        drams = [rows[(s, arm)]["dram"] for s in scenes]
+        times = [rows[(s, arm)]["ms"] for s in scenes]
+        max_d = max(max_d, max(drams))
+        max_t = max(max_t, max(times))
+        b1 = ax1.bar(x + offset, drams, w, label=label, color=color)
+        b2 = ax2.bar(x + offset, times, w, label=label, color=color)
+
+        for j, bar in enumerate(b1):
+            h = bar.get_height()
+            base_d = rows[(scenes[j], "stock_msah4")]["dram"]
+            pct = (h / base_d - 1.0) * 100.0
+            txt = f"{h:.0f}" if arm == "stock_msah4" else f"{pct:+.0f}%"
+            ax1.text(bar.get_x() + bar.get_width() / 2, h + max_d * 0.015, txt,
+                     ha="center", va="bottom", fontsize=8.0, fontweight="bold")
+        for j, bar in enumerate(b2):
+            h = bar.get_height()
+            base_t = rows[(scenes[j], "stock_msah4")]["ms"]
+            pct = (h / base_t - 1.0) * 100.0
+            txt = f"{h:.1f}" if arm == "stock_msah4" else f"{pct:+.1f}%"
+            ax2.text(bar.get_x() + bar.get_width() / 2, h + max_t * 0.015, txt,
+                     ha="center", va="bottom", fontsize=8.0, fontweight="bold")
+
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([label_map[s] for s in scenes], fontsize=9.5)
+    ax1.set_ylabel("DRAM Reads (Bytes / ray)")
+    ax1.set_title("DRAM Traffic on Blackwell sm_120 (vs. Stock MSAH4)")
+    ax1.set_ylim(0, max_d * 1.18)
+
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([label_map[s] for s in scenes], fontsize=9.5)
+    ax2.set_ylabel("Mean Kernel Time (ms, lower is better)")
+    ax2.set_title("Kernel Time on Blackwell sm_120 (vs. Stock MSAH4)")
+    ax2.set_ylim(0, max_t * 1.18)
+
+    handles, labels = ax1.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.925), ncol=min(5, n_arms), fontsize=9.3)
+    fig.suptitle("RTX 5070 (sm_120, 48 MiB L2): Track 2 DRAM Traffic and Kernel Time", fontsize=14, fontweight="bold", y=0.985)
+    fig.tight_layout(rect=[0, 0, 1, 0.86])
+    fig.savefig(out_dir / "plot2_track2_dram_and_time_5070.png", dpi=300)
+    plt.close(fig)
+    return True
+
+
+def plot6_matched_pressure_2070s_vs_5070(
+    res_2070: Path = RES_2070,
+    res_5070: Path = RES_5070,
+    out_dir: Path = OUT_DIR,
+) -> bool:
+    for p in (
+        res_2070 / "harsha_method_timing.csv",
+        res_2070 / "harsha_method_ncu.csv",
+        res_5070 / "harsha_method_timing.csv",
+        res_5070 / "harsha_method_ncu.csv",
+    ):
+        if not p.exists():
+            print(f"note: skipping plot6_matched_pressure_2070s_vs_5070.png (missing {p})")
+            return False
+
+    r2070 = load_method(res_2070)
+    r5070 = load_method(res_5070)
+    entries = []
+    specs = [
+        ("2070S\ndragon\n(14.6x L2)", r2070, "dragon", C_ORANGE),
+        ("2070S\nsponza_2x2\n(17.0x L2)", r2070, "sponza_2x2x1", C_AMBER),
+        ("5070\ndragon_2x2x2\n(9.7x L2)", r5070, "dragon_2x2x2", C_BLUE),
+        ("5070\nsponza_4x4x2\n(11.3x L2)", r5070, "sponza_4x4x2", C_TEAL),
+        ("5070\ndragon_3x3x2\n(21.9x L2)", r5070, "dragon_3x3x2", C_PURPLE),
+    ]
+    for label, table, scene, color in specs:
+        if (scene, "stock_msah4") in table and (scene, "compact_grouped") in table:
+            entries.append((label, table[(scene, "stock_msah4")], table[(scene, "compact_grouped")], color))
+
+    has_5070_heavy = any(lbl.startswith("5070\n") for lbl, _, _, _ in entries)
+    if not (entries and has_5070_heavy):
+        print("note: skipping plot6_matched_pressure_2070s_vs_5070.png (no heavy 5070 scenes found)")
+        return False
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.2))
+    x = np.arange(len(entries))
+    w = 0.36
+
+    stock_d = [e[1]["dram"] for e in entries]
+    cmp_d = [e[2]["dram"] for e in entries]
+    stock_t = [e[1]["ms"] for e in entries]
+    cmp_t = [e[2]["ms"] for e in entries]
+
+    b1 = ax1.bar(x - w / 2, stock_d, w, label="Stock MSAH4", color=C_SLATE)
+    b2 = ax1.bar(x + w / 2, cmp_d, w, label="Compact + Grouped", color=C_TEAL)
+    for bar, base_v in zip(b2, stock_d):
+        h = bar.get_height()
+        pct = (h / base_v - 1.0) * 100.0
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + max(stock_d) * 0.015, f"{pct:+.0f}%",
+                 ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    for bar in b1:
+        h = bar.get_height()
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + max(stock_d) * 0.015, f"{h:.0f}",
+                 ha="center", va="bottom", fontsize=8.3)
+
+    b3 = ax2.bar(x - w / 2, stock_t, w, label="Stock MSAH4", color=C_SLATE)
+    b4 = ax2.bar(x + w / 2, cmp_t, w, label="Compact + Grouped", color=C_BLUE)
+    for bar, base_v in zip(b4, stock_t):
+        h = bar.get_height()
+        pct = (h / base_v - 1.0) * 100.0
+        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(stock_t) * 0.018, f"{pct:+.1f}%",
+                 ha="center", va="bottom", fontsize=8.5, fontweight="bold")
+    for bar in b3:
+        h = bar.get_height()
+        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(stock_t) * 0.018, f"{h:.1f}",
+                 ha="center", va="bottom", fontsize=8.3)
+
+    labels = [e[0] for e in entries]
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(labels, fontsize=9)
+    ax1.set_ylabel("DRAM Reads (Bytes / ray)")
+    ax1.set_title("Matched L2 Spill Pressure: DRAM Reads")
+    ax1.set_ylim(0, max(stock_d) * 1.18)
+    ax1.legend(loc="upper left")
+
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(labels, fontsize=9)
+    ax2.set_ylabel("Mean Kernel Time (ms, lower is better)")
+    ax2.set_title("Matched L2 Spill Pressure: Kernel Time")
+    ax2.set_ylim(0, max(stock_t) * 1.18)
+    ax2.legend(loc="upper right")
+
+    fig.suptitle("Matched Cache Pressure (10x-22x L2): RTX 2070 Super vs. RTX 5070", fontsize=14, fontweight="bold", y=0.985)
+    fig.tight_layout(rect=[0, 0, 1, 0.93])
+    fig.savefig(out_dir / "plot6_matched_pressure_2070s_vs_5070.png", dpi=300)
+    plt.close(fig)
+    return True
+
+
 def main() -> None:
     setup_style()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     plot1_l2_regime()
     plot2_track2_2070s()
+    plot2b_track2_5070()
     plot3_turing_ablation()
     plot4_collapse_vs_representation()
+    plot6_matched_pressure_2070s_vs_5070()
     for p in sorted(OUT_DIR.glob("*.png")):
         print(f"Wrote {p.relative_to(ROOT)} ({p.stat().st_size // 1024} KB)")
 

@@ -1,0 +1,41 @@
+/* Locked design tokens for cache-aware-bvh web showcase
+ * Picked 2026-12-03: Direction A (Optical Viewport, React Bits) + Direction B's Rank Bars (21st.dev)
+ */
+:root {
+  /* Ground & surfaces (obsidian-plum family) */
+  --bg: #131019;
+  --stage: #0c0a11;
+  --surface: #1b1726;
+  --surface-elevated: rgba(28, 23, 38, 0.78);
+  --track: #252034;
+
+  /* Borders & hairlines */
+  --hairline: rgba(255, 255, 255, 0.11);
+  --hairline-strong: rgba(255, 255, 255, 0.22);
+
+  /* Ink */
+  --text: #f3effa;
+  --text-strong: #ffffff;
+  --muted: #b7aec9;
+
+  /* Accent (single primary cyan-ice, plus semantic hit-amber for ray hits only) */
+  --accent: #5eead4;
+  --accent-ink: #081c19;
+  --hit-amber: #fbbf24;
+
+  /* Typography (double-story lowercase g on both faces) */
+  --font-display: "Bricolage Grotesque", sans-serif;
+  --font-body: "Source Sans 3", sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Spacing & radii */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --max-width: 1180px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur-med: 260ms;
+}

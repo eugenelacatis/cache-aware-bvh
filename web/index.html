@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Can Software Beat the GPU Market? — Cache-Aware 4-Wide BVH</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header id="viewport" class="hero-stage">
+    <div class="hero-copy">
+      <h1>Can software beat the GPU market?</h1>
+      <p class="hero-lead">
+        Cutting ray-tracing DRAM accesses by 47% on an RTX 2070 Super (4 MiB L2) using conservative 64-byte 4-wide BVH nodes and lossless shared-vertex leaves.
+      </p>
+      <p class="hero-authors">Eugene Lacatis, Harsha Krishnaswamy, Diego Mateos (CMPE 214, SJSU)</p>
+      <div class="hero-stats">
+        <div class="hero-stat">
+          <strong>-47.6%</strong>
+          <span>Sponza DRAM on 2070S</span>
+        </div>
+        <div class="hero-stat">
+          <strong>0 px</strong>
+          <span>Compaction visual error</span>
+        </div>
+        <div class="hero-stat">
+          <strong>-16.0%</strong>
+          <span>Dragon runtime on 2070S</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero-viewport">
+      <div id="visualizer-mount" class="viewport-shell">
+        <div class="viewport-fallback">
+          <p>Loading interactive 3D BVH visualizer...</p>
+        </div>
+      </div>
+    </div>
+
+    <nav class="mode-dock" aria-label="Section navigation">
+      <a class="dock-item active" href="#viewport" data-dock="viewport">3D BVH Viewport</a>
+      <a class="dock-item" href="#benchmarks" data-dock="benchmarks">DRAM Rank Bars</a>
+      <a class="dock-item" href="#comparison" data-dock="comparison">Lossless Diff</a>
+      <a class="dock-item" href="https://github.com/eugenelacatis/cache-aware-bvh" target="_blank" rel="noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="content-wrap">
+    <section id="benchmarks" class="band">
+      <div class="band-head">
+        <div>
+          <h2>DRAM traffic: RTX 2070 Super vs. RTX 5070</h2>
+          <p>Proportional DRAM reads per ray (1M closest-hit bounce rays, Nsight Compute). Compact nodes and shared fp32 vertices cut 2070S traffic nearly in half.</p>
+        </div>
+        <div id="rank-tabs" class="segmented" role="tablist" aria-label="Benchmark scene">
+          <button type="button" class="active" data-scene="sponza" role="tab" aria-selected="true">Crytek Sponza (262K)</button>
+          <button type="button" data-scene="dragon" role="tab" aria-selected="false">Stanford Dragon (871K)</button>
+        </div>
+      </div>
+
+      <div class="rank-layout">
+        <div class="rank-summary">
+          <h3 id="rank-heading">Sponza spills 4 MiB L2 by 4.25x</h3>
+          <p id="rank-caption">On stock 128-byte nodes, the RTX 2070 Super reads 14.8x more DRAM per ray than the RTX 5070 (48 MiB L2). Sibling Prepared drops 2070S DRAM by 47.6% and speeds up runtime by 7.3%.</p>
+        </div>
+        <div id="rank-list" class="rank-list" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section id="comparison" class="band">
+      <div class="band-head">
+        <div>
+          <h2>Lossless compaction visual proof</h2>
+          <p>Drag across the frame to compare Stock MSAH4 (128 B nodes, 48 B triangles) against Compact + Sibling Prepared (64 B conservative 8-bit AABBs, indexed fp32 vertices).</p>
+        </div>
+        <div class="control-group">
+          <div id="scene-tabs" class="segmented" role="tablist" aria-label="Comparison scene"></div>
+          <button id="toggle-diff" class="action-btn" type="button" aria-pressed="false">Show 10x Pixel Diff</button>
+        </div>
+      </div>
+
+      <div class="compare-grid">
+        <div id="slider-frame" class="slider-frame">
+          <img id="img-compact" class="compare-img" alt="Compact plus Sibling Prepared render" />
+          <div id="clip-stock" class="clip-layer">
+            <img id="img-stock" class="compare-img" alt="Stock MSAH4 render" />
+          </div>
+          <img id="img-diff" class="compare-img diff-layer hidden" alt="10x amplified pixel difference map" />
+          <div id="slider-handle" class="slider-handle" role="slider" tabindex="0" aria-label="Comparison split position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <span class="handle-knob">&harr;</span>
+          </div>
+          <span class="corner-label corner-left">Stock MSAH4</span>
+          <span class="corner-label corner-right" id="right-tag">Compact + Sibling Prepared</span>
+        </div>
+
+        <div>
+          <div id="compare-ledger" class="compare-ledger"></div>
+          <p class="ledger-note">
+            Conservative 8-bit AABBs round lower bounds down and upper bounds up, so bounding boxes never clip triangles. Stored vertices remain full fp32.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="content-wrap footer-inner">
+      <span>Cache-Aware 4-Wide BVH — CMPE 214 GPU Architecture</span>
+      <span>Renders verified by <code>bvhrender --layout stock|sibling</code> and <code>tools/compare_renders.py</code></span>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>

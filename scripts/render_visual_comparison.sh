@@ -32,8 +32,8 @@ render_scene() {
     local cam_flag="$4"
 
     if [[ ! -f "${obj}" ]]; then
-        echo "note: skipping ${name} (${obj} not found)"
-        return 0
+        echo "error: missing required ${obj} for scene ${name}" >&2
+        exit 1
     fi
 
     local sah2="${WORK_DIR}/${name}_sah2.bvh"
@@ -53,6 +53,7 @@ render_scene() {
 
 render_scene "dragon" "Stanford Dragon (871K tris)" "${ROOT_DIR}/meshes/dragon.obj" ""
 render_scene "sponza" "Crytek Sponza (262K tris)" "${ROOT_DIR}/meshes/sponza.obj" "--interior"
+render_scene "bistro" "Amazon Lumberyard Bistro" "${ROOT_DIR}/meshes/bistro.obj" "--interior"
 
 if [[ "${#PAIRS[@]}" -eq 0 ]]; then
     echo "error: neither meshes/dragon.obj nor meshes/sponza.obj found" >&2

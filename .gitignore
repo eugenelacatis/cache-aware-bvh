@@ -30,3 +30,10 @@ build/
 __pycache__/
 .pytest_cache/
 *.py[cod]
+
+# Vercel local project link and LaTeX build intermediates
+.vercel/
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc

@@ -394,6 +394,7 @@ def plot2b_track2_5070(res_5070: Path = RES_5070, out_dir: Path = OUT_DIR) -> bo
         ("sponza", "sponza\n(262K tris)"),
         ("dragon", "dragon\n(871K tris)"),
         ("sponza_2x2x1", "sponza_2x2\n(1.05M tris)"),
+        ("bistro", "bistro\n(2.8M+ tris)"),
         ("dragon_2x2x2", "dragon_2x2x2\n(6.97M tris)"),
         ("sponza_4x4x2", "sponza_4x4x2\n(8.39M tris)"),
     ]
@@ -485,6 +486,7 @@ def plot6_matched_pressure_2070s_vs_5070(
     specs = [
         ("2070S\ndragon\n(14.6x L2)", r2070, "dragon", C_ORANGE),
         ("2070S\nsponza_2x2\n(17.0x L2)", r2070, "sponza_2x2x1", C_AMBER),
+        ("5070\nbistro\n(real arch)", r5070, "bistro", C_SLATE),
         ("5070\ndragon_2x2x2\n(9.7x L2)", r5070, "dragon_2x2x2", C_BLUE),
         ("5070\nsponza_4x4x2\n(11.3x L2)", r5070, "sponza_4x4x2", C_TEAL),
         ("5070\ndragon_3x3x2\n(21.9x L2)", r5070, "dragon_3x3x2", C_PURPLE),

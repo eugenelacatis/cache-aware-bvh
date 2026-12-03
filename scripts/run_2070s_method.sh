@@ -20,9 +20,9 @@ RUN_NCU="${RUN_NCU:-1}"
 NCU_CLOCK_CONTROL="${NCU_CLOCK_CONTROL:-base}"
 HEAVY_5070="${HEAVY_5070:-0}"
 if [[ "${HEAVY_5070}" == "1" ]]; then
-    DEFAULT_SCENES="dragon sponza sponza_2x2x1 dragon_2x2x2 sponza_4x4x2 dragon_3x3x2"
+    DEFAULT_SCENES="dragon sponza sponza_2x2x1 bistro dragon_2x2x2 sponza_4x4x2 dragon_3x3x2"
 else
-    DEFAULT_SCENES="dragon sponza sponza_2x2x1"
+    DEFAULT_SCENES="dragon sponza sponza_2x2x1 bistro"
 fi
 SCENES="${SCENES:-${DEFAULT_SCENES}}"
 
@@ -133,8 +133,8 @@ run_scene() {
             ;;
     esac
     if [[ ! -f "${mesh}" ]]; then
-        echo "skip: missing ${mesh} for scene ${scene}" >&2
-        return 0
+        echo "error: missing required ${mesh} for scene ${scene}" >&2
+        exit 1
     fi
 
     echo "=== Scene: ${scene} ==="

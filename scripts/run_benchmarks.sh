@@ -179,6 +179,13 @@ if [[ -f "${ROOT_DIR}/meshes/sponza.obj" ]]; then
     run_scene "sponza_large" "${ROOT_DIR}/meshes/sponza.obj" "--grid ${LARGE_GRID:-3,3,2}" "--interior"
 fi
 
+# 4. Amazon Lumberyard Bistro (required multi-million-triangle architectural scene).
+if [[ ! -f "${ROOT_DIR}/meshes/bistro.obj" ]]; then
+    echo "error: missing required ${ROOT_DIR}/meshes/bistro.obj (download Amazon Lumberyard Bistro from https://casual-effects.com/data/ and save as meshes/bistro.obj)" >&2
+    exit 1
+fi
+run_scene "bistro" "${ROOT_DIR}/meshes/bistro.obj" "" "--interior"
+
 if (( NCU_FAILURES > 0 )); then
     echo "error: ${NCU_FAILURES} Nsight Compute captures failed. Partial results are in ${OUT_DIR}/" >&2
     exit 1

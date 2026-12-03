@@ -9,6 +9,7 @@
 
 #include "bvh_io.h"
 #include "raygen.h"
+#include "terminal_output.h"
 
 namespace {
 
@@ -100,6 +101,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return EXIT_FAILURE;
     }
-    std::printf("Wrote %zu %s to %s (seed %llu)\n", rays.size(), label, argv[2], (unsigned long long)seed);
+    terminal::printHeading("Ray generation");
+    std::printf("  Output        %s\n", argv[2]);
+    std::printf("  Workload      %s %s (seed %s)\n", terminal::formatCount(rays.size()).c_str(), label,
+                terminal::formatCount(seed).c_str());
     return 0;
 }

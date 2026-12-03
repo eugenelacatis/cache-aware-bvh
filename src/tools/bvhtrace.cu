@@ -22,6 +22,7 @@
 #include "cuda_check.h"
 #include "ordered_children.cuh"
 #include "packed_triangles.h"
+#include "terminal_output.h"
 #include "traverse.h"
 
 namespace {
@@ -744,14 +745,26 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaFree(dRays));
     CUDA_CHECK(cudaFree(dHits));
 
-    std::printf("%s | %s (%s, width %u, %zu B) | %u %s rays (%s): %.3f ms +/- %.3f ms (%.2f Mrays/s), %u hits\n",
-                prop.name, treePath.c_str(), treeKindStr(h.treeKind), h.width, deviceBytes, rayCount,
-                rayKindStr(rh.rayKind), allHit ? "all-hit" : "closest-hit", meanMs, stdMs, mraysPerSec, hitCount);
+    const bool color = terminal::supportsColor();
+    terminal::printHeading("GPU traversal", color);
+    std::printf("  Device        %s\n", prop.name);
+    std::printf("  Tree          %s\n", treePath.c_str());
+    std::printf("  Layout        %s, %u-wide, %s on GPU\n", treeKindStr(h.treeKind), h.width,
+                terminal::formatBytes(deviceBytes).c_str());
+    std::printf("  Workload      %s %s rays, %s\n", terminal::formatCount(rayCount).c_str(),
+                rayKindStr(rh.rayKind), allHit ? "all-hit" : "closest-hit");
+    std::printf("  Timing        %.3f ms mean, %.3f ms std dev\n", meanMs, stdMs);
+    std::printf("  Throughput    %.2f Mrays/s\n", mraysPerSec);
+    std::printf("  Hits          %s\n", terminal::formatCount(hitCount).c_str());
     if (collectStats) {
-        std::printf("  Counters per ray: %.2f boxes visited, %.2f triangles tested\n", meanBoxes, meanTris);
+        std::printf("  Work per ray  %.2f boxes visited, %.2f triangles tested\n", meanBoxes, meanTris);
     }
     if (verifyHits) {
-        std::printf("  CPU verification: %u mismatches\n", mismatches);
+        const char* status = mismatches == 0 ? "PASS" : "FAIL";
+        const char* statusColor = mismatches == 0 ? "\033[1;32m" : "\033[1;31m";
+        std::printf("  CPU check     %s%s%s (%s %s)\n", color ? statusColor : "", status,
+                    color ? terminal::kResetColor : "", terminal::formatCount(mismatches).c_str(),
+                    mismatches == 1 ? "mismatch" : "mismatches");
     }
 
     if (!csvPath.empty()) {

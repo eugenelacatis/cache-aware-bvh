@@ -46,6 +46,27 @@ target_link_libraries(raygen PRIVATE bvhcore)
 add_executable(tracedump src/tools/tracedump_main.cpp)
 target_link_libraries(tracedump PRIVATE bvhcore)
 
+add_executable(bvhrender src/tools/bvhrender_main.cpp)
+target_link_libraries(bvhrender PRIVATE bvhcore)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(X11 QUIET)
+    find_package(OpenGL QUIET)
+    if(TARGET X11::X11 AND TARGET OpenGL::GL AND OPENGL_GLX_INCLUDE_DIR)
+        add_executable(bvhview
+            src/tools/bvhview_main.cpp
+            src/viewer/scene.cpp
+            src/viewer/viewport.cpp
+        )
+        target_include_directories(bvhview PRIVATE src/viewer)
+        target_link_libraries(bvhview PRIVATE bvhcore X11::X11 OpenGL::GL)
+        # Preserve the compiler's system header search order for X11 and OpenGL.
+        set_property(TARGET bvhview PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
+    else()
+        message(STATUS "bvhview requires X11 and OpenGL development libraries")
+    endif()
+endif()
+
 add_executable(bvhrefine src/tools/bvhrefine_main.cpp)
 target_link_libraries(bvhrefine PRIVATE bvhcore)
 

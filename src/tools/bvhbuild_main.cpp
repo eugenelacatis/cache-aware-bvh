@@ -11,6 +11,7 @@
 #include "compact_node.h"
 #include "obj_loader.h"
 #include "sah_builder.h"
+#include "terminal_output.h"
 
 namespace {
 
@@ -368,20 +369,30 @@ int main(int argc, char** argv) {
     m.t5EligibleNodes = baseMetrics.t5EligibleNodes;
     m.t5SatisfiedNodes = baseMetrics.t5SatisfiedNodes;
 
-    std::printf("Wrote %s (%s, %s P): %u tris, %u nodes (width %u), %u leaves, %llu bytes (%.1f B/tri)\n",
-                outputPath.c_str(), kindName(m.kind), m.pSource == PSource::Measured ? "measured" : "SA",
-                m.triCount, m.nodeCount, m.width, m.leafCount, (unsigned long long)m.totalBytes, m.bytesPerTri);
-    std::printf("  Child counts [1..4]: [%u, %u, %u, %u] | depth %u | leaf tris mean %.2f max %u\n",
-                m.childHist[1], m.childHist[2], m.childHist[3], m.childHist[4], m.maxDepth, m.meanLeafTris,
-                m.maxLeafTrisUsed);
+    terminal::printHeading("BVH build");
+    std::printf("  Output        %s\n", outputPath.c_str());
+    std::printf("  Layout        %s, %u-wide, depth %u\n", kindName(m.kind), m.width, m.maxDepth);
+    std::printf("  Geometry      %s triangles, %s nodes, %s leaves\n",
+                terminal::formatCount(m.triCount).c_str(), terminal::formatCount(m.nodeCount).c_str(),
+                terminal::formatCount(m.leafCount).c_str());
+    std::printf("  Size          %s (%.1f B/triangle)\n",
+                terminal::formatBytes(m.totalBytes).c_str(), m.bytesPerTri);
+    std::printf("  Leaf size     %.2f triangles on average, %u max\n", m.meanLeafTris, m.maxLeafTrisUsed);
+    std::printf("  Child counts  1: %s   2: %s   3: %s   4: %s\n",
+                terminal::formatCount(m.childHist[1]).c_str(), terminal::formatCount(m.childHist[2]).c_str(),
+                terminal::formatCount(m.childHist[3]).c_str(), terminal::formatCount(m.childHist[4]).c_str());
     if (m.t5EligibleNodes > 0) {
-        std::printf("  T5 binary condition SA(c1)+SA(c2) > SA(p): %u / %u (%.1f%%)\n", m.t5SatisfiedNodes,
-                    m.t5EligibleNodes, 100.0 * double(m.t5SatisfiedNodes) / double(m.t5EligibleNodes));
+        std::printf("  Binary T5     %s/%s (%.1f%%) meet SA(c1) + SA(c2) > SA(p)\n",
+                    terminal::formatCount(m.t5SatisfiedNodes).c_str(), terminal::formatCount(m.t5EligibleNodes).c_str(),
+                    100.0 * double(m.t5SatisfiedNodes) / double(m.t5EligibleNodes));
     }
-    std::printf("  Model costs (eval tau=%.6g): SAH=%.3f | MSAH=%.3f sectors | E_mem=%.3f sectors "
-                "(uncached=%.3f, cached=%llu sectors = %.1f KB)\n",
-                evalTau, m.sahCost, m.msahSectors, m.ememSectors, m.uncachedSectors,
-                (unsigned long long)m.cachedSectors, double(m.cachedSectors) * kSectorBytes / 1024.0);
+    std::printf("  Cost model    %s probabilities, eval tau %.6g\n",
+                m.pSource == PSource::Measured ? "Measured" : "Surface-area", evalTau);
+    std::printf("                SAH %.3f, MSAH %.3f sectors, E_mem %.3f sectors\n",
+                m.sahCost, m.msahSectors, m.ememSectors);
+    std::printf("                %.3f uncached sectors, %s cached sectors (%s)\n",
+                m.uncachedSectors, terminal::formatCount(m.cachedSectors).c_str(),
+                terminal::formatBytes(m.cachedSectors * kSectorBytes).c_str());
 
     if (!statsCsvPath.empty()) {
         if (!appendMetricsCsv(statsCsvPath, sceneLabel, evalTau, m, error)) {

@@ -10,14 +10,14 @@ struct TraceProbe {
     CountProbe count;
 
     void node(uint32_t index, int children) {
-        uint64_t byte = h.nodeOffset + uint64_t(index) * h.nodeBytes;
-        out.push_back({ray, uint32_t(byte / kSectorBytes), uint16_t(h.nodeBytes / kSectorBytes),
+        const auto span = nodeSectorSpan(h, index);
+        out.push_back({ray, uint32_t(span.first), uint16_t(span.count),
                        uint8_t(AccessKind::Node), 0});
         count.node(index, children);
     }
     void leaf(uint32_t ref) {
-        uint32_t first = uint32_t(h.triOffset / kSectorBytes) + refLeafSector(ref);
-        out.push_back({ray, first, uint16_t(leafSectors(refLeafCount(ref))), uint8_t(AccessKind::TriBlock), 0});
+        const auto span = leafSectorSpan(h, ref);
+        out.push_back({ray, uint32_t(span.first), uint16_t(span.count), uint8_t(AccessKind::TriBlock), 0});
         count.leaf(ref);
     }
 };

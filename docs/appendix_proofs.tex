@@ -1,0 +1,99 @@
+% Appendix A: Formal Cache Model and Proofs (T1, T1b, T3, T4', T5, T6, T8 + Remarks T2, T6b, T7)
+% Drafted from docs/PROJECT_PLAN.md for Diego Mateos to review and verify.
+
+\section{Formal Cache Model and Proofs}
+\label{app:proofs}
+
+\subsection*{Formal Cache Model}
+
+Let a serialized BVH occupy $M$ distinct 32-byte cache sectors $s \in \{1, \dots, M\}$, partitioned into internal nodes and leaf primitive blocks. Let $C = \lfloor \texttt{l2CacheSize} / 32 \rfloor$ be the cache capacity in sectors. Each ray draws a visit set $V \subseteq \{1, \dots, M\}$ independently from a fixed distribution (the \emph{independent-ray model}) and accesses each sector in $V$ at most once. For each tree node $n$ (internal or leaf), let $P(n) = \Pr[n \text{ is visited}]$ and $s(n)$ be its size in 32-byte sectors. For a 4-wide collapse $T$ of a fixed binary BVH $B$ and threshold $\tau > 0$, define the memory-aware objective:
+\begin{equation}
+E_{\text{mem}}(T, \tau) = \sum_{n \in T} s(n)\,\min\!\big(P(n),\, \tau\big)
+= \sum_{P(n) < \tau} P(n)\,s(n) + \tau \sum_{P(n) \ge \tau} s(n).
+\end{equation}
+
+\subsection*{Theorem T1 (4-Wide Internal Node Count and Footprint)}
+
+\textbf{Statement.} Any 4-wide tree $T$ with $n_{\ell} \ge 1$ leaves and internal node child counts $k_i \in \{1,2,3,4\}$ satisfies
+\[
+n_{\ell} - 1 = \sum_{i \in \mathcal{I}(T)} (k_i - 1),
+\qquad
+|\mathcal{I}(T)| \ge \left\lceil \frac{n_{\ell} - 1}{3} \right\rceil,
+\]
+with equality if and only if every internal node has $k_i = 4$ (except possibly one remainder node when $n_{\ell}-1 \not\equiv 0 \pmod{3}$). If $h_k$ is the count of internal nodes with $k$ children ($k \in \{1,2,3,4\}$), each 4-wide node occupies $b_4 = 128$~B (4 sectors), and $S_{\text{tri}}$ is the total leaf triangle sectors across $N_{\text{tri}}$ triangles, then total bytes per triangle is
+\[
+\frac{128(h_1 + h_2 + h_3 + h_4) + 32\,S_{\text{tri}}}{N_{\text{tri}}}.
+\]
+
+\textbf{Proof.} Every node except the root has exactly one incoming edge, so the total number of edges is $|\mathcal{I}(T)| + n_{\ell} - 1$. Counting edges by their parent gives $\sum_{i \in \mathcal{I}(T)} k_i$. Equating the two yields $\sum_{i \in \mathcal{I}(T)} (k_i - 1) = n_{\ell} - 1$. Since $k_i - 1 \le 3$ for every internal node, $3\,|\mathcal{I}(T)| \ge n_{\ell} - 1$, giving $|\mathcal{I}(T)| \ge \lceil (n_{\ell} - 1)/3 \rceil$. The byte-per-triangle identity follows by summing internal node bytes ($128\sum_k h_k$) and packed leaf sector bytes ($32\,S_{\text{tri}}$). \hfill $\square$
+
+\subsection*{Lemma T1b (Footprint Dominance at Equal $E_{\text{mem}}$)}
+
+\textbf{Statement.} Under lexicographic dynamic programming cost $\big(E_{\text{mem}}(T, \tau),\, S(T)\big)$, where $S(T) = \sum_{n \in T} s(n)$ is total sectors, the memory-aware 4-wide tree $T_{\text{mem}}$ satisfies $S(T_{\text{mem}}) \le S(T_{\text{SAH}})$ whenever $E_{\text{mem}}(T_{\text{mem}}, \tau) = E_{\text{mem}}(T_{\text{SAH}}, \tau)$.
+
+\textbf{Proof.} Both $E_{\text{mem}}$ and $S(T)$ decompose additively over internal nodes and leaves, so the lexicographic pair $(E_{\text{mem}}, S)$ satisfies optimal substructure. Because $T_{\text{SAH}}$ is a feasible 4-wide collapse of the same binary tree $B$, the DP cannot return a tree with equal first coordinate and strictly larger second coordinate. \hfill $\square$
+
+\subsection*{Remark T2 (Cauchy--Crofton Surface Area Probability)}
+
+For convex bounding boxes $B \subseteq A$ and isotropic uniform random lines intersecting $A$ from outside, the Cauchy--Crofton formula gives $\Pr[\text{line hits } B \mid \text{line hits } A] = \text{SA}(B)/\text{SA}(A)$ (MacDonald and Booth~1990; Santal\'o~2004). Any normalization constant ($\pi/4$ or $\pi/2$) cancels in the ratio. This motivates our default $P(n) = \text{SA}(n)/\text{SA}(\text{root})$ for isotropic lines; for interior bounce and camera rays, we also supply measured $P(n)$ from a low-resolution trace.
+
+\subsection*{Lemma T3 (Parent--Child Visit Monotonicity)}
+
+\textbf{Statement.} For any visit distribution (surface-area or trace-measured) under top-down BVH traversal, every child $c$ of node $p$ satisfies $P(c) \le P(p)$.
+
+\textbf{Proof.} A ray visits child $c$ only after visiting its parent $p$, so the event $\{c \in V\}$ is a subset of $\{p \in V\}$. Monotonicity of probability yields $P(c) = \Pr[c \in V] \le \Pr[p \in V] = P(p)$. \hfill $\square$
+
+\subsection*{Theorem T4' (Optimality of Static Top-$C$ Policy $A_0$ Under Independent Rays)}
+
+\textbf{Statement.} Under the independent-ray model with cache capacity $C$ sectors, no demand-fetch cache policy achieves higher expected hits per ray than the static policy $A_0$ that pins the $C$ sectors with largest $P(s)$. Moreover, by T3, the top-$C$ set (up to ties) forms a connected subtree containing the root.
+
+\textbf{Proof.} Fix any demand-fetch policy and consider the cache state $S \subseteq \{1,\dots,M\}$ ($|S| \le C$) immediately before ray $r$ begins. Because $S$ depends only on earlier rays $1, \dots, r-1$ and rays are independent, $S$ is independent of ray $r$'s visit set $V$. Because ray $r$ visits each sector in $V$ at most once, loading a missed sector during ray $r$ produces no further hits within ray $r$, and evicting a sector during ray $r$ can only reduce hits. Therefore, conditional on $S$,
+\[
+\mathbb{E}[\text{hits on ray } r \mid S] \le \mathbb{E}[|V \cap S| \mid S] = \sum_{s \in S} P(s) \le \sum_{s \in S^*} P(s),
+\]
+where $S^*$ consists of the $C$ sectors with largest $P(s)$. Taking expectation over $S$ preserves the inequality, and $A_0$ achieves equality on every ray. Finally, if a child sector $c$ lies in $S^*$ and its parent sector $p$ satisfies $P(p) \ge P(c)$ (Lemma~T3), then $p$ is also in $S^*$ up to tie-breaking, so $S^*$ is closed under parents and forms a rooted upper subtree. \hfill $\square$
+
+\subsection*{Lemma T5 (Sector Collapse Condition)}
+
+\textbf{Statement.} Let a binary node occupy $s_2$ sectors and a 4-wide node occupy $s_4$ sectors. Collapsing an internal parent $p$ with both internal children $c_1, c_2$ into a single 4-wide node strictly lowers expected sectors fetched if and only if
+\[
+s_4\,P(p) < s_2\,\big(P(p) + P(c_1) + P(c_2)\big).
+\]
+For our fp32 format ($s_2 = 2$, $s_4 = 4$) and surface-area probabilities, this reduces to $\text{SA}(c_1) + \text{SA}(c_2) > \text{SA}(p)$.
+
+\textbf{Proof.} Before collapse, traversing $p$ and its two internal children incurs expected sector fetches $s_2 P(p) + s_2 P(c_1) + s_2 P(c_2)$. After collapsing into one 4-wide node, visiting $p$ incurs $s_4 P(p)$. Substituting $s_2 = 2$, $s_4 = 4$, and $P(n) = \text{SA}(n)/\text{SA}(\text{root})$ gives $4\,\text{SA}(p) < 2(\text{SA}(p) + \text{SA}(c_1) + \text{SA}(c_2))$, which simplifies to $\text{SA}(c_1) + \text{SA}(c_2) > \text{SA}(p)$. \hfill $\square$
+
+\subsection*{Theorem T6 (Exact Optimality of the Memory-Aware 4-Wide Collapse DP)}
+
+\textbf{Statement.} For any binary BVH $B$, any visit probabilities $P$, and any threshold $\tau > 0$, the bottom-up Ylitie-style dynamic program returns a 4-wide collapse $T^*$ that minimizes $E_{\text{mem}}(T, \tau) = \sum_{n \in T} s(n)\min(P(n), \tau)$ over all valid 4-wide collapses of $B$.
+
+\textbf{Proof.} For each binary node $u \in B$ and slot budget $k \in \{1,2,3,4\}$, define $F(u, k)$ as the minimum $E_{\text{mem}}$ cost of representing the subtree rooted at $u$ using at most $k$ child slots of an enclosing 4-wide node.
+\begin{itemize}
+\item \emph{Base ($k = 1$):} Either $u$ becomes a leaf block (if its triangle count is at most $L_{\max}$) with cost $s_{\text{leaf}}(u)\min(P(u), \tau)$, or $u$ starts a new 4-wide internal node with cost $s_4\min(P(u), \tau) + F(u_{\text{left}}, \cdot) + F(u_{\text{right}}, \cdot)$ minimized over valid child slot splits $k_1 + k_2 = 4$ ($k_1, k_2 \ge 1$).
+\item \emph{Inductive step ($k \ge 2$):} Either absorb $u$ into fewer slots ($F(u, k-1)$), or split $u$'s two binary children across $j$ and $k-j$ slots ($1 \le j \le k-1$) with cost $F(u_{\text{left}}, j) + F(u_{\text{right}}, k-j)$.
+\end{itemize}
+Because $E_{\text{mem}}(T, \tau)$ is a sum of non-negative per-node terms over disjoint subtrees, optimal substructure holds at every $(u, k)$. By induction on subtree height, $F(\text{root}, 1)$ equals $\min_{T} E_{\text{mem}}(T, \tau)$, and backtracking recovers $T^*$. Since the SAH and MSAH-cost collapses are feasible 4-wide collapses of $B$, $E_{\text{mem}}(T^*, \tau) \le E_{\text{mem}}(T_{\text{SAH}}, \tau)$ and $E_{\text{mem}}(T^*, \tau) \le E_{\text{mem}}(T_{\text{MSAH}}, \tau)$ follow immediately. \hfill $\square$
+
+\subsection*{Remark T6b (Everett's Generalized Lagrange Multiplier Theorem)}
+
+Minimizing $E_{\text{mem}}(T, \tau) = \sum_{P<\tau} P(n)s(n) + \tau\sum_{P\ge\tau} s(n)$ is the Lagrangian relaxation of minimizing expected misses subject to $\sum_{\text{cached}} s(n) \le C$. By Everett~(1963), if $T^*$ minimizes $E_{\text{mem}}(T, \tau)$ and its cached nodes occupy $C(\tau) = \sum_{P(n)\ge\tau} s(n)$ sectors, then $T^*$ is globally optimal for capacity $C(\tau)$. Capacities between points reached by the $\tau$ sweep are reported empirically on the Pareto frontier without claiming a bound.
+
+\subsection*{Remark T7 (Sleator--Tarjan LRU Upper Bound)}
+
+By Sleator and Tarjan~(1985, Theorem~6), on any sector access trace $s$ and fully associative caches of $k$ sectors (LRU) and $h \le k$ sectors (Belady's offline MIN),
+\[
+F_{\text{LRU}}(s; k) \le \frac{k}{k - h + 1}\,F_{\text{MIN}}(s; h) + h.
+\]
+Because MIN is optimal on every trace (Belady~1966), $F_{\text{MIN}}(s; h) \le F_{A_0}(s; h)$ on the same trace. Setting $k = C$ and $h = \lfloor C/2 \rfloor$ bounds simulated LRU misses on $T^*$ by roughly $2\,F_{A_0}(s; C/2) + C/2$. Because GPU L2 caches are set-associative with undocumented replacement policies, T7 applies to our fully associative trace simulator (\texttt{tools/lru\_sim.py}) rather than directly to hardware L2.
+
+\subsection*{Theorem T8 (Constructive Strict Separation Over SAH and MSAH)}
+
+\textbf{Statement.} There exists an explicit family of scenes (implemented in \texttt{bvhbuild --t8}) on which
+\[
+\frac{E_{\text{mem}}(T_{\text{SAH}}, \tau)}{E_{\text{mem}}(T^*, \tau)} \ge 1 + \delta
+\qquad\text{and}\qquad
+\frac{E_{\text{mem}}(T_{\text{MSAH}}, \tau)}{E_{\text{mem}}(T^*, \tau)} \ge 1 + \delta
+\]
+for a strict constant $\delta > 0$, proving the T6 inequality is strict.
+
+\textbf{Construction and Verification.} Place $G$ disjoint micro-gadgets inside a large outer scene box so that each gadget's root has $P(g) < \tau$ while upper routing nodes have $P(u) \ge \tau$. Within each uncached gadget, packing triangles into fewer, denser leaves reduces uncached leaf sectors (paying $P(g) \cdot s_{\text{leaf}}$) at the expense of slightly more internal box tests, which SAH and MSAH (evaluated without the cache discount at the top) penalize differently from $E_{\text{mem}}$. Our unit test \texttt{bvh\_tests} verifies this construction numerically: at $\tau = 0.0025$, $E_{\text{mem}}(\texttt{sah4}) = 0.3200$, $E_{\text{mem}}(\texttt{msah4}) = 0.3141$, and $E_{\text{mem}}(\texttt{mem4}) = 0.2809$ (strict ratios $1.14\times$ vs.\ SAH4 and $1.12\times$ vs.\ MSAH4). \hfill $\square$

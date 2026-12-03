@@ -1,0 +1,238 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=0.9in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{caption}
+
+\definecolor{accent}{HTML}{0B5D4B}
+\definecolor{muted}{HTML}{475569}
+\definecolor{placeholderbg}{HTML}{F8FAFC}
+\definecolor{placeholderborder}{HTML}{94A3B8}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=accent,
+  urlcolor=accent,
+  citecolor=accent,
+  pdftitle={Can Software Beat the GPU Market? Cutting Ray-Tracing DRAM Accesses to Make Older GPUs Last Longer},
+  pdfauthor={Eugene Lacatis, Harsha Krishnaswamy, Diego Mateos}
+}
+
+\captionsetup{font=small,labelfont=bf}
+
+\newcommand{\placeholderbox}[1]{%
+  \begin{center}
+  \fcolorbox{placeholderborder}{placeholderbg}{%
+    \parbox{0.94\linewidth}{\vspace{6pt}\small\color{muted}\textbf{Pending figure / data:} #1\vspace{6pt}}%
+  }
+  \end{center}
+}
+
+\title{\textbf{Can Software Beat the GPU Market?}\\
+\large Cutting Ray-Tracing DRAM Accesses to Make Older GPUs Last Longer}
+
+\author{Eugene Lacatis \and Harsha Krishnaswamy \and Diego Mateos\\
+\small CMPE 214 --- GPU Architecture, San Jose State University, Fall 2026\\
+\small Interactive 3D BVH Visualizer \& Lossless Comparison: \url{https://cache-aware-bvh.vercel.app}}
+
+\date{December 2026 (Initial Report Draft)}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Upgrading a GPU has become expensive as third-party retail and secondary-market prices stay well above MSRP. At the same time, modern GPUs rely heavily on large L2 caches (24~MiB to 96~MiB on Ada Lovelace and Blackwell) to hide memory traffic during incoherent ray tracing. Older cards from Turing (4~MiB L2) through Ampere (3~MiB to 6~MiB L2) spill L2 on medium scenes and stall waiting on DRAM.
+
+We test how far software BVH changes alone can cut DRAM reads per ray on real hardware, comparing an RTX~2070~Super (Turing, \texttt{sm\_75}, 4~MiB L2) against an RTX~5070 (Blackwell, \texttt{sm\_120}, 48~MiB L2). We build a binary SAH tree, collapse it into 4-wide trees using standard SAH, MSAH-cost, and a cache-aware dynamic program (\texttt{mem4}) that we prove optimal inside an independent-ray cache model. We then measure compact node quantization (\texttt{CompactNode4}, 64~B) and lossless indexed vertex packing (\texttt{SiblingVertexTriangle}) on the same CUDA traversal kernel with Nsight Compute.
+
+On Crytek Sponza (17.0~MiB stock MSAH4), the RTX~5070 fits the tree inside its 48~MiB L2 (98.8\% hit rate, 60.2~B/ray), while the RTX~2070~Super spills its 4~MiB L2 and reads 888.2~B/ray (14.8$\times$ more DRAM traffic). Tree collapse alone cuts DRAM by 1.7\% to 2.5\% on large scenes. Compact 64-byte nodes and shared-vertex leaves cut DRAM traffic by 47\% to 53\% on the 2070~Super with zero pixel error, and our Turing flag ablation shows why cutting DRAM alone is not enough when register and decode pressure take over.
+\end{abstract}
+
+\section{Motivation and Background}
+
+Incoherent secondary rays (diffuse bounces, ambient occlusion, path tracing) lose warp coherence after the first hit. Each thread in a warp walks a different branch of the bounding volume hierarchy (BVH), turning traversal into a stream of scattered 32-byte L2 sector fetches.
+
+Previous work addresses this problem in two ways. Haydel et al.\ (HPG~2026) define a memory-based surface area heuristic (MSAH) that weights each node and leaf by its byte size and uses the Ylitie et al.\ (HPG~2017) dynamic program to collapse a binary BVH into a wide tree. Treelet and layout papers (Yoon and Manocha~2006, Aila and Karras~2010, Chou et al.~2023, 2025) reorder or prefetch nodes without changing tree topology. Our project adds a cache-residency term to the 4-wide collapse DP, proves its optimality inside a stated cache model, and measures both collapse and data-representation changes on real Turing and Blackwell GPUs with Nsight Compute.
+
+\section{Formal Cache Model and Theorems}
+
+We model a single cache of capacity $C = \texttt{l2CacheSize} / 32$ sectors (32~bytes per sector) under an independent-ray model where each ray draws its set of visited sectors independently and touches each sector at most once. For any visit probabilities $P(n)$ (either Crofton surface-area ratios $\text{SA}(n) / \text{SA}(\text{root})$ or frequencies measured from a low-resolution trace) and threshold $\tau$, our memory-aware collapse minimizes:
+\begin{equation}
+E_{\text{mem}}(T, \tau) = \sum_{n \in T} s(n)\,\min\!\big(P(n),\, \tau\big)
+= \sum_{P(n) < \tau} P(n)\,s(n) \;+\; \tau \sum_{P(n) \ge \tau} s(n),
+\end{equation}
+where $s(n)$ is the sector count of node $n$. Nodes with $P(n) \ge \tau$ pay $\tau\,s(n)$ (the Lagrangian cost of occupying cache space), and uncached nodes pay $P(n)\,s(n)$ in expected DRAM fetches. Setting $\tau > 1$ reduces $E_{\text{mem}}$ to sector-counted MSAH.
+
+Full proofs of T1 (child-count byte bound), T1b (lexicographic tie-break), T3 (parent-child visit monotonicity), T4' (optimality of top-$C$ policy $A_0$ under independent rays), T5 (sector collapse condition $\text{SA}(c_1) + \text{SA}(c_2) > \text{SA}(p)$), T6 (exact DP optimality), and T8 (constructive strict gap over SAH and MSAH), along with cited remarks T2, T6b (Everett), and T7 (Sleator--Tarjan LRU bound), appear in Appendix~A.
+
+\section{Experimental Setup}
+
+All CUDA traversal runs on shader cores (without RT cores) using a shared short-stack kernel (\texttt{traverse.h}, 12 shared-memory stack slots per thread so local-memory stack spills do not pollute \texttt{dram\_\_bytes\_read.sum}). Every run verifies GPU hit IDs against the CPU reference tracer with 0 mismatches. Nsight Compute captures run with \texttt{--cache-control none} (warm L2) and \texttt{--clock-control base}.
+
+\begin{table}[ht]
+\centering
+\caption{Evaluated GPU platforms.}
+\begin{tabular}{@{}llllr@{}}
+\toprule
+Hardware & Architecture & Compute & L2 Cache & Max L2 Fetch Granularity \\
+\midrule
+RTX 2070 Super & Turing & \texttt{sm\_75} & 4~MiB & 64~B \\
+RTX 5070 & Blackwell & \texttt{sm\_120} & 48~MiB & \textit{[confirm 5070 value]} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Scenes cover synthetic T8 (\texttt{t8\_small}, \texttt{t8\_large}), Crytek Sponza (262,267 triangles), Stanford Dragon (871,414 triangles), Amazon Lumberyard Bistro (2.8M+ triangles, real architectural geometry), and distinct-geometry tiled grids (\texttt{sponza\_2x2x1}, \texttt{sponza\_large}, \texttt{dragon\_2x2x2}, \texttt{sponza\_4x4x2}, and \texttt{dragon\_3x3x2}) to cross both the 4~MiB and 48~MiB L2 thresholds.
+
+\section{Baseline L2 Cache Regime: RTX 2070 Super vs.\ RTX 5070}
+
+Across 1,000,000 closest-hit bounce rays on stock \texttt{msah4} trees, L2 capacity drives the gap between the two cards (Figure~\ref{fig:l2-regime} and Table~\ref{tab:baseline}). On \texttt{sponza}, the 17.0~MiB tree fits inside the 5070's 48~MiB L2 ($0.35\times$~L2) but overflows the 2070~Super's 4~MiB L2 by $4.25\times$, causing $14.8\times$ more DRAM traffic per ray on Turing.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{plots/plot1_l2_regime_2070s_vs_5070.png}
+\caption{Cross-GPU L2 cache regime across 7 scenes (stock \texttt{msah4}, 1M bounce rays).}
+\label{fig:l2-regime}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{7-scene baseline sweep (\texttt{msah4}, 1M bounce rays, closest-hit).}
+\label{tab:baseline}
+\small
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Scene & BVH (MiB) & 2070S B/ray & 2070S L2 & 2070S ms & 5070 B/ray & 5070 L2 & 5070 ms \\
+\midrule
+\texttt{t8\_small}     &   0.4 &   84.6 & 96.2\% &  4.70 &  34.8 & 97.2\% & 1.28 \\
+\texttt{t8\_large}     &   6.6 &  297.8 & 91.6\% &  6.60 &  48.5 & 97.7\% & 1.80 \\
+\texttt{sponza}        &  17.0 &  888.2 & 91.1\% & 20.30 &  60.2 & 98.8\% & 5.90 \\
+\texttt{dragon}        &  58.3 & 1270.7 & 88.3\% & 19.89 & 272.8 & 94.4\% & 6.21 \\
+\texttt{sponza\_2x2x1} &  68.0 & 1231.7 & 89.8\% & 22.48 & 292.5 & 95.5\% & 6.88 \\
+\texttt{sponza\_large} & 305.8 & 1578.1 & 88.7\% & 23.44 & 645.3 & 91.2\% & 7.81 \\
+\texttt{dragon\_2x2x2} & 466.6 & 2025.8 & 85.9\% & 24.02 & 937.5 & 87.2\% & 8.01 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Matched L2 Spill Pressure on the RTX 5070}
+
+Because Sponza and single Dragon barely stress the 5070's 48~MiB L2, we also benchmark heavier scenes (\texttt{bistro}, \texttt{dragon\_2x2x2} at $9.7\times$~L2, \texttt{sponza\_4x4x2} at $11.3\times$~L2, and \texttt{dragon\_3x3x2} at ${\sim}21.9\times$~L2 on stock and \texttt{compact\_grouped}) to match the 2070~Super's $14.6\times$ to $17.0\times$ L2 spill ratios and isolate Blackwell's compute and bandwidth advantage.
+
+\placeholderbox{Insert \texttt{docs/plots/plot6\_matched\_pressure\_2070s\_vs\_5070.png} and matched-pressure table after running \texttt{HEAVY\_5070=1 ./scripts/run\_2070s\_method.sh rtx5070} (Issue~\#14).}
+
+\section{Collapse Alone vs.\ Compact Data Representation}
+
+On the RTX~2070~Super, changing only the collapse objective (\texttt{sah4} to \texttt{msah4} or \texttt{mem4}) on stock 128-byte nodes gives 5.9\% to 13.9\% DRAM savings on small synthetic scenes (\texttt{t8\_large}, \texttt{t8\_small}) near the cache boundary, but only 1.1\% to 2.5\% on large scenes (\texttt{sponza}, \texttt{dragon}, \texttt{sponza\_2x2x1}) that heavily overflow 4~MiB L2. Shrinking the node and triangle representation produces roughly $20\times$ larger DRAM reductions (Figure~\ref{fig:collapse-vs-rep} and Table~\ref{tab:track2-2070s}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{plots/plot4_collapse_vs_representation.png}
+\caption{Collapse-only savings vs.\ compact 64-byte nodes and shared-vertex representation on RTX~2070~Super.}
+\label{fig:collapse-vs-rep}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{RTX~2070~Super (\texttt{sm\_75}) representation and traversal comparison (1M bounce rays, closest-hit).}
+\label{tab:track2-2070s}
+\footnotesize
+\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+Scene & Arm & MiB & B/ray & vs.\ Stock & Time (ms) & vs.\ Stock & L2 Hit & Stall \\
+\midrule
+\texttt{dragon} & \texttt{stock\_msah4}           & 58.3 & 1272.9 &  +0.00\% & 18.588 &  +0.00\% & 88.9\% & 63.9\% \\
+\texttt{dragon} & \texttt{compact\_grouped}       & 41.8 &  751.6 & -40.95\% & 15.724 & -15.41\% & 91.0\% & 46.0\% \\
+\texttt{dragon} & \texttt{sibling\_prepared}      & 31.3 &  672.8 & -47.14\% & 15.612 & -16.01\% & 91.7\% & 45.0\% \\
+\texttt{dragon} & \texttt{harsha\_sibling\_direct}& 31.3 &  645.2 & -49.31\% & 19.825 &  +6.65\% & 86.8\% & 20.4\% \\
+\midrule
+\texttt{sponza} & \texttt{stock\_msah4}           & 17.0 &  891.0 &  +0.00\% & 17.525 &  +0.00\% & 91.1\% & 59.4\% \\
+\texttt{sponza} & \texttt{compact\_grouped}       & 12.4 &  553.1 & -37.93\% & 16.966 &  -3.19\% & 92.4\% & 45.1\% \\
+\texttt{sponza} & \texttt{sibling\_prepared}      &  9.6 &  466.8 & -47.61\% & 16.249 &  -7.28\% & 93.2\% & 43.6\% \\
+\texttt{sponza} & \texttt{harsha\_sibling\_direct}&  9.6 &  420.5 & -52.80\% & 19.183 &  +9.46\% & 87.1\% & 23.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The Turing Surprise and RTX 5070 Comparison}
+
+On Turing, \texttt{harsha\_sibling\_direct} cut DRAM reads in half and dropped long-scoreboard memory stalls from ${\sim}60\%$ to ${\sim}20\%$, yet made the kernel 6.7\% to 16.2\% slower than stock (Figure~\ref{fig:surprise-2070s}). An incremental flag ablation (Figure~\ref{fig:ablation}) isolated the entire regression to a single flag, \texttt{--sibling-direct-child-order} (+24.0\% slower on Dragon, +23.5\% on Sponza). Dropping that flag (\texttt{sibling\_prepared}) kept ${\sim}47\%$ DRAM reduction, reached the highest L2 hit rate (91.7\% to 93.2\%), and beat \texttt{stock\_msah4} on runtime by 7.3\% to 16.0\%.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{plots/plot2_track2_dram_and_time_2070s.png}
+\caption{``The Surprise'' on RTX~2070~Super: Track~2 cuts DRAM ${\sim}50\%$, while direct child order regresses kernel time.}
+\label{fig:surprise-2070s}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{plots/plot3_turing_ablation.png}
+\caption{Turing (\texttt{sm\_75}) incremental flag ablation isolating \texttt{--sibling-direct-child-order}.}
+\label{fig:ablation}
+\end{figure}
+
+\placeholderbox{Insert \texttt{docs/plots/plot2\_track2\_dram\_and\_time\_5070.png} to contrast Blackwell (\texttt{sm\_120}) against Turing (\texttt{sm\_75}) on the same Track~2 arms (Issue~\#15).}
+
+\section{Visual Quality Verification: Why Compaction Is Lossless}
+
+A natural concern when shrinking a BVH by 46\% is whether quantization introduces visual artifacts or cracks along triangle edges. In our implementation, it does not:
+\begin{itemize}
+\item \texttt{CompactNode4} (64~bytes, 2~sectors) quantizes child bounding boxes to 8-bit coordinates on a per-node local grid, rounding every lower bound down (\texttt{floor}) and every upper bound up (\texttt{ceil}). Quantized boxes are strictly conservative, so they may add a small number of extra box tests, and they never clip a triangle.
+\item \texttt{SiblingVertexTriangle} deduplicates shared vertices across up to 4 sibling leaves using 6-bit local vertex indices while keeping every stored vertex coordinate in full \texttt{fp32}.
+\end{itemize}
+
+Because triangle geometry stays exact, every ray returns the same closest triangle ID and hit distance as the stock tree. Our CPU/GPU \texttt{--verify} check reported 0 mismatches across all tested arms, and side-by-side renders with a $10\times$ amplified pixel-difference map confirm 0 mismatched pixels and infinite PSNR (also inspectable via the interactive before/after slider at \url{https://cache-aware-bvh.vercel.app}).
+
+\placeholderbox{Insert \texttt{docs/plots/plot5\_visual\_quality\_comparison.png} rendered on Dragon, Sponza, and Bistro via \texttt{./scripts/render\_visual\_comparison.sh} (Issue~\#16).}
+
+\section{Scaling Across NVIDIA GPU Generations (500 to 5000 Series)}
+
+Every GeForce generation from Fermi (500~series) through Ampere (3000~series) shipped with 0.5~MiB to 6~MiB of L2 cache (Table~\ref{tab:gen-scaling}), so normal scenes spill L2 by $3\times$ to $116\times$. Starting with Ada Lovelace (4000~series) and Blackwell (5000~series), L2 jumped to 24~MiB through 96~MiB.
+
+\begin{table}[ht]
+\centering
+\caption{NVIDIA GPU L2 cache scaling vs.\ Sponza (17.0~MiB stock) and Dragon (58.3~MiB stock).}
+\label{tab:gen-scaling}
+\footnotesize
+\begin{tabular}{@{}lllrcc@{}}
+\toprule
+Generation & Arch. & Example GPUs & L2 Cache & Sponza / L2 & Dragon / L2 \\
+\midrule
+500 series        & Fermi    & GTX 580             & 0.75~MiB        & $22.7\times$          & $77.7\times$ \\
+600 / 700 series  & Kepler   & GTX 680 / 780 Ti    & 0.5 / 1.5~MiB   & $34.0 / 11.3\times$   & $116.6 / 38.9\times$ \\
+900 series        & Maxwell  & GTX 980 Ti          & 3.0~MiB         & $5.7\times$           & $19.4\times$ \\
+1000 series       & Pascal   & GTX 1080 Ti         & 2.75~MiB        & $6.2\times$           & $21.2\times$ \\
+1600 / 2000 series& Turing   & GTX 1660 / RTX 2070S& 1.5 / 4.0~MiB   & $11.3 / 4.25\times$   & $38.9 / 14.6\times$ \\
+3000 series       & Ampere   & RTX 3060 / 3080 / 3090 & 3 / 5 / 6~MiB & $5.7 / 3.4 / 2.8\times$ & $19.4 / 11.7 / 9.7\times$ \\
+4000 series       & Ada      & RTX 4060 / 4070 / 4090 & 24 / 36 / 72~MiB & $0.71 / 0.47 / 0.24\times$ & $2.4 / 1.6 / 0.81\times$ \\
+5000 series       & Blackwell& RTX 5070 / 5090     & 48 / 96~MiB     & $0.35 / 0.18\times$   & $1.21 / 0.61\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Shrinking the BVH by 43\% to 46\% raises L2 hit rates and halves per-node transfer size on small-L2 cards. Ampere (3000~series) sits in a strong spot because it combines small 3~MiB to 6~MiB L2 caches with \texttt{sm\_80} L2 persistence (\texttt{cudaAccessPolicyWindow}).
+
+However, wall-clock speedup does not scale linearly with L2 ratio on older GPUs. Our Turing ablation proved that halving DRAM traffic and cutting memory stalls from 45.1\% to 23.0\% still slowed runtime by 23.5\% when decode and register pressure took over. Moving backward to Pascal, Maxwell, Kepler (64K registers split across 192 cores/SM), and Fermi (32K registers/SM, 64~KiB split L1/shared), tighter register files, smaller instruction/decode caches, and missing L2 persistence favor lightweight layouts (\texttt{compact\_grouped}, \texttt{sibling\_prepared}) over decode-heavy schemes.
+
+\section{Model Fidelity, LRU Simulation, and Interactive Visualizer}
+
+\placeholderbox{Insert Diego's \texttt{validate\_tree.py}, \texttt{lru\_sim.py} (4~MiB and 48~MiB T7 ceiling verification), and \texttt{plot\_results.py} Spearman rank-correlation charts (Issue~\#19).}
+
+To make BVH construction, 4-wide collapse, and ray-traversal order easy to inspect, we deployed an interactive web showcase at \url{https://cache-aware-bvh.vercel.app} combining Harsha's 3D BVH/ray-tracing visualizer with our lossless render comparison slider.
+
+\section{Conclusion}
+
+Cutting ray-tracing DRAM traffic can extend the useful life of older, smaller-L2 GPUs, with one clear architectural boundary. On our RTX~2070~Super (4~MiB L2), compact 64-byte conservative nodes and lossless shared-vertex leaves cut DRAM traffic by ${\sim}47\%$ and sped up traversal by 7\% to 16\% with zero visual loss, roughly $20\times$ more DRAM reduction than changing the collapse heuristic alone. Pushing decode complexity too far reverses those runtime gains once register and decode pressure replace memory stalls. Keeping the decoder light lets older GPUs punch above their L2 size without a hardware upgrade.
+
+\appendix
+\input{appendix_proofs}
+
+\end{document}

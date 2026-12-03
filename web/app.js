@@ -1,7 +1,12 @@
 (function () {
   "use strict";
 
-  const vizMount = document.getElementById("visualizer-mount");
+  const clipTabs = document.getElementById("clip-tabs");
+  const clipPlayBtn = document.getElementById("clip-play-btn");
+  const clipVideo = document.getElementById("clip-video");
+  const clipHolding = document.getElementById("clip-holding");
+  const clipHoldingTitle = document.getElementById("clip-holding-title");
+  const clipHoldingDesc = document.getElementById("clip-holding-desc");
   const rankTabs = document.getElementById("rank-tabs");
   const rankHeading = document.getElementById("rank-heading");
   const rankCaption = document.getElementById("rank-caption");
@@ -203,17 +208,72 @@
     selectScene(0);
   }
 
-  async function initVisualizer() {
+  const CLIPS = {
+    dragon: {
+      title: "Stanford Dragon (871K triangles)",
+      src: "./public/clips/dragon.mp4",
+      pathHint: "web/public/clips/dragon.mp4",
+    },
+    sponza: {
+      title: "Crytek Sponza (262K triangles)",
+      src: "./public/clips/sponza.mp4",
+      pathHint: "web/public/clips/sponza.mp4",
+    },
+    bistro: {
+      title: "Amazon Lumberyard Bistro (2.8M+ triangles)",
+      src: "./public/clips/bistro.mp4",
+      pathHint: "web/public/clips/bistro.mp4",
+    },
+  };
+
+  let clipReady = false;
+
+  async function selectClip(key) {
+    const item = CLIPS[key];
+    clipReady = false;
+    clipVideo.pause();
+    clipPlayBtn.textContent = "Play";
+    clipPlayBtn.disabled = true;
+
+    Array.from(clipTabs.querySelectorAll("button")).forEach((btn) => {
+      const active = btn.dataset.clip === key;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+
+    clipHoldingTitle.textContent = item.title;
+    clipHoldingDesc.innerHTML = `Native <code>bvhview</code> capture pending. Record on Ubuntu and save to <code>${item.pathHint}</code>.`;
+
     try {
-      const resp = await fetch("./public/visualizer/index.html", { method: "HEAD", cache: "no-store" });
+      const resp = await fetch(item.src, { method: "HEAD", cache: "no-store" });
       if (!resp.ok) throw new Error("missing");
-      vizMount.innerHTML =
-        '<iframe src="./public/visualizer/index.html" title="Interactive 3D BVH and Ray-Traversal Visualizer"></iframe>';
+      clipVideo.src = item.src;
+      clipVideo.classList.remove("hidden");
+      clipHolding.classList.add("hidden");
+      clipPlayBtn.disabled = false;
+      clipReady = true;
     } catch (_) {
-      vizMount.innerHTML =
-        '<div class="viewport-fallback"><p>Visualizer not found at <code>web/public/visualizer/index.html</code>.</p></div>';
+      clipVideo.removeAttribute("src");
+      clipVideo.classList.add("hidden");
+      clipHolding.classList.remove("hidden");
     }
   }
+
+  clipTabs.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-clip]");
+    if (btn) selectClip(btn.dataset.clip);
+  });
+
+  clipPlayBtn.addEventListener("click", () => {
+    if (!clipReady) return;
+    if (clipVideo.paused) {
+      clipVideo.play();
+      clipPlayBtn.textContent = "Pause";
+    } else {
+      clipVideo.pause();
+      clipPlayBtn.textContent = "Play";
+    }
+  });
 
   function pointerToPct(clientX) {
     const rect = sliderFrame.getBoundingClientRect();
@@ -247,6 +307,6 @@
   renderRankBars("sponza");
   setSplit(50);
   updateDiffMode();
-  initVisualizer();
+  selectClip("dragon");
   initComparisons();
 })();

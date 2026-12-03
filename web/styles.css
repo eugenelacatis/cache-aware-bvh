@@ -115,26 +115,83 @@ code {
   border: 1px solid var(--hairline-strong);
   box-shadow: 0 32px 84px rgba(0, 0, 0, 0.62);
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
-.viewport-shell iframe {
+.clip-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.play-btn {
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  padding: 10px 22px;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.play-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.clip-stage {
+  flex: 1 1 auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #09070e;
+}
+
+.clip-video {
   width: 100%;
   height: 100%;
-  min-height: 510px;
-  border: 0;
+  object-fit: contain;
   display: block;
+}
+
+.clip-video.hidden,
+.viewport-fallback.hidden {
+  display: none;
 }
 
 .viewport-fallback {
   height: 100%;
-  min-height: 510px;
+  min-height: 430px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 32px;
+  padding: 36px;
   color: var(--muted);
+}
+
+.viewport-fallback h3 {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--text-strong);
+}
+
+.viewport-fallback p {
+  margin: 0;
+  max-width: 44ch;
+  font-size: 15px;
 }
 
 /* React Bits Glass Surface Dock */

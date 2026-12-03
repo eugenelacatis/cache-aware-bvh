@@ -1,17 +1,22 @@
 # Cache-Aware BVH Web Showcase (Vercel)
 
-Zero-build static site combining Harsha's 3D BVH/ray-tracing visualizer with the lossless BVH compaction comparison slider (`Stock MSAH4` vs. `Compact + Sibling Prepared` + `10x Pixel Diff`).
+Static showcase combining HD `bvhview` playback clips of our real benchmark scenes (Stanford Dragon, Crytek Sponza, Amazon Lumberyard Bistro), proportional DRAM Rank Bars, and the lossless compaction split comparator.
 
 ## Deploy to Vercel
 
-1. Import `eugenelacatis/cache-aware-bvh` in Vercel.
-2. Set **Root Directory** to `web`, **Framework Preset** to `Other`, and leave **Build Command** empty.
-3. Click **Deploy**.
+Live URL: https://cache-aware-bvh.vercel.app
 
-## Drop in assets before final deploy
+```sh
+cd web && vercel deploy --prod --yes
+```
 
-- **Lossless render comparisons:** Run `./scripts/render_visual_comparison.sh` on Ubuntu. It writes `web/public/comparisons/*` and `manifest.json` automatically, which `web/app.js` loads on page load.
-- **Harsha's 3D BVH visualizer:** Copy his built static visualizer into `web/public/visualizer/` (with `index.html` at `web/public/visualizer/index.html`). The page detects it automatically and mounts it in the visualizer frame.
+## Drop in Ubuntu assets before final deploy
+
+- **Native `bvhview` clips:** Record HD loops from `./build/bvhview` on Ubuntu and place them at:
+  - `web/public/clips/dragon.mp4`
+  - `web/public/clips/sponza.mp4`
+  - `web/public/clips/bistro.mp4`
+- **Lossless render comparisons:** Run `./scripts/render_visual_comparison.sh` on Ubuntu. It writes `web/public/comparisons/*` and `manifest.json` automatically.
 
 ## Local preview
 

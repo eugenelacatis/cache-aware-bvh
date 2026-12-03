@@ -34,15 +34,27 @@
     </div>
 
     <div class="hero-viewport">
-      <div id="visualizer-mount" class="viewport-shell">
-        <div class="viewport-fallback">
-          <p>Loading interactive 3D BVH visualizer...</p>
+      <div class="viewport-shell clip-player">
+        <div class="clip-toolbar">
+          <div id="clip-tabs" class="segmented" role="tablist" aria-label="Benchmark model">
+            <button type="button" class="active" data-clip="dragon" role="tab" aria-selected="true">Stanford Dragon</button>
+            <button type="button" data-clip="sponza" role="tab" aria-selected="false">Crytek Sponza</button>
+            <button type="button" data-clip="bistro" role="tab" aria-selected="false">Lumberyard Bistro</button>
+          </div>
+          <button id="clip-play-btn" class="play-btn" type="button">Play</button>
+        </div>
+        <div class="clip-stage">
+          <video id="clip-video" class="clip-video hidden" playsinline loop muted preload="metadata"></video>
+          <div id="clip-holding" class="viewport-fallback">
+            <h3 id="clip-holding-title">Stanford Dragon (871K triangles)</h3>
+            <p id="clip-holding-desc">Native <code>bvhview</code> capture pending. Record on Ubuntu and place at <code>web/public/clips/dragon.mp4</code>.</p>
+          </div>
         </div>
       </div>
     </div>
 
     <nav class="mode-dock" aria-label="Section navigation">
-      <a class="dock-item active" href="#viewport" data-dock="viewport">3D BVH Viewport</a>
+      <a class="dock-item active" href="#viewport" data-dock="viewport">BVH Playback</a>
       <a class="dock-item" href="#benchmarks" data-dock="benchmarks">DRAM Rank Bars</a>
       <a class="dock-item" href="#comparison" data-dock="comparison">Lossless Diff</a>
       <a class="dock-item" href="https://github.com/eugenelacatis/cache-aware-bvh" target="_blank" rel="noreferrer">GitHub</a>

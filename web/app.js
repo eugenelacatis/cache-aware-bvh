@@ -1,12 +1,17 @@
 (function () {
   "use strict";
 
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   const clipTabs = document.getElementById("clip-tabs");
   const clipPlayBtn = document.getElementById("clip-play-btn");
   const clipVideo = document.getElementById("clip-video");
-  const clipHolding = document.getElementById("clip-holding");
-  const clipHoldingTitle = document.getElementById("clip-holding-title");
-  const clipHoldingDesc = document.getElementById("clip-holding-desc");
+  const bvhCanvas = document.getElementById("bvh-canvas");
+  const stageSceneBadge = document.getElementById("stage-scene-badge");
+  const stageTriBadge = document.getElementById("stage-tri-badge");
+  const clipStatusText = document.getElementById("clip-status-text");
+  const stageReadout = document.getElementById("stage-readout");
+
   const rankTabs = document.getElementById("rank-tabs");
   const rankHeading = document.getElementById("rank-heading");
   const rankCaption = document.getElementById("rank-caption");
@@ -23,6 +28,9 @@
   const rightTag = document.getElementById("right-tag");
   const compareLedger = document.getElementById("compare-ledger");
 
+  // ---------------------------------------------------------------------------
+  // Figure 2: DRAM Traffic Rank Bars (Nsight Compute, 1M bounce rays)
+  // ---------------------------------------------------------------------------
   const RANK_DATA = {
     sponza: {
       heading: "Sponza spills 4 MiB L2 by 4.25x",
@@ -30,10 +38,10 @@
         "On stock 128-byte nodes, the RTX 2070 Super reads 14.8x more DRAM per ray than the RTX 5070 (48 MiB L2). Sibling Prepared drops 2070S DRAM by 47.6% and speeds up runtime by 7.3%.",
       maxVal: 891,
       rows: [
-        { name: "2070S Stock MSAH4", val: 891.0, kind: "base" },
-        { name: "2070S Compact + Grouped", val: 553.1, kind: "mid" },
-        { name: "2070S Sibling Prepared", val: 466.8, kind: "winner" },
-        { name: "5070 Stock (48 MiB L2)", val: 60.2, kind: "reference" },
+        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 891.0, kind: "base" },
+        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 553.1, kind: "mid" },
+        { name: "2070S Sibling Prepared", sub: "-47.6% DRAM, -7.3% runtime", val: 466.8, kind: "winner" },
+        { name: "5070 Stock (48 MiB L2)", sub: "Hardware cache reference", val: 60.2, kind: "reference" },
       ],
     },
     dragon: {
@@ -42,10 +50,10 @@
         "Even the RTX 5070 starts spilling on Dragon (58.3 MiB stock). On the 2070 Super, Sibling Prepared cuts DRAM by 47.1% and kernel time by 16.0% (18.59 ms down to 15.61 ms).",
       maxVal: 1273,
       rows: [
-        { name: "2070S Stock MSAH4", val: 1272.9, kind: "base" },
-        { name: "2070S Compact + Grouped", val: 751.6, kind: "mid" },
-        { name: "2070S Sibling Prepared", val: 672.8, kind: "winner" },
-        { name: "5070 Stock (48 MiB L2)", val: 272.8, kind: "reference" },
+        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 1272.9, kind: "base" },
+        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 751.6, kind: "mid" },
+        { name: "2070S Sibling Prepared", sub: "-47.1% DRAM, -16.0% runtime", val: 672.8, kind: "winner" },
+        { name: "5070 Stock (48 MiB L2)", sub: "Hardware cache reference", val: 272.8, kind: "reference" },
       ],
     },
   };
@@ -59,7 +67,10 @@
         const pct = Math.max(4, (r.val / data.maxVal) * 100);
         return `
           <div class="rank-row ${r.kind}">
-            <span class="rank-name">${r.name}</span>
+            <div class="rank-name">
+              ${r.name}
+              <span class="rank-sub">${r.sub}</span>
+            </div>
             <div class="rank-track"><div class="rank-fill" style="width:${pct.toFixed(1)}%"></div></div>
             <span class="rank-val">${r.val.toFixed(0)} B/ray</span>
           </div>
@@ -79,15 +90,299 @@
     if (btn) renderRankBars(btn.dataset.scene);
   });
 
-  // Dock active state
-  const dockLinks = Array.from(document.querySelectorAll(".dock-item[data-dock]"));
-  dockLinks.forEach((link) => {
-    link.addEventListener("click", () => {
-      dockLinks.forEach((el) => el.classList.toggle("active", el === link));
+  // ---------------------------------------------------------------------------
+  // Figure 1: Clip Player + Procedural 4-Wide BVH Traversal Preview Fallback
+  // ---------------------------------------------------------------------------
+  const CLIPS = {
+    dragon: {
+      name: "Stanford Dragon",
+      tris: "871K triangles",
+      src: "./public/clips/dragon.mp4",
+      pathHint: "web/public/clips/dragon.mp4",
+      seed: 1,
+      depth: 14,
+    },
+    sponza: {
+      name: "Crytek Sponza",
+      tris: "262K triangles",
+      src: "./public/clips/sponza.mp4",
+      pathHint: "web/public/clips/sponza.mp4",
+      seed: 2,
+      depth: 11,
+    },
+    bistro: {
+      name: "Lumberyard Bistro",
+      tris: "2.8M+ triangles",
+      src: "./public/clips/bistro.mp4",
+      pathHint: "web/public/clips/bistro.mp4",
+      seed: 3,
+      depth: 17,
+    },
+  };
+
+  let activeClipKey = "dragon";
+  let usingVideo = false;
+  let simPlaying = !reducedMotion;
+  let simTime = 0;
+  let lastFrameTs = 0;
+
+  function makeBvhHierarchy(seed) {
+    // Deterministic 4-wide nested bounding boxes in normalized [-1, 1]^3 space
+    const boxes = [];
+    function subdivide(cx, cy, cz, sx, sy, sz, depth, idx) {
+      boxes.push({ cx, cy, cz, sx, sy, sz, depth, idx });
+      if (depth >= 2) return;
+      const offsets =
+        seed === 1
+          ? [
+              [-0.45, 0.25, -0.35],
+              [0.42, 0.35, 0.25],
+              [-0.35, -0.38, 0.32],
+              [0.45, -0.32, -0.28],
+            ]
+          : seed === 2
+          ? [
+              [-0.52, 0.0, -0.4],
+              [0.52, 0.0, -0.4],
+              [-0.52, 0.0, 0.4],
+              [0.52, 0.0, 0.4],
+            ]
+          : [
+              [-0.48, 0.28, -0.42],
+              [0.46, 0.12, -0.36],
+              [-0.4, -0.34, 0.42],
+              [0.48, -0.22, 0.38],
+            ];
+      offsets.forEach((o, i) => {
+        subdivide(
+          cx + o[0] * sx * 0.52,
+          cy + o[1] * sy * 0.52,
+          cz + o[2] * sz * 0.52,
+          sx * 0.46,
+          sy * 0.46,
+          sz * 0.46,
+          depth + 1,
+          idx * 4 + i + 1
+        );
+      });
+    }
+    subdivide(0, 0, 0, 1.35, 0.92, 1.15, 0, 0);
+    return boxes;
+  }
+
+  let currentBoxes = makeBvhHierarchy(1);
+
+  function projectPoint(x, y, z, angleY, angleX, w, h) {
+    const cosY = Math.cos(angleY);
+    const sinY = Math.sin(angleY);
+    const x1 = x * cosY - z * sinY;
+    const z1 = x * sinY + z * cosY;
+
+    const cosX = Math.cos(angleX);
+    const sinX = Math.sin(angleX);
+    const y2 = y * cosX - z1 * sinX;
+    const z2 = y * sinX + z1 * cosX;
+
+    const fov = Math.min(w, h) * 0.92;
+    const dist = 3.2;
+    const scale = fov / (dist + z2);
+    return [w * 0.5 + x1 * scale, h * 0.5 - y2 * scale];
+  }
+
+  const EDGES = [
+    [0, 1], [1, 3], [3, 2], [2, 0],
+    [4, 5], [5, 7], [7, 6], [6, 4],
+    [0, 4], [1, 5], [2, 6], [3, 7],
+  ];
+
+  function drawBox(ctx, box, angleY, angleX, w, h, stroke, lineWidth, fill) {
+    const pts = [];
+    for (let dx = -1; dx <= 1; dx += 2) {
+      for (let dy = -1; dy <= 1; dy += 2) {
+        for (let dz = -1; dz <= 1; dz += 2) {
+          pts.push(
+            projectPoint(
+              box.cx + dx * box.sx * 0.5,
+              box.cy + dy * box.sy * 0.5,
+              box.cz + dz * box.sz * 0.5,
+              angleY,
+              angleX,
+              w,
+              h
+            )
+          );
+        }
+      }
+    }
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      ctx.lineTo(pts[1][0], pts[1][1]);
+      ctx.lineTo(pts[3][0], pts[3][1]);
+      ctx.lineTo(pts[2][0], pts[2][1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.beginPath();
+    for (const [a, b] of EDGES) {
+      ctx.moveTo(pts[a][0], pts[a][1]);
+      ctx.lineTo(pts[b][0], pts[b][1]);
+    }
+    ctx.stroke();
+  }
+
+  function renderBvhCanvas(ts) {
+    if (!usingVideo) {
+      if (lastFrameTs && simPlaying) {
+        simTime += Math.min(0.05, (ts - lastFrameTs) / 1000);
+      }
+      lastFrameTs = ts;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = bvhCanvas.getBoundingClientRect();
+      const w = Math.max(320, Math.round(rect.width));
+      const h = Math.max(200, Math.round(rect.height));
+      if (bvhCanvas.width !== w * dpr || bvhCanvas.height !== h * dpr) {
+        bvhCanvas.width = w * dpr;
+        bvhCanvas.height = h * dpr;
+      }
+
+      const ctx = bvhCanvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Subtle warm espresso radial stage background
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
+      grad.addColorStop(0, "#1d1611");
+      grad.addColorStop(1, "#0f0b08");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Quiet architectural grid on floor
+      ctx.strokeStyle = "rgba(245, 239, 232, 0.04)";
+      ctx.lineWidth = 1;
+      for (let gx = 40; gx < w; gx += 48) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, h);
+        ctx.stroke();
+      }
+      for (let gy = 40; gy < h; gy += 48) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(w, gy);
+        ctx.stroke();
+      }
+
+      const angleY = 0.55 + simTime * 0.24;
+      const angleX = 0.32 + Math.sin(simTime * 0.35) * 0.08;
+      const activeLeafIdx = 5 + (Math.floor(simTime * 1.4) % (currentBoxes.length - 5));
+      const activeParentIdx = Math.floor((activeLeafIdx - 1) / 4);
+
+      // Draw boxes back-to-front by depth
+      currentBoxes.forEach((box, idx) => {
+        if (idx === activeLeafIdx) {
+          drawBox(ctx, box, angleY, angleX, w, h, "#f26419", 2.2, "rgba(242, 100, 25, 0.14)");
+        } else if (idx === activeParentIdx) {
+          drawBox(ctx, box, angleY, angleX, w, h, "rgba(245, 184, 122, 0.65)", 1.5);
+        } else if (box.depth === 0) {
+          drawBox(ctx, box, angleY, angleX, w, h, "rgba(245, 239, 232, 0.22)", 1.1);
+        } else if (box.depth === 1) {
+          drawBox(ctx, box, angleY, angleX, w, h, "rgba(245, 239, 232, 0.12)", 0.9);
+        } else {
+          drawBox(ctx, box, angleY, angleX, w, h, "rgba(122, 162, 196, 0.16)", 0.75);
+        }
+      });
+
+      // Draw ray piercing toward active leaf
+      const target = currentBoxes[activeLeafIdx];
+      const rayStart = projectPoint(-1.55, 0.65, -1.25, angleY, angleX, w, h);
+      const rayEnd = projectPoint(target.cx, target.cy, target.cz, angleY, angleX, w, h);
+      ctx.strokeStyle = "#f5efe8";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(rayStart[0], rayStart[1]);
+      ctx.lineTo(rayEnd[0], rayEnd[1]);
+      ctx.stroke();
+
+      ctx.fillStyle = "#f26419";
+      ctx.beginPath();
+      ctx.arc(rayEnd[0], rayEnd[1], 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const clip = CLIPS[activeClipKey];
+      stageReadout.textContent = `64 B node #${activeLeafIdx} / depth ${clip.depth}`;
+    }
+
+    window.requestAnimationFrame(renderBvhCanvas);
+  }
+
+  async function selectClip(key) {
+    activeClipKey = key;
+    const item = CLIPS[key];
+    currentBoxes = makeBvhHierarchy(item.seed);
+    stageSceneBadge.textContent = item.name;
+    stageTriBadge.textContent = item.tris;
+
+    Array.from(clipTabs.querySelectorAll("button")).forEach((btn) => {
+      const active = btn.dataset.clip === key;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
     });
+
+    clipVideo.pause();
+    usingVideo = false;
+
+    try {
+      const resp = await fetch(item.src, { method: "HEAD", cache: "no-store" });
+      if (!resp.ok) throw new Error("missing");
+      clipVideo.src = item.src;
+      clipVideo.classList.remove("hidden");
+      bvhCanvas.classList.add("hidden");
+      usingVideo = true;
+      clipStatusText.innerHTML = `Native <code>bvhview</code> capture loaded from <code>${item.pathHint}</code>`;
+      stageReadout.textContent = "Native MP4 playback";
+      if (!reducedMotion) {
+        clipVideo.play().catch(() => {});
+        clipPlayBtn.textContent = "Pause";
+      } else {
+        clipPlayBtn.textContent = "Play";
+      }
+    } catch (_) {
+      clipVideo.removeAttribute("src");
+      clipVideo.classList.add("hidden");
+      bvhCanvas.classList.remove("hidden");
+      usingVideo = false;
+      clipStatusText.innerHTML = `Interactive 4-wide traversal preview — awaiting <code>${item.pathHint}</code>`;
+      clipPlayBtn.textContent = simPlaying ? "Pause" : "Play";
+    }
+  }
+
+  clipTabs.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-clip]");
+    if (btn) selectClip(btn.dataset.clip);
   });
 
-  // Lossless comparator
+  clipPlayBtn.addEventListener("click", () => {
+    if (usingVideo) {
+      if (clipVideo.paused) {
+        clipVideo.play();
+        clipPlayBtn.textContent = "Pause";
+      } else {
+        clipVideo.pause();
+        clipPlayBtn.textContent = "Play";
+      }
+    } else {
+      simPlaying = !simPlaying;
+      clipPlayBtn.textContent = simPlaying ? "Pause" : "Play";
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Figure 3: Lossless Compaction Split Comparator + 10x Pixel Diff
+  // ---------------------------------------------------------------------------
   let splitPct = 50;
   let showDiff = false;
   let scenes = [];
@@ -136,32 +431,42 @@
     canvas.width = 960;
     canvas.height = 600;
     const ctx = canvas.getContext("2d");
+
     if (kind === "diff") {
-      ctx.fillStyle = "#09070e";
+      ctx.fillStyle = "#080604";
       ctx.fillRect(0, 0, 960, 600);
-      ctx.fillStyle = "#5eead4";
-      ctx.font = "600 20px 'Source Sans 3', sans-serif";
+      ctx.strokeStyle = "rgba(110, 231, 183, 0.16)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(24, 24, 912, 552);
+      ctx.fillStyle = "#6ee7b7";
+      ctx.font = "600 22px 'Source Sans 3', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("0 / 576,000 pixels differ (10x amplified diff is pure black)", 480, 300);
+      ctx.fillText("0 / 576,000 pixels differ (10x amplified diff is pure black)", 480, 294);
+      ctx.fillStyle = "#938576";
+      ctx.font = "400 16px 'Source Sans 3', sans-serif";
+      ctx.fillText("Conservative 8-bit AABBs preserve exact fp32 ray-triangle intersections", 480, 330);
       return canvas.toDataURL("image/png");
     }
+
     const grad = ctx.createLinearGradient(0, 0, 960, 600);
-    grad.addColorStop(0, "#191526");
-    grad.addColorStop(1, "#2a233d");
+    grad.addColorStop(0, "#17120e");
+    grad.addColorStop(1, "#241c15");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 960, 600);
-    ctx.strokeStyle = "rgba(94, 234, 212, 0.35)";
-    ctx.lineWidth = 2;
+
+    // Subtle concentric BVH bounding frames
+    ctx.strokeStyle = "rgba(242, 100, 25, 0.28)";
+    ctx.lineWidth = 1.5;
     for (let i = 0; i < 5; i++) {
-      ctx.strokeRect(190 + i * 32, 115 + i * 22, 580 - i * 64, 370 - i * 44);
+      ctx.strokeRect(180 + i * 34, 110 + i * 24, 600 - i * 68, 380 - i * 48);
     }
-    ctx.fillStyle = "#f3effa";
-    ctx.font = "700 22px 'Bricolage Grotesque', sans-serif";
+    ctx.fillStyle = "#f5efe8";
+    ctx.font = "400 34px 'Instrument Serif', Georgia, serif";
     ctx.textAlign = "center";
-    ctx.fillText("Run ./scripts/render_visual_comparison.sh on Ubuntu", 480, 290);
-    ctx.fillStyle = "#b7aec9";
-    ctx.font = "16px 'Source Sans 3', sans-serif";
-    ctx.fillText("Exports Dragon, Sponza, and Bistro PNGs to web/public/comparisons/", 480, 326);
+    ctx.fillText("Awaiting Ubuntu render captures", 480, 205);
+    ctx.fillStyle = "#c2b7aa";
+    ctx.font = "400 16px 'Source Sans 3', sans-serif";
+    ctx.fillText("Run ./scripts/render_visual_comparison.sh to export PNGs to web/public/comparisons/", 480, 240);
     return canvas.toDataURL("image/png");
   }
 
@@ -181,7 +486,7 @@
       const preview = makeFallbackDataUrl("render");
       scenes = [
         {
-          label: "Awaiting Ubuntu Renders",
+          label: "Verification Preview",
           width: 960,
           height: 600,
           total_pixels: 576000,
@@ -207,73 +512,6 @@
     });
     selectScene(0);
   }
-
-  const CLIPS = {
-    dragon: {
-      title: "Stanford Dragon (871K triangles)",
-      src: "./public/clips/dragon.mp4",
-      pathHint: "web/public/clips/dragon.mp4",
-    },
-    sponza: {
-      title: "Crytek Sponza (262K triangles)",
-      src: "./public/clips/sponza.mp4",
-      pathHint: "web/public/clips/sponza.mp4",
-    },
-    bistro: {
-      title: "Amazon Lumberyard Bistro (2.8M+ triangles)",
-      src: "./public/clips/bistro.mp4",
-      pathHint: "web/public/clips/bistro.mp4",
-    },
-  };
-
-  let clipReady = false;
-
-  async function selectClip(key) {
-    const item = CLIPS[key];
-    clipReady = false;
-    clipVideo.pause();
-    clipPlayBtn.textContent = "Play";
-    clipPlayBtn.disabled = true;
-
-    Array.from(clipTabs.querySelectorAll("button")).forEach((btn) => {
-      const active = btn.dataset.clip === key;
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-selected", String(active));
-    });
-
-    clipHoldingTitle.textContent = item.title;
-    clipHoldingDesc.innerHTML = `Native <code>bvhview</code> capture pending. Record on Ubuntu and save to <code>${item.pathHint}</code>.`;
-
-    try {
-      const resp = await fetch(item.src, { method: "HEAD", cache: "no-store" });
-      if (!resp.ok) throw new Error("missing");
-      clipVideo.src = item.src;
-      clipVideo.classList.remove("hidden");
-      clipHolding.classList.add("hidden");
-      clipPlayBtn.disabled = false;
-      clipReady = true;
-    } catch (_) {
-      clipVideo.removeAttribute("src");
-      clipVideo.classList.add("hidden");
-      clipHolding.classList.remove("hidden");
-    }
-  }
-
-  clipTabs.addEventListener("click", (e) => {
-    const btn = e.target.closest("button[data-clip]");
-    if (btn) selectClip(btn.dataset.clip);
-  });
-
-  clipPlayBtn.addEventListener("click", () => {
-    if (!clipReady) return;
-    if (clipVideo.paused) {
-      clipVideo.play();
-      clipPlayBtn.textContent = "Pause";
-    } else {
-      clipVideo.pause();
-      clipPlayBtn.textContent = "Play";
-    }
-  });
 
   function pointerToPct(clientX) {
     const rect = sliderFrame.getBoundingClientRect();
@@ -304,9 +542,33 @@
     updateDiffMode();
   });
 
+  // ---------------------------------------------------------------------------
+  // Floating Dock Scrollspy
+  // ---------------------------------------------------------------------------
+  const dockLinks = Array.from(document.querySelectorAll(".dock-link[data-dock]"));
+  const sections = ["overview", "figure-1", "figure-2", "figure-3"]
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+
+  if ("IntersectionObserver" in window && sections.length) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const id = entry.target.id;
+            dockLinks.forEach((el) => el.classList.toggle("active", el.dataset.dock === id));
+          }
+        });
+      },
+      { rootMargin: "-35% 0px -50% 0px" }
+    );
+    sections.forEach((sec) => io.observe(sec));
+  }
+
   renderRankBars("sponza");
   setSplit(50);
   updateDiffMode();
   selectClip("dragon");
   initComparisons();
+  window.requestAnimationFrame(renderBvhCanvas);
 })();

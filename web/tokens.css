@@ -1,41 +1,51 @@
 /* Locked design tokens for cache-aware-bvh web showcase
- * Picked 2026-12-03: Direction A (Optical Viewport, React Bits) + Direction B's Rank Bars (21st.dev)
+ * Stitched 2026-12-08: Juice-1 Direction A (Espresso-Black & Tangerine) + Direction B (Archival Monograph Figures)
  */
 :root {
-  /* Ground & surfaces (obsidian-plum family) */
-  --bg: #131019;
-  --stage: #0c0a11;
-  --surface: #1b1726;
-  --surface-elevated: rgba(28, 23, 38, 0.78);
-  --track: #252034;
+  /* Ground & surfaces (warm espresso-black family from Direction A) */
+  --bg: #0e0a07;
+  --bg-elevated: #17120e;
+  --stage: #130f0c;
+  --surface: #1b1511;
+  --surface-glass: rgba(23, 18, 14, 0.82);
+  --track: #261f19;
 
-  /* Borders & hairlines */
-  --hairline: rgba(255, 255, 255, 0.11);
-  --hairline-strong: rgba(255, 255, 255, 0.22);
+  /* Hairlines & rules (editorial monograph rules from Direction B, dark-adapted) */
+  --rule: #342b23;
+  --rule-strong: #4d4035;
+  --hairline: rgba(245, 239, 232, 0.1);
+  --hairline-strong: rgba(245, 239, 232, 0.2);
 
   /* Ink */
-  --text: #f3effa;
-  --text-strong: #ffffff;
-  --muted: #b7aec9;
+  --ink: #f5efe8;
+  --ink-strong: #ffffff;
+  --ink-secondary: #c2b7aa;
+  --ink-muted: #938576;
 
-  /* Accent (single primary cyan-ice, plus semantic hit-amber for ray hits only) */
-  --accent: #5eead4;
-  --accent-ink: #081c19;
-  --hit-amber: #fbbf24;
+  /* Single primary accent (tangerine) + reference hardware slate */
+  --accent: #f26419;
+  --accent-hover: #ff7730;
+  --accent-ink: #0e0a07;
+  --accent-soft: rgba(242, 100, 25, 0.16);
+  --bar-base: #5b4f43;
+  --bar-mid: #8c7b6b;
+  --bar-reference: #7aa2c4;
+  --pass: #6ee7b7;
 
-  /* Typography (double-story lowercase g on both faces) */
-  --font-display: "Bricolage Grotesque", sans-serif;
-  --font-body: "Source Sans 3", sans-serif;
+  /* Typography (all double-story lowercase g; mono strictly for code/paths) */
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-body: "Source Sans 3", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Spacing & radii */
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --max-width: 1180px;
+  /* Layout & radii */
+  --max-width: 1120px;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
 
   /* Motion */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 160ms;
-  --dur-med: 260ms;
+  --dur-med: 280ms;
 }

@@ -31,8 +31,10 @@ __pycache__/
 .pytest_cache/
 *.py[cod]
 
-# Vercel local project link and LaTeX build intermediates
+# Vercel local project link, secrets, browser artifacts, and LaTeX build intermediates
 .vercel/
+.env*
+.playwright-mcp/
 docs/*.aux
 docs/*.log
 docs/*.out

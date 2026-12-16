@@ -32,7 +32,7 @@ struct Options {
     uint32_t height = 600;
     Mode mode = Mode::Shaded;
     Layout layout = Layout::Stock;
-    std::optional<std::string> statsPath;
+    std::optional<std::string> statsPath, rayPath;
     bool interior = false;
     double azimuth = -25.0;
     double elevation = 14.0;
@@ -45,6 +45,7 @@ void usage(FILE* stream, const char* prog) {
                  "Usage: %s <tree.bvh> <out.ppm> [options]\n"
                  "  --mode shaded|nodes|sectors|cache-misses  Image to render (default: shaded)\n"
                  "  --layout stock|compact|sibling|prepared   BVH4 representation (default: stock)\n"
+                 "  --export-rays PATH                       Save the exact pixel-center rays for GPU checks\n"
                  "  --stats PATH                             Save ray hits and BVH bytes as JSON\n"
                  "  --width N --height N                     Image dimensions (default: 960 by 600)\n"
                  "  --orbit AZIMUTH ELEVATION                Exterior camera angles in degrees\n"
@@ -107,6 +108,8 @@ Options parseOptions(int argc, char** argv) {
             else if (layout == "sibling") options.layout = Layout::Sibling;
             else if (layout == "prepared") options.layout = Layout::Prepared;
             else throw std::invalid_argument("unknown layout: " + std::string(layout));
+        } else if (arg == "--export-rays") {
+            options.rayPath = next();
         } else if (arg == "--stats") {
             options.statsPath = next();
         } else if (arg == "--width") {
@@ -148,7 +151,9 @@ struct Camera {
     Vec3 eye, forward, right, up;
     double halfWidth, halfHeight;
 
-    Ray ray(double u, double v) const {
+    Ray pixelRay(uint32_t x, uint32_t y, const Options& options) const {
+        const double u = (x + 0.5) / options.width;
+        const double v = (y + 0.5) / options.height;
         const Vec3 d = unit(forward + right * ((2.0 * u - 1.0) * halfWidth) +
                            up * ((1.0 - 2.0 * v) * halfHeight));
         return {{float(eye.x), float(eye.y), float(eye.z)}, 0.0f,
@@ -299,7 +304,7 @@ RenderStats render(const TreeFile& tree, const Camera& camera, const Options& op
     // Keep a single cold-start cache across rays in top-to-bottom, left-to-right order.
     for (uint32_t y = 0; y < options.height; ++y) {
         for (uint32_t x = 0; x < options.width; ++x) {
-            const Ray ray = camera.ray((x + 0.5) / options.width, (y + 0.5) / options.height);
+            const Ray ray = camera.pixelRay(x, y, options);
             RenderProbe probe{header, cache ? &*cache : nullptr};
             const Hit hit = shaded ? traceClosest<W>(nodes, leaves, header.sceneBox, ray)
                                    : traceClosest<W>(nodes, leaves, header.sceneBox, ray, probe);
@@ -328,7 +333,7 @@ RenderStats renderCompactLoop(const std::vector<CompactNode4>& encodedNodes, con
     stats.treeBytes = encodedNodes.size() * sizeof(CompactNode4) + packedLeaves.size();
     for (uint32_t y = 0; y < options.height; ++y) {
         for (uint32_t x = 0; x < options.width; ++x) {
-            const Ray ray = camera.ray((x + 0.5) / options.width, (y + 0.5) / options.height);
+            const Ray ray = camera.pixelRay(x, y, options);
             RenderProbe probe{header, nullptr};
             LocalStack stack;
             const Hit hit = shaded
@@ -461,6 +466,14 @@ int main(int argc, char** argv) {
 
         const Camera camera = makeCamera(tree.header().sceneBox, options);
         std::vector<Pixel> pixels(std::size_t(options.width) * options.height);
+        if (options.rayPath) {
+            std::vector<Ray> rays;
+            rays.reserve(pixels.size());
+            for (uint32_t y = 0; y < options.height; ++y)
+                for (uint32_t x = 0; x < options.width; ++x)
+                    rays.push_back(camera.pixelRay(x, y, options));
+            if (!writeRays(*options.rayPath, RayKind::Camera, 0, rays, error)) throw std::runtime_error(error);
+        }
         const RenderStats stats = options.layout != Layout::Stock
             ? renderCompact4(tree, camera, options, pixels)
             : (tree.header().width == 2 ? render<2>(tree, camera, options, pixels)

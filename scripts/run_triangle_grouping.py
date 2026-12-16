@@ -185,6 +185,10 @@ def benchmark(args, scene, seed, work, output, arms):
                 rng.shuffle(order)
             for profile_order, arm in enumerate(order, 1):
                 tree, flags = arms[arm]
+                if args.timing_only:
+                    writer.writerow({"round": round_index, "arm": arm, "timing_order": timing_order[arm],
+                                     **{field: times[arm][field] for field in TIMING_FIELDS}})
+                    continue
                 raw = run(args.ncu, "--cache-control", "none", "--clock-control", "base", "--csv",
                           "--print-metric-name", "name", "--print-units", "base", "--metrics", args.metric,
                           "--replay-mode", "app-range", "--launch-count", "1", tracer, tree, rays, *flags,
@@ -280,6 +284,7 @@ def main():
                         help="test register child sorting with the prepared decoder and this leaf cache budget")
     parser.add_argument("--packed-direct-window-kib", action="append", type=int, default=[], metavar="KIB",
                         help="test direct child descent with the prepared decoder and this leaf cache budget")
+    parser.add_argument("--timing-only", action="store_true", help="Skip Nsight and leave DRAM fields blank")
     parser.add_argument("--ncu", default="ncu")
     parser.add_argument("--metric", default="dram__bytes_op_read.sum")
     stage = parser.add_mutually_exclusive_group()
@@ -372,7 +377,7 @@ def main():
                                             for name, (tree, flags) in arms.items()}, indent=2) + "\n")
         if not args.prepare_only:
             benchmark(args, scene, seed, work, output, arms)
-    if not args.prepare_only:
+    if not args.prepare_only and not args.timing_only:
         summarize(args.output, scenes)
 
 

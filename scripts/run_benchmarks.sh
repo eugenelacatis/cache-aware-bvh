@@ -13,6 +13,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-${ROOT_DIR}/build}"
+BISTRO_OBJ="${ROOT_DIR}/meshes/bistro_exterior.obj"
+if [[ ! -f "${BISTRO_OBJ}" ]]; then
+    BISTRO_OBJ="${ROOT_DIR}/meshes/bistro.obj"
+fi
 RAY_COUNT="${RAY_COUNT:-1000000}"
 MEAS_RAYS="${MEAS_RAYS:-32768}"
 RUN_NCU="${RUN_NCU:-1}"
@@ -180,11 +184,11 @@ if [[ -f "${ROOT_DIR}/meshes/sponza.obj" ]]; then
 fi
 
 # 4. Amazon Lumberyard Bistro (required multi-million-triangle architectural scene).
-if [[ ! -f "${ROOT_DIR}/meshes/bistro.obj" ]]; then
-    echo "error: missing required ${ROOT_DIR}/meshes/bistro.obj (download Amazon Lumberyard Bistro from https://casual-effects.com/data/ and save as meshes/bistro.obj)" >&2
+if [[ ! -f "${BISTRO_OBJ}" ]]; then
+    echo "error: missing required ${BISTRO_OBJ} (download Amazon Lumberyard Bistro from https://casual-effects.com/data/ and save as meshes/bistro.obj)" >&2
     exit 1
 fi
-run_scene "bistro" "${ROOT_DIR}/meshes/bistro.obj" "" "--interior"
+run_scene "bistro" "${BISTRO_OBJ}" "" "--interior"
 
 if (( NCU_FAILURES > 0 )); then
     echo "error: ${NCU_FAILURES} Nsight Compute captures failed. Partial results are in ${OUT_DIR}/" >&2

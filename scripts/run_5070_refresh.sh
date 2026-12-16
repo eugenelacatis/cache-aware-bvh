@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# One fresh directory per run. Keep all GPU jobs serial, including verification.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tag=${1:?Usage: scripts/run_5070_refresh.sh NEW_TAG [core|experiments|all]}
+phase=${2:-all}
+[[ $tag =~ ^[A-Za-z0-9_-]+$ && $phase =~ ^(core|experiments|all)$ ]] || exit 2
+export RUN_NCU=${RUN_NCU:-0} STUDY_TAG="$tag/study"
+[[ $RUN_NCU == 0 || $RUN_NCU == 1 ]] || exit 2
+root="results/$tag"
+bin=$(realpath "${BUILD_DIR:-build-rtx5070}")
+export BUILD_DIR="$bin/$tag"
+run_suite() {
+    local name=$1
+    shift
+    echo "Starting $name" | tee -a "$root/status"
+    if "$@" >"$root/$name.log" 2>&1; then
+        echo "Passed $name" | tee -a "$root/status"
+    else
+        echo "Failed $name" | tee -a "$root/status" >&2
+        tail -15 "$root/$name.log" >&2
+        failed=1
+    fi
+}
+failed=0
+if [[ $phase != experiments ]]; then
+    mkdir -p results
+    mkdir "$root" "$BUILD_DIR"
+    for name in bvhbuild bvhtrace bruteforce raygen tracedump bvhrender; do
+        ln -s "$bin/$name" "$BUILD_DIR/$name"
+    done
+    run_suite track1 scripts/run_benchmarks.sh "$tag/track1"
+    run_suite method scripts/run_5070_method.sh "$tag/method"
+    run_suite sizes scripts/run_5070_study.sh
+    run_suite siblings scripts/run_5070_study.sh --siblings
+    run_suite compression python3 scripts/study_compression.py --build "$bin" --output "$root/compression"
+    if [[ $RUN_NCU == 1 ]]; then
+        run_suite counters python3 scripts/study_compression.py --build "$bin" --output "$root/compression" --profile
+    fi
+fi
+if [[ $phase != core ]]; then
+    [[ -d $root/track1 && ! -e $root/matched ]] || exit 2
+    export GPU_CHECK=1 OUT_FIG="$root/comparison.png" WEB_DIR="$root/web"
+    run_suite images scripts/render_visual_comparison.sh "$BUILD_DIR"
+    matched=()
+    grouping=()
+    if [[ $RUN_NCU == 0 ]]; then
+        matched=(--profile-rounds 0)
+        grouping=(--timing-only)
+    fi
+    for scene in t8_small t8_large bistro; do
+        matched+=(--scene "$scene=$BUILD_DIR/bench_work/${scene}_sah2.bvh")
+    done
+    run_suite matched python3 scripts/run_matched_bvh4.py --bin "$bin" --verify \
+        --output "$root/matched" --work-dir "$BUILD_DIR/matched" "${matched[@]}"
+    run_suite repartition bash scripts/run_cuda_leaf_repartition.sh "$bin" "$root/$tag-leaves" 64 full
+    for experiment in shared shared-next branches overlap; do
+        flags=()
+        case "$experiment" in
+            shared) flags+=(--include-selective-siblings) ;;
+            shared-next)
+                for change in persist larger-groups decoder tails combined-layout combined-decoder combined-persist; do
+                    flags+=(--shared-change "$change")
+                done ;;
+        esac
+        run_suite "$experiment" python3 scripts/run_triangle_grouping.py "$experiment" --bin "$bin" \
+            --output "$root/$experiment" "${grouping[@]}" "${flags[@]}"
+    done
+fi
+exit "$failed"

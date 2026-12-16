@@ -1,0 +1,11 @@
+gpu_name,l2_bytes,scene,tree_path,kind,p_source,tau,width,tris,nodes,tree_bytes,ray_kind,mode,rays,warmup,iters,mean_ms,min_ms,std_ms,mrays_per_s,boxes_per_ray,tris_tested_per_ray,mismatches
+NVIDIA GeForce RTX 5070,50331648,dragon_2x2x2:stock_msah4,dragon_2x2x2_stock_msah4.bvh,msah4,sa,nan,4,6971312,1050334,489306208,bounce,closest,1000000,5,20,8.196112,7.970048,0.239347,122.0091,89.8067,5.8164,0
+NVIDIA GeForce RTX 5070,50331648,dragon_2x2x2:compact_grouped,dragon_2x2x2_tuned_msah4_bfs.bvh,msah4,sa,nan,4,6971312,1066951,350834976,bounce,closest,1000000,5,20,6.357659,6.123264,0.206143,157.2906,90.3694,5.9668,0
+NVIDIA GeForce RTX 5070,50331648,dragon_2x2x2:sibling_prepared,dragon_2x2x2_tuned_msah4_bfs.bvh,msah4,sa,nan,4,6971312,1066951,262323136,bounce,closest,1000000,5,20,6.413318,6.169632,0.263167,155.9255,90.3694,5.9668,0
+NVIDIA GeForce RTX 5070,50331648,dragon_2x2x2:harsha_sibling_direct,dragon_2x2x2_tuned_msah4_bfs.bvh,msah4,sa,nan,4,6971312,1066951,262323136,bounce,closest,1000000,5,20,5.783498,5.539392,0.212990,172.9058,90.3694,5.9668,0
+NVIDIA GeForce RTX 5070,50331648,dragon_2x2x2:mem4_sibling_direct,dragon_2x2x2_tuned_mem4_bfs.bvh,mem4,sa,0.1,4,6971312,1066951,262323136,bounce,closest,1000000,5,20,5.818282,5.572640,0.184862,171.8721,90.3694,5.9668,0
+NVIDIA GeForce RTX 5070,50331648,sponza_4x4x2:stock_msah4,sponza_4x4x2_stock_msah4.bvh,msah4,sa,nan,4,8392544,1232400,569970368,bounce,closest,1000000,5,20,8.638248,8.274848,0.289586,115.7642,92.0878,8.3795,0
+NVIDIA GeForce RTX 5070,50331648,sponza_4x4x2:compact_grouped,sponza_4x4x2_tuned_msah4_bfs.bvh,msah4,sa,nan,4,8392544,1222401,415856352,bounce,closest,1000000,5,20,7.545405,7.265888,0.235276,132.5310,92.6303,8.7515,0
+NVIDIA GeForce RTX 5070,50331648,sponza_4x4x2:sibling_prepared,sponza_4x4x2_tuned_msah4_bfs.bvh,msah4,sa,nan,4,8392544,1222401,323483264,bounce,closest,1000000,5,20,7.710768,7.267616,0.246686,129.6888,92.6303,8.7515,0
+NVIDIA GeForce RTX 5070,50331648,sponza_4x4x2:harsha_sibling_direct,sponza_4x4x2_tuned_msah4_bfs.bvh,msah4,sa,nan,4,8392544,1222401,323483264,bounce,closest,1000000,5,20,6.598771,6.323776,0.213829,151.5434,92.6303,8.7515,0
+NVIDIA GeForce RTX 5070,50331648,sponza_4x4x2:mem4_sibling_direct,sponza_4x4x2_tuned_mem4_bfs.bvh,mem4,sa,0.1,4,8392544,1222399,323482976,bounce,closest,1000000,5,20,6.674506,6.310912,0.242126,149.8238,91.9703,8.7491,0

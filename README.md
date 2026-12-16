@@ -118,6 +118,12 @@ After the build above, install NumPy and Matplotlib and place `dragon.obj`, `spo
 
 The script rebuilds the trees, renders both layouts and checks for matching nonzero geometry hit counts and exact RGB equality before writing the report figure and [web assets](web/public/comparisons/). Black pixels in the 10× difference images mean all channels matched. Intermediate trees, PPMs and JSON statistics stay in `build/render_compare/`. Set `MESH_DIR` for another input directory or pass a different build directory as the first argument.
 
+### Compression and traversal study
+
+The [matched experiment](docs/plots/compression_study.md) compares SAH4, MSAH4 and Mem4 on the same input geometry and rays. On the RTX 5070, Sibling Direct saved 42.8–46.3% of MSAH4 storage and 14.4–15.9% of kernel time versus stock. A tighter register cap slowed all nine paired trials. The study separates earlier Nsight results from the new timing sweep.
+
+Run `python3 scripts/analyze_compression.py` to regenerate the [layout chart](docs/plots/compression_tradeoffs.png), [collapse chart](docs/plots/compression_collapse.png) and [paired results](docs/plots/compression_summary.csv) from archived data.
+
 ## Profiling
 
 Run the full matrix (`sah2`, `sah4`, `msah4`, and `mem4` tau sweep across scenes and ray types) with `./scripts/run_benchmarks.sh`. To profile one tree directly with Nsight Compute and a warm L2 cache (skipping the warm-up launch):

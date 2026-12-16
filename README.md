@@ -161,7 +161,7 @@ The benchmark runner prints the same summary automatically after a successful sw
 
 ## Benchmark platform
 
-All official benchmark numbers are collected on a native (non-WSL) **Ubuntu 26.04.1 LTS** install, so differences come from the GPU and not the OS.
+The RTX 5070 numbers come from a native Ubuntu 26.04.1 LTS install. The RTX 2070 Super numbers come from Ubuntu 24.04.3 LTS under WSL2 on a Windows host (driver 610.88, CUDA 13.3). Differences between the two GPUs can therefore include OS and driver effects.
 
 | Owner  | Hardware                     | Architecture               | Compute capability |
 | ------ | ---------------------------- | -------------------------- | ------------------ |
@@ -172,5 +172,5 @@ All official benchmark numbers are collected on a native (non-WSL) **Ubuntu 26.0
 Traversal runs as CUDA code on the shader cores. The RT cores are not used; their generation is listed only to identify the architecture.
 
 Requirements on both machines:
-- CUDA Toolkit 13.4 (`cuda-toolkit-13-4` from NVIDIA's `ubuntu2604` repo)
-- NVIDIA driver R615 or newer; the RTX 5070 requires the open kernel modules (`-open` driver packages)
+- CUDA Toolkit 13.3 (`cuda-toolkit-13-3`; under WSL2, install it from NVIDIA's `wsl-ubuntu` repo)
+- NVIDIA driver 610.88 or newer; the RTX 5070 requires the open kernel modules (`-open` driver packages)

@@ -33,6 +33,20 @@ if [[ $phase != experiments ]]; then
     run_suite method scripts/run_5070_method.sh "$tag/method"
     run_suite sizes scripts/run_5070_study.sh
     run_suite siblings scripts/run_5070_study.sh --siblings
+    {
+        echo 'category,file,sha256'
+        checksum() {
+            local hash
+            hash=$(sha256sum "$2")
+            printf '%s,%s,%s\n' "$1" "${2##*/}" "${hash%% *}"
+        }
+        for name in bvhbuild bvhtrace bvhrepartition bvhrefine bvhrender raygen tracedump bruteforce; do
+            checksum executable "$bin/$name"
+        done
+        for f in "$BUILD_DIR"/bench_work/*.rays; do checksum track1 "$f"; done
+        for f in "$BUILD_DIR"/method_work/*.rays; do checksum method "$f"; done
+    } > "$root/checksums.csv"
+    nvidia-smi --query-gpu=name,driver_version --format=csv | sed 's/, /,/g' > "$root/device.csv"
     run_suite compression python3 scripts/study_compression.py --build "$bin" --output "$root/compression"
     if [[ $RUN_NCU == 1 ]]; then
         run_suite counters python3 scripts/study_compression.py --build "$bin" --output "$root/compression" --profile

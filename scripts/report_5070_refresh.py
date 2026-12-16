@@ -47,7 +47,7 @@ def archive(source, data):
             raise ValueError(f"No completed {suite} run recorded in {source}")
     if rows(source / "track1/ncu_metrics.csv"):
         raise ValueError("Expected a timing-only sweep")
-    files = ["track1/gpu_timing.csv", "track1/tree_metrics.csv", "method/harsha_method_timing.csv",
+    files = ["checksums.csv", "device.csv", "track1/gpu_timing.csv", "track1/tree_metrics.csv", "method/harsha_method_timing.csv",
              "matched/matched.csv"]
     for mode, passes in (("timing", 5), ("siblings", 3)):
         if not (source / "study" / mode / "complete").is_file():
@@ -308,6 +308,7 @@ def report(data, out):
               "## Reproduction", "",
               "Run `python3 scripts/report_5070_refresh.py` from the repository root to regenerate "
               "the figures and tables with Matplotlib and NumPy from the [archived CSVs](../../../results/rtx5070-refresh/). "
+              "The [device record](../../../results/rtx5070-refresh/device.csv) and [file hashes](../../../results/rtx5070-refresh/checksums.csv) identify the GPU, driver, binaries and ray files. "
               "No GPU is needed to regenerate them. See the [runner instructions](../../../README.md#rtx-5070-benchmark-refresh) "
               "for fresh measurements.", ""]
     (out / "README.md").write_text("\n".join(lines))

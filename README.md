@@ -41,7 +41,7 @@ cmake --build build -j
 
 Run `./scripts/run_tests.sh` to see the CTest and pytest results together in the terminal. The Python reader tests need NumPy and the binaries from the CMake build. Set `BUILD_DIR` to use a different build directory.
 
-Keep local mesh inputs in the Git-ignored `meshes/` directory. For the Stanford Dragon, convert `dragon_vrip.ply` from the reconstruction archive to a triangulated `meshes/dragon.obj`. [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/)
+Run `./scripts/restore_meshes.sh` to unpack the three [benchmark inputs](data/meshes/) into `meshes/` and check their SHA-256 hashes. The script preserves existing OBJ files and reports any differences. For the Stanford Dragon, convert `dragon_vrip.ply` from the reconstruction archive to a triangulated `meshes/dragon.obj`. [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/)
 
 Build a 2-wide SAH tree from the OBJ, generate rays, and compare CPU traversal with brute force on the GPU:
 
@@ -167,7 +167,7 @@ python3 tools/plot_deck.py --matched-pressure
 
 The RTX 5070 launcher prefers `build-rtx5070/` when it contains `bvhtrace`, falls back to `build/`, and accepts a `BUILD_DIR` override. On Linux systems that restrict GPU counters to administrators, run `NCU_SUDO=1 ./scripts/run_5070_method.sh`. Only Nsight Compute and its profiling targets run through `sudo`.
 
-The heavy tier runs all five layouts on Dragon 2×2×2 and Sponza 4×4×2. Dragon 3×3×2 uses stock and compact grouped because sibling offsets address at most 256 MiB. The runner also covers the three smaller scenes and includes Bistro when `meshes/bistro.obj` exists. Each layout gets a separate 32,768-ray CPU check before the 1M-ray timing and profiling passes.
+The heavy tier runs all five layouts on Dragon 2×2×2 and Sponza 4×4×2. Dragon 3×3×2 uses stock and compact grouped because sibling offsets address at most 256 MiB. The runner also covers the three smaller scenes and includes Bistro when `meshes/bistro_exterior.obj` or `meshes/bistro.obj` exists. Both tracks prefer the exterior filename. Each layout gets a separate 32,768-ray CPU check before the 1M-ray timing and profiling passes.
 
 The runner writes `harsha_method_{timing,ncu}.csv` in `results/rtx5070/`. The plot command writes a Markdown table and PNG to `docs/plots/`. When the RTX 2070 Super method CSVs are absent, it uses the [published portable BVH4 measurements](docs/rtx2070s_wsl_findings.md#1m-ray-portable-bvh4-comparison). For a timing preview, set `RUN_NCU=0` and add `--timing-only` to the plot command.
 

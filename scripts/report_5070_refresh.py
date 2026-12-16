@@ -1,6 +1,7 @@
 """Validate, archive and plot measured RTX 5070 timings. No historical fallback."""
 import argparse
 import csv
+import json
 from collections import defaultdict
 from itertools import product
 from pathlib import Path
@@ -45,6 +46,21 @@ def archive(source, data):
                   "repartition", *GROUPS):
         if f"Passed {suite}" not in (source / "status").read_text().splitlines():
             raise ValueError(f"No completed {suite} run recorded in {source}")
+    checks = []
+    log = (source / "images.log").read_text().splitlines()
+    for image in json.loads((source / "web/manifest.json").read_text()):
+        scene = image["slug"]
+        if image["mismatched_pixels"] or image["total_pixels"] != 1920*1080:
+            raise ValueError(f"Invalid full resolution comparison for {scene}")
+        for layout in ("stock", "prepared", "direct"):
+            if log.count(f"GPU {scene} {layout} matches the CPU stock render") != 1:
+                raise ValueError(f"Missing CUDA check for {scene}/{layout}")
+            checks.append(dict(scene=scene, layout=layout, reference="cpu_stock",
+                               pixels=image["total_pixels"], mismatches=image["mismatched_pixels"]))
+    if {r["scene"] for r in checks} != {"dragon", "sponza", "bistro"} or len(checks) != 9:
+        raise ValueError("Incomplete CUDA image verification")
+    data.mkdir(parents=True, exist_ok=True)
+    write_rows(data / "images.csv", checks)
     if rows(source / "track1/ncu_metrics.csv"):
         raise ValueError("Expected a timing-only sweep")
     files = ["checksums.csv", "device.csv", "track1/gpu_timing.csv", "track1/tree_metrics.csv", "method/harsha_method_timing.csv",
@@ -294,6 +310,10 @@ def report(data, out):
     lines += ["", "## Compression and collapse", "",
               "The separate three-scene sweep runs 17 configurations in three randomized passes per scene. "
               "These builds and their baselines differ from the tuned Track 2 method run.", "",
+              "The [full-resolution checks](../../../results/rtx5070-refresh/images.csv) compare the CPU Stock reference "
+              "with CUDA Stock, Prepared and Direct under identical CPU shading. All nine images matched byte for "
+              "byte across three 1920 × 1080 views. These views cannot prove equality for every camera or material.", "",
+              "![Comparison figure](../plot5_visual_quality_comparison.png)", "",
               "![Compression trade-offs](compression_tradeoffs.png)", "",
               "![Collapse costs](compression_collapse.png)", "",
               "[Paired changes](compression_summary.csv) use negative values for decreases.", "",

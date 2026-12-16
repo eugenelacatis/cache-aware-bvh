@@ -99,14 +99,13 @@ Data sources:
 
 - CompactNode4 rounds child-box bounds outward (floor for lower bounds, ceil for upper bounds), so it never clips a triangle. SiblingVertexTriangle keeps every vertex in full fp32.
 - PR #22 adds `docs/plots/plot5_visual_quality_comparison.png`: Dragon, Sponza and Bistro at 1920x1080, 6,220,800 pixels in total, 0 different, infinite PSNR. Bistro uses an exterior camera (`--orbit 270 32`).
-- Correct the report's claim that every ray returns the same triangle ID. PR #22 checked 172,800 camera rays and 32,768 bounce rays per scene against the CPU tree. The GPU returned a different triangle ID on 0 Dragon rays, 33 Sponza rays and 17 Bistro rays. In each case both triangles hit at the same FP32 depth (a shared-edge tie), so the image does not change.
+- Triangle IDs are not always identical. PR #22 checked 172,800 camera rays and 32,768 bounce rays per scene against the uncompressed CPU tree. Every GPU layout, stock included, returned a different triangle ID on 0 Dragon rays, 33 Sponza rays and 17 Bistro rays. In each case both triangles hit at the same FP32 depth, and the rendered images still matched CPU Stock byte for byte (`docs/plots/compression_study.md`, Correctness section).
 - Storage saved at each stage (PR #22): compact nodes alone 12.9% to 13.8%, plus dense grouped leaves 27.0% to 28.8%, plus shared fp32 vertices 42.8% to 46.3%.
 - BVH sizes, stock to compact:
   - Dragon: 58.34 to 31.33 MiB (46.3% smaller).
   - Sponza: 16.99 to 9.72 MiB (42.8% smaller).
   - Bistro: 181.37 to 102.10 MiB (43.7% smaller).
 - Conservative boxes add a little work. On Sponza, compact nodes raised box visits from 82.39 to 83.48 per ray and triangle tests from 9.21 to 9.66.
-- To do: once PR #22 merges, replace the #16 placeholder with the figure.
 
 ## 7. Scaling across GPU generations
 

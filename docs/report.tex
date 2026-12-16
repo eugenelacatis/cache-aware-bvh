@@ -276,15 +276,20 @@ GPU & Scene & DRAM (B/ray) & Time (ms) & L2 Hit & Stall \\
 
 \section{Visual Quality Verification: Why Compaction Is Lossless}
 
-A natural concern when shrinking a BVH by 46\% is whether quantization introduces visual artifacts or cracks along triangle edges. In our implementation, it does not:
+A natural concern when shrinking a BVH by 42.8\% to 46.3\% is whether quantization introduces visual artifacts or cracks along triangle edges. In our implementation, it does not:
 \begin{itemize}
 \item \texttt{CompactNode4} (64~bytes, 2~sectors) quantizes child bounding boxes to 8-bit coordinates on a per-node local grid, rounding every lower bound down (\texttt{floor}) and every upper bound up (\texttt{ceil}). Quantized boxes are strictly conservative, so they may add a small number of extra box tests, and they never clip a triangle.
 \item \texttt{SiblingVertexTriangle} deduplicates shared vertices across up to 4 sibling leaves using 6-bit local vertex indices while keeping every stored vertex coordinate in full \texttt{fp32}.
 \end{itemize}
 
-Because triangle geometry stays exact, every ray returns the same closest triangle ID and hit distance as the stock tree. Our CPU/GPU \texttt{--verify} check reported 0 mismatches across all tested arms, and side-by-side renders with a $10\times$ amplified pixel-difference map confirm 0 mismatched pixels and infinite PSNR (also inspectable via the interactive before/after slider at \url{https://cache-aware-bvh.vercel.app}).
+Because triangle geometry stays exact, every ray hits at the same distance as with the stock tree. Against the uncompressed CPU tree, each GPU layout returned a different closest triangle on 0 Dragon, 33 Sponza and 17 Bistro rays out of 172,800 camera rays and 32,768 bounce rays per scene. In every such case both triangles hit at the same FP32 depth, and the stock GPU layout had the same counts. Our CPU/GPU \texttt{--verify} check reported 0 mismatches across all tested arms, and side-by-side renders with a $10\times$ amplified pixel-difference map confirm 0 mismatched pixels and infinite PSNR (also inspectable via the interactive before/after slider at \url{https://cache-aware-bvh.vercel.app}).
 
-\placeholderbox{Insert \texttt{docs/plots/plot5\_visual\_quality\_comparison.png} rendered on Dragon, Sponza, and Bistro via \texttt{./scripts/render\_visual\_comparison.sh} (Issue~\#16).}
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{plots/plot5_visual_quality_comparison.png}
+\caption{Stock \texttt{msah4} vs.\ compact nodes with \texttt{sibling\_prepared} leaves on Dragon, Sponza and Bistro at $1920\times1080$, with the same camera rays in each pair. The $10\times$ difference images are black: 0 of 6,220,800 pixels differ, and PSNR is infinite.}
+\label{fig:visual-quality}
+\end{figure}
 
 \section{Scaling Across NVIDIA GPU Generations (500 to 5000 Series)}
 

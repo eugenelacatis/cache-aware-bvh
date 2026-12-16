@@ -166,7 +166,7 @@
         <div class="chapter-head">
           <div class="chapter-title-block">
             <span class="figure-label">Figure 3</span>
-            <h2>Lossless Compaction Visual Proof</h2>
+            <h2>Pixel Comparison of Stock and Compact BVHs</h2>
             <p class="chapter-lead">
               Drag across the frame to compare Stock MSAH4 (128 B nodes, 48 B triangles) against Compact + Sibling Prepared (64 B conservative 8-bit AABBs, indexed fp32 vertices).
             </p>
@@ -204,7 +204,7 @@
             <h3 class="proof-title">Verification Ledger</h3>
             <div id="compare-ledger" class="compare-ledger"></div>
             <p class="ledger-note">
-              Generated with <code>bvhrender --layout stock|sibling</code> and verified pixel-by-pixel via <code>tools/compare_renders.py</code>.
+              Generated with <code>bvhrender --layout stock|prepared</code> and verified pixel-by-pixel via <code>tools/compare_renders.py</code>.
             </p>
           </aside>
         </div>

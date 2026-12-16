@@ -25,13 +25,14 @@ using geometry::Vec3;
 using geometry::vec;
 
 enum class Mode { Shaded, Nodes, Sectors, CacheMisses };
-enum class Layout { Stock, Compact, Sibling };
+enum class Layout { Stock, Compact, Sibling, Prepared };
 
 struct Options {
     uint32_t width = 960;
     uint32_t height = 600;
     Mode mode = Mode::Shaded;
     Layout layout = Layout::Stock;
+    std::optional<std::string> statsPath;
     bool interior = false;
     double azimuth = -25.0;
     double elevation = 14.0;
@@ -43,7 +44,8 @@ void usage(FILE* stream, const char* prog) {
     std::fprintf(stream,
                  "Usage: %s <tree.bvh> <out.ppm> [options]\n"
                  "  --mode shaded|nodes|sectors|cache-misses  Image to render (default: shaded)\n"
-                 "  --layout stock|compact|sibling            BVH4 representation (default: stock)\n"
+                 "  --layout stock|compact|sibling|prepared   BVH4 representation (default: stock)\n"
+                 "  --stats PATH                             Save ray hits and BVH bytes as JSON\n"
                  "  --width N --height N                     Image dimensions (default: 960 by 600)\n"
                  "  --orbit AZIMUTH ELEVATION                Exterior camera angles in degrees\n"
                  "  --interior                               Look along the room from inside the scene\n"
@@ -103,7 +105,10 @@ Options parseOptions(int argc, char** argv) {
             if (layout == "stock") options.layout = Layout::Stock;
             else if (layout == "compact") options.layout = Layout::Compact;
             else if (layout == "sibling") options.layout = Layout::Sibling;
+            else if (layout == "prepared") options.layout = Layout::Prepared;
             else throw std::invalid_argument("unknown layout: " + std::string(layout));
+        } else if (arg == "--stats") {
+            options.statsPath = next();
         } else if (arg == "--width") {
             options.width = parseInteger(next(), arg, 1, 8192);
         } else if (arg == "--height") {
@@ -133,7 +138,7 @@ Options parseOptions(int argc, char** argv) {
         throw std::invalid_argument("--cache-kib requires --mode cache-misses");
     }
     if (options.layout != Layout::Stock && (options.mode == Mode::Sectors || options.mode == Mode::CacheMisses)) {
-        throw std::invalid_argument("--layout compact|sibling supports --mode shaded or --mode nodes");
+        throw std::invalid_argument("--layout compact|sibling|prepared supports --mode shaded or --mode nodes");
     }
     if (options.scaleMax == 0) options.scaleMax = defaultScale(options.mode);
     return options;
@@ -261,6 +266,7 @@ struct RenderProbe {
 };
 
 struct RenderStats {
+    std::size_t treeBytes = 0;
     uint64_t hits = 0;
     uint64_t total = 0;
     uint64_t peak = 0;
@@ -289,6 +295,7 @@ RenderStats render(const TreeFile& tree, const Camera& camera, const Options& op
     }
 
     RenderStats stats;
+    stats.treeBytes = tree.bytes.size();
     // Keep a single cold-start cache across rays in top-to-bottom, left-to-right order.
     for (uint32_t y = 0; y < options.height; ++y) {
         for (uint32_t x = 0; x < options.width; ++x) {
@@ -318,6 +325,7 @@ RenderStats renderCompactLoop(const std::vector<CompactNode4>& encodedNodes, con
     const bool shaded = options.mode == Mode::Shaded;
     const Vec3 light = unit(camera.forward * -0.75 + camera.right * -0.50 + camera.up * 0.65);
     RenderStats stats;
+    stats.treeBytes = encodedNodes.size() * sizeof(CompactNode4) + packedLeaves.size();
     for (uint32_t y = 0; y < options.height; ++y) {
         for (uint32_t x = 0; x < options.width; ++x) {
             const Ray ray = camera.ray((x + 0.5) / options.width, (y + 0.5) / options.height);
@@ -357,7 +365,7 @@ RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Opt
     std::vector<unsigned char> packedLeaves;
     VertexPackingResult vertexLayout = VertexPackingResult::ExistingLayout;
 
-    if (options.layout == Layout::Sibling) {
+    if (options.layout == Layout::Sibling || options.layout == Layout::Prepared) {
         std::size_t siblingPairs = 0;
         std::size_t siblingGroups = 0;
         std::size_t filledTails = 0;
@@ -373,6 +381,9 @@ RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Opt
             throw std::runtime_error("sibling triangle buffer exceeds the 256 MiB leaf offset limit");
         }
     }
+    if (options.layout == Layout::Prepared && vertexLayout != VertexPackingResult::SiblingDictionary) {
+        throw std::runtime_error("prepared decoding requires a shared sibling vertex layout");
+    }
     if (vertexLayout == VertexPackingResult::ExistingLayout) {
         if (!packTriangleLeaves<DenseTriangle>(remappedNodes, triangleData, triangleBytes, packedLeaves, true)) {
             throw std::runtime_error("triangle leaf offsets exceed the compact dense layout range");
@@ -386,13 +397,6 @@ RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Opt
         }
     }
 
-    const std::size_t compactBytes = encodedNodes.size() * sizeof(CompactNode4) + packedLeaves.size();
-    const double pct = 100.0 * (1.0 - double(compactBytes) / double(tree.bytes.size()));
-    std::printf("Compacted BVH4 (%s): %.2f MiB vs %.2f MiB stock (-%.1f%%)\n",
-                options.layout == Layout::Sibling ? "sibling" : "compact",
-                double(compactBytes) / (1024.0 * 1024.0),
-                double(tree.bytes.size()) / (1024.0 * 1024.0), pct);
-
     std::vector<Triangle> triangles;
     if (options.mode == Mode::Shaded) {
         triangles = treeTriangles(tree);
@@ -400,6 +404,10 @@ RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Opt
     }
 
     if (vertexLayout == VertexPackingResult::SiblingDictionary) {
+        if (options.layout == Layout::Prepared) {
+            return renderCompactLoop<PreparedSiblingVertexTriangle>(
+                encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
+        }
         return renderCompactLoop<SiblingVertexTriangle>(encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
     }
     if (vertexLayout == VertexPackingResult::Dictionary) {
@@ -448,7 +456,7 @@ int main(int argc, char** argv) {
         if (!readTree(argv[1], tree, error)) throw std::runtime_error(std::string(argv[1]) + ": " + error);
 
         if (options.layout != Layout::Stock && tree.header().width != 4) {
-            throw std::invalid_argument("--layout compact|sibling requires a 4-wide BVH");
+            throw std::invalid_argument("--layout compact|sibling|prepared requires a 4-wide BVH");
         }
 
         const Camera camera = makeCamera(tree.header().sceneBox, options);
@@ -457,7 +465,20 @@ int main(int argc, char** argv) {
             ? renderCompact4(tree, camera, options, pixels)
             : (tree.header().width == 2 ? render<2>(tree, camera, options, pixels)
                                         : render<4>(tree, camera, options, pixels));
+        if (options.layout != Layout::Stock) {
+            const double change = 100.0 * (double(stats.treeBytes) / double(tree.bytes.size()) - 1.0);
+            const char* layout = options.layout == Layout::Prepared ? "prepared" :
+                                 options.layout == Layout::Sibling ? "sibling" : "compact";
+            std::printf("Compacted BVH4 (%s): %.2f MiB vs %.2f MiB stock (%+.1f%%)\n", layout,
+                        double(stats.treeBytes) / 1048576.0, double(tree.bytes.size()) / 1048576.0, change);
+        }
         writePpm(argv[2], options, pixels);
+        if (options.statsPath) {
+            std::ofstream out(*options.statsPath);
+            out << "{\"hits\": " << stats.hits << ", \"tree_bytes\": " << stats.treeBytes << "}\n";
+            out.close();
+            if (!out) throw std::runtime_error("cannot write " + *options.statsPath);
+        }
         std::printf("Wrote %s (%u x %u, %llu of %zu rays hit geometry)\n", argv[2], options.width, options.height,
                     static_cast<unsigned long long>(stats.hits), pixels.size());
         if (options.mode == Mode::CacheMisses) {

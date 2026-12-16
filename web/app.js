@@ -416,6 +416,7 @@
 
   function selectScene(index) {
     const entry = scenes[index];
+    sliderFrame.style.aspectRatio = `${entry.width} / ${entry.height}`;
     imgStock.src = entry.stockUrl;
     imgCompact.src = entry.compactUrl;
     imgDiff.src = entry.diffUrl;

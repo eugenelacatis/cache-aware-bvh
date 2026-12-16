@@ -98,6 +98,26 @@ The heatmaps run from dark navy at zero to pale yellow at `--scale-max`. Higher 
 
 The camera fits the scene bounds at the requested `--width` and `--height`. Set `--orbit AZIMUTH ELEVATION` in degrees to change the exterior view, with zero azimuth looking from +Z. Use `--interior` for scenes such as Sponza.
 
+### Verify stock and compact renders
+
+The [three-scene comparison](docs/plots/plot5_visual_quality_comparison.png) shows zero RGB mismatches across 6,220,800 pixels. Each 1920 × 1080 pair had zero maximum channel error, zero mean absolute error and infinite PSNR. The [web manifest](web/public/comparisons/manifest.json) records infinite PSNR as JSON `null`.
+
+| Scene and camera | Rays hitting geometry per view | Stock MiB | Prepared MiB | BVH size reduction |
+|---|---:|---:|---:|---:|
+| Stanford Dragon, default orbit | 322,801 | 58.34 | 31.33 | 46.3% |
+| Crytek Sponza, interior | 2,029,025 | 16.99 | 9.72 | 42.8% |
+| Lumberyard Bistro Exterior, 270° azimuth and 32° elevation | 360,134 | 181.37 | 102.10 | 43.7% |
+
+Each pair uses the same MSAH4 tree, camera rays and closest-hit shading on the CPU. The `prepared` layout uses conservative compact nodes and the benchmark's prepared sibling decoder. It requires a shared sibling dictionary. The storage comparison counts the stock tree file and the compact node and packed leaf buffers. DRAM traffic and traversal time require separate profiling. Exact pixel equality applies to these views and does not establish hit identity for every possible ray.
+
+After the build above, install NumPy and Matplotlib and place `dragon.obj`, `sponza.obj` and `bistro_exterior.obj` in `meshes/`. The script also accepts `bistro.obj` if the exterior filename is absent. Run the following command from the repository root.
+
+```sh
+./scripts/render_visual_comparison.sh build
+```
+
+The script rebuilds the trees, renders both layouts and checks for matching nonzero geometry hit counts and exact RGB equality before writing the report figure and [web assets](web/public/comparisons/). Black pixels in the 10× difference images mean all channels matched. Intermediate trees, PPMs and JSON statistics stay in `build/render_compare/`. Set `MESH_DIR` for another input directory or pass a different build directory as the first argument.
+
 ## Profiling
 
 Run the full matrix (`sah2`, `sah4`, `msah4`, and `mem4` tau sweep across scenes and ray types) with `./scripts/run_benchmarks.sh`. To profile one tree directly with Nsight Compute and a warm L2 cache (skipping the warm-up launch):

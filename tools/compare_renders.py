@@ -7,7 +7,7 @@ import argparse
 import json
 import math
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Iterable
 
@@ -28,6 +28,20 @@ class RenderMetrics:
     max_abs_error: int
     mae: float
     psnr_db: float | None  # None represents infinite PSNR (exact match)
+
+    stock_bytes: int | None = None
+    compact_bytes: int | None = None
+    hit_pixels: int | None = None
+
+
+def with_render_stats(metrics: RenderMetrics, stock: Path, compact: Path) -> RenderMetrics:
+    """Read the two sidecars produced by bvhrender --stats."""
+    a, b = (json.loads(path.with_suffix(".json").read_text()) for path in (stock, compact))
+    if not 0 < a["hits"] == b["hits"] <= metrics.total_pixels:
+        raise ValueError(f"{metrics.label} needs matching, nonzero geometry hit counts")
+    if min(a["tree_bytes"], b["tree_bytes"]) <= 0:
+        raise ValueError(f"{metrics.label} has an invalid BVH footprint")
+    return replace(metrics, stock_bytes=a["tree_bytes"], compact_bytes=b["tree_bytes"], hit_pixels=a["hits"])
 
 
 def read_ppm(path: Path) -> np.ndarray:
@@ -141,59 +155,34 @@ def write_comparison_figure(
     gain: int,
 ) -> None:
     rows = len(pairs)
-    fig, axes = plt.subplots(rows, 3, figsize=(13.8, 4.15 * rows), squeeze=False)
-    fig.patch.set_facecolor("white")
-
-    col_titles = [
-        "Stock MSAH4 (128 B Node4 + 48 B Tri)",
-        "Compact + Sibling Prepared (64 B Node4 + Indexed fp32)",
-        f"{gain}x Amplified Pixel Diff",
-    ]
-
-    for row_idx, (label, stock, compact, diff_amp, metrics) in enumerate(pairs):
-        imgs = [stock, compact, diff_amp]
-        for col_idx, img in enumerate(imgs):
-            ax = axes[row_idx, col_idx]
-            ax.imshow(img)
-            ax.set_xticks([])
-            ax.set_yticks([])
-            for spine in ax.spines.values():
-                spine.set_edgecolor("#CBD5E1")
-                spine.set_linewidth(1.0)
-            if row_idx == 0:
-                ax.set_title(col_titles[col_idx], fontsize=11.5, fontweight="bold", pad=8)
-            if col_idx == 0:
-                ax.set_ylabel(label, fontsize=11.5, fontweight="bold", labelpad=8)
-
-        psnr_txt = "inf dB (exact)" if metrics.psnr_db is None else f"{metrics.psnr_db:.2f} dB"
-        badge = (
-            f"Mismatched pixels: {metrics.mismatched_pixels:,} / {metrics.total_pixels:,} "
-            f"({metrics.mismatch_pct:.4f}%)\n"
-            f"Max channel error: {metrics.max_abs_error}  |  PSNR: {psnr_txt}"
-        )
-        badge_bg = "#ECFDF5" if metrics.mismatched_pixels == 0 else "#FEF2F2"
-        badge_fg = "#065F46" if metrics.mismatched_pixels == 0 else "#991B1B"
-        badge_ec = "#10B981" if metrics.mismatched_pixels == 0 else "#EF4444"
-        axes[row_idx, 2].text(
-            0.5,
-            0.06,
-            badge,
-            transform=axes[row_idx, 2].transAxes,
-            ha="center",
-            va="bottom",
-            fontsize=9.2,
-            fontweight="bold",
-            color=badge_fg,
-            bbox=dict(boxstyle="round,pad=0.38", facecolor=badge_bg, edgecolor=badge_ec, lw=1.0, alpha=0.94),
-        )
-
-    fig.suptitle(
-        "Visual Quality Verification: Conservative 8-Bit AABBs + Indexed fp32 Vertices Are Pixel-Lossless",
-        fontsize=13.5,
-        fontweight="bold",
-        y=0.99 if rows > 1 else 0.98,
-    )
-    fig.tight_layout(rect=[0, 0, 1, 0.94 if rows > 1 else 0.91])
+    height = 1.35 + 3.38 * rows
+    fig = plt.figure(figsize=(14, height), facecolor="white")
+    ink = "#15283B"
+    exact = all(m.mismatched_pixels == 0 for *_, m in pairs)
+    title = "Stock and compact renders match pixel for pixel" if exact else "Pixel differences between BVH layouts"
+    fig.text(.03, 1 - .4 / height, title, fontsize=20, weight="bold", color=ink)
+    fig.text(.03, 1 - .72 / height,
+             "Closest-hit shading with identical camera rays per pair. Black indicates zero error in all RGB channels.",
+             fontsize=11, color="#41566C")
+    columns = ("Stock MSAH4", "Compact + Sibling Prepared", f"{gain}× absolute RGB difference")
+    width = .306
+    for col, title in enumerate(columns):
+        fig.text(.03 + col * .317, 1 - 1.17 / height, title, weight="bold", fontsize=13, color=ink)
+    for row, (label, stock, compact, diff_amp, metrics) in enumerate(pairs):
+        bottom = 1 - (3.73 + row * 3.38) / height
+        for col, image in enumerate((stock, compact, diff_amp)):
+            ax = fig.add_axes([.03 + col * .317, bottom, width, 2.41 / height])
+            ax.imshow(image)
+            ax.set_axis_off()
+        y = bottom - .29 / height
+        fig.text(.03, y, f"{label}   ·   {metrics.width} × {metrics.height}", weight="bold", color=ink, fontsize=11)
+        if metrics.stock_bytes and metrics.compact_bytes:
+            saved = 100 * (1 - metrics.compact_bytes / metrics.stock_bytes)
+            fig.text(.347, y, f"BVH   {metrics.stock_bytes / 2**20:.2f} → {metrics.compact_bytes / 2**20:.2f} MiB"
+                     f"   ({-saved:+.1f}%)", color=ink, fontsize=11)
+        psnr = "∞" if metrics.psnr_db is None else f"{metrics.psnr_db:.2f} dB"
+        fig.text(.664, y, f"{metrics.mismatched_pixels:,} pixel mismatches   ·   PSNR {psnr}",
+                 fontsize=11, weight="bold", color="#00765D" if not metrics.mismatched_pixels else "#AD3025")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=300)
     plt.close(fig)
@@ -259,6 +248,8 @@ def run_cli(argv: Iterable[str] | None = None) -> int:
         action="store_true",
         help="Exit with non-zero status if any pixel differs",
     )
+    parser.add_argument("--render-stats", action="store_true",
+                        help="Read bvhrender JSON files next to each image and validate geometry hits")
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.gain < 1:
         parser.error("--gain must be >= 1")
@@ -270,6 +261,8 @@ def run_cli(argv: Iterable[str] | None = None) -> int:
         stock = load_image(stock_path)
         compact = load_image(compact_path)
         metrics, diff = compare_images(label, stock, compact)
+        if args.render_stats:
+            metrics = with_render_stats(metrics, stock_path, compact_path)
         diff_amp = amplified_diff_image(diff, args.gain)
         rendered.append((label, stock, compact, diff_amp, metrics))
         psnr_txt = "inf" if metrics.psnr_db is None else f"{metrics.psnr_db:.2f}"
@@ -282,13 +275,16 @@ def run_cli(argv: Iterable[str] | None = None) -> int:
         if metrics.mismatched_pixels > 0:
             any_mismatch = True
 
+    if args.require_lossless and any_mismatch:
+        return 1
+
     write_comparison_figure(rendered, args.out, args.gain)
     print(f"Wrote {args.out}")
     if args.web_dir is not None:
         manifest_path = export_web_assets(rendered, args.web_dir, args.gain)
         print(f"Wrote web assets and {manifest_path}")
 
-    return 1 if (args.require_lossless and any_mismatch) else 0
+    return 0
 
 
 if __name__ == "__main__":

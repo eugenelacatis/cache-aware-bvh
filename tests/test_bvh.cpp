@@ -817,6 +817,12 @@ static void testSiblingVertexTraversal() {
                                                                             scene, ray, actualProbe, actualStack);
         const Hit deferred = traverseWithStack<4, false, FastSiblingVertexTriangle>(
             nodes.data(), packed.data(), scene, ray, deferredProbe, deferredStack);
+        CountProbe preparedProbe;
+        LocalStack preparedStack;
+        const Hit prepared = traverseWithStack<4, false, PreparedSiblingVertexTriangle>(
+            nodes.data(), packed.data(), scene, ray, preparedProbe, preparedStack);
+        CHECK(prepared.triId == expected.triId && prepared.t == expected.t,
+              "prepared decoding changed the closest hit for ray %zu", i);
         CHECK(expected.triId == ids[i] && actual.triId == expected.triId && actual.t == expected.t,
               "shared vertex lookup changed the closest hit for ray %zu", i);
         CHECK(actualProbe.stats.trianglesTested == expectedProbe.stats.trianglesTested,

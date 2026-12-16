@@ -1,0 +1,36 @@
+A0 with sector counts from each tree's 1M-ray trace vs measured DRAM, bounce/closest
+
+rtx2070s (L2 4 MiB)
+  scene           rho(12) msah4 pred     meas meas/pred  pred range over trees
+  bistro            +0.67     1992.7   4043.0      2.03     1975.8-   2413.6
+  dragon            +0.81      561.4   1265.8      2.25      557.9-    737.6
+  dragon_2x2x2      +0.73     1165.8   2021.9      1.73     1165.8-   1483.9
+  sponza            +0.92      247.0    882.7      3.57      246.7-    380.7
+  sponza_2x2x1      +0.96      533.4   1223.3      2.29      533.4-    753.7
+  sponza_large      +0.85      802.7   1568.7      1.95      802.0-   1083.9
+  t8_large          +0.60       14.1    293.9     20.89       14.0-     34.8
+  t8_small            n/a        0.0     82.0       inf        0.0-      0.0
+
+rtx5070 (L2 48 MiB)
+  scene           rho(12) msah4 pred     meas meas/pred  pred range over trees
+  dragon            -0.16        7.5    272.8     36.33        4.4-     29.6
+  dragon_2x2x2      +0.69      470.8    937.5      1.99      470.6-    702.4
+  sponza              n/a        0.0     60.2       inf        0.0-      0.0
+  sponza_2x2x1      +0.73       20.0    292.5     14.61       19.9-     45.5
+  sponza_large      +0.76      260.5    645.3      2.48      260.5-    414.7
+  t8_large            n/a        0.0     48.5       inf        0.0-      0.0
+  t8_small            n/a        0.0     34.8       inf        0.0-      0.0
+
+rtx5070 dragon per tree (pred, meas):
+  mem4_meas_0.003      4.4   340.6
+  mem4_meas_0.01       4.4   327.9
+  mem4_meas_0.001      4.4   344.0
+  mem4_sa_0.0003       7.5   270.5
+  mem4_sa_0.03         7.5   280.6
+  mem4_sa_0.003        7.5   285.7
+  msah4                7.5   272.8
+  mem4_sa_0.01         7.5   282.6
+  mem4_sa_0.1          7.5   275.6
+  mem4_sa_0.001        7.5   287.9
+  sah4                16.6   292.0
+  sah2                29.6   336.1

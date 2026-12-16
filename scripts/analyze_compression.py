@@ -65,7 +65,9 @@ def summarize(rows, scene, repeats, counters):
         if profile:
             if any(profile[k] != row[k] for k in ("scene", "tree_sha256", "rays_sha256")):
                 raise ValueError(f"Profile inputs differ for {scene}/{tree}/{layout}")
-            if not 0 < float(profile["dram_B_per_ray"]) < float("inf"):
+            total = int(profile["dram__bytes_read.sum"])
+            if (total <= 0 or total != 32 * int(profile["dram__sectors_read.sum"]) or
+                    total / int(row["rays"]) != float(profile["dram_B_per_ray"])):
                 raise ValueError("Invalid DRAM result")
         baselines = ["stock", "grouped", "direct"]
         if layout == "prepared" and tree != "msah4":
@@ -82,13 +84,15 @@ def summarize(rows, scene, repeats, counters):
                        size_pct=100 * (int(row["tree_bytes"]) / int(base["tree_bytes"]) - 1),
                        time_pct=median(delta), min_pct=min(delta), max_pct=max(delta),
                        wins=sum(d < 0 for d in delta), repeats=repeats,
-                       dram_B_per_ray=profile["dram_B_per_ray"] if profile else "")
+                       dram_B_per_ray=float(profile["dram_B_per_ray"]) if profile else "",
+                       dram_pct=100 * (float(profile["dram_B_per_ray"]) /
+                                       float(profiles[base_tree, base_layout]["dram_B_per_ray"]) - 1) if profile else "")
 
 
 def plot(table, out, gpu):
     fig, axes = plt.subplots(1, 3, figsize=(14, 6.6), sharey=True)
     fig.subplots_adjust(left=.17, right=.985, bottom=.18, top=.76, wspace=.12)
-    fig.text(.025, .925, "How much storage and traversal time does each layout save?",
+    fig.text(.025, .925, "How much does each BVH layout save?",
              weight="bold", size=18, color="#162B40")
     fig.text(.025, .865, f"{gpu}    /    One million bounce rays    /    Same MSAH4 tree within each scene",
              color="#40546B", size=12)
@@ -97,11 +101,14 @@ def plot(table, out, gpu):
         for y, layout in enumerate(order):
             r = table[scene, "msah4", layout, "stock"]
             ax.barh(y, -r["size_pct"], height=.57, color="#B7D9E7", label="BVH storage" if not y else None)
+            if r["dram_pct"] != "":
+                ax.scatter(-r["dram_pct"], y, marker="D", s=40, edgecolor="white", color="#006969",
+                           zorder=4, label="DRAM bytes per ray" if not y else None)
             ax.plot([-r["min_pct"], -r["max_pct"]], [y, y], color="#A63F00", lw=2)
             ax.scatter(-r["time_pct"], y, color="#BF4800", s=46, zorder=3,
                        label="Kernel time" if not y else None)
         ax.set_title(scene.title(), weight="bold", pad=9)
-        ax.set_xlim(-12, 52)
+        ax.set_xlim(-12, 68)
         ax.xaxis.set_major_formatter(PercentFormatter(decimals=0))
         ax.set_yticks(range(len(order)), [NAMES[k] for k in order])
         ax.tick_params(length=0, pad=6)
@@ -110,9 +117,9 @@ def plot(table, out, gpu):
         ax.grid(axis="x", color="#E5EBF1")
         ax.spines[:].set_visible(False)
     axes[0].invert_yaxis()
-    fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=2, frameon=False,
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=3, frameon=False,
                bbox_to_anchor=(.55, .062))
-    fig.text(.55, .037, "Positive values mean savings versus stock. Dots show median paired savings and lines span the passes.",
+    fig.text(.55, .037, "Positive values mean savings versus stock. Circles show median time savings and lines span the passes.",
              ha="center", color="#40546B", size=10)
     fig.savefig(out / "compression_tradeoffs.png", dpi=220)
     plt.close(fig)

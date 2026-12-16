@@ -120,7 +120,7 @@ The script rebuilds the trees, renders both layouts and checks for matching nonz
 
 ### Compression and traversal study
 
-The [matched experiment](docs/plots/compression_study.md) compares SAH4, MSAH4 and Mem4 on the same input geometry and rays. On the RTX 5070, Sibling Direct saved 42.8–46.3% of MSAH4 storage and 14.4–15.9% of kernel time versus stock. A tighter register cap slowed all nine paired trials. The study separates earlier Nsight results from the new timing sweep.
+The [matched experiment](docs/plots/compression_study.md) compares SAH4, MSAH4 and Mem4 on the same input geometry and rays. On the RTX 5070, Sibling Direct saved 42.8–46.3% of MSAH4 storage and 14.4–15.9% of kernel time versus stock. A tighter register cap slowed all nine paired trials. Matched Nsight captures showed 19.2–61.2% fewer DRAM bytes per ray for Direct versus stock. The earlier RTX 2070 Super measurements favored conventional child ordering.
 
 Run `python3 scripts/analyze_compression.py` to regenerate the [layout chart](docs/plots/compression_tradeoffs.png), [collapse chart](docs/plots/compression_collapse.png) and [paired results](docs/plots/compression_summary.csv) from archived data.
 

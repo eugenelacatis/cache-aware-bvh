@@ -111,3 +111,19 @@ def test_paired_changes_use_each_pass_baseline():
     assert direct["wins"] == 2 and direct["time_pct"] == pytest.approx(-20)
     assert direct["min_pct"] == pytest.approx(-60) and direct["max_pct"] == pytest.approx(50)
     assert direct["dram_B_per_ray"] == ""
+
+
+@pytest.mark.parametrize("field", ["tree_sha256", "rays_sha256", "dram__bytes_read.sum",
+                                  "dram__sectors_read.sum", "dram_B_per_ray"])
+def test_profile_consistency(field):
+    import analyze_compression as analysis
+
+    folder = Path(__file__).resolve().parents[1] / "docs/data/compression16/dragon"
+    timings = analysis.read(folder / "timings.csv")
+    counters = analysis.read(folder / "profile.csv")
+    rows = list(analysis.summarize(timings, "dragon", 3, counters))
+    direct = next(r for r in rows if (r["tree"], r["layout"], r["baseline"]) == ("msah4", "direct", "stock"))
+    assert direct["dram_pct"] == pytest.approx(-59.38, abs=.01)
+    counters[0][field] = "1"
+    with pytest.raises(ValueError):
+        list(analysis.summarize(timings, "dragon", 3, counters))

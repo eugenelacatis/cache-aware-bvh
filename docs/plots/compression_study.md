@@ -12,13 +12,25 @@ Each row compares the same MSAH4 tree before and after compression. Times are me
 | Sponza | 16.99 → 9.72 | 42.8% | 6.639 → 5.674 | 14.5% [13.1, 14.9] | 12.3% |
 | Bistro Exterior | 181.37 → 102.10 | 43.7% | 17.160 → 14.430 | 15.9% [15.4, 16.0] | 10.0% |
 
-![Storage and traversal savings against the same stock tree](compression_tradeoffs.png)
+![Storage, DRAM and traversal savings against the same stock tree](compression_tradeoffs.png)
 
 **Where storage goes.** Compact nodes alone saved 12.9–13.8% of the whole BVH. Adding dense grouped leaves brought cumulative savings to 27.0–28.8%. Sharing indexed FP32 vertices brought them to 42.8–46.3%. The four shared layouts with default packing use identical byte counts. Changing their traversal order or decoder affects execution time without changing the representation.
 
 **Why the smallest layout can still be slow.** On Bistro, basic sharing used 102.10 MiB but took 2.7% longer than stock. Prepared reused the ray direction bound, bringing time to within 0.1% of stock in the median. Direct then reduced time by 15.9% relative to Prepared. On Dragon, Prepared was 3.3% slower than Grouped, while on Sponza it was 2.0% faster. The shared layouts tested the same number of triangles per ray to the logged precision. Differences in decoding and scheduling are plausible contributors. These measurements cannot separate their individual hardware costs.
 
 Conservative boxes also have a measurable cost. On Sponza, compact nodes increased mean box visits from 82.39 to 83.48 and triangle tests from 9.21 to 9.66 per ray. The compact node kernel still saved 3.8% in time. Outward rounding can admit extra work while preserving the closest image surface.
+
+## How much data actually reached DRAM?
+
+The 51 matched Nsight Compute captures measure one warmed kernel launch per configuration. Each capture uses the same tree and bounce-ray hashes as its timing runs. DRAM bytes agree with sector counts times 32 for every capture. Time measurements come from the separate unprofiled passes.
+
+| MSAH4 scene | Stock B/ray | Grouped B/ray | Prepared B/ray | Direct B/ray | Direct DRAM savings | Direct time savings |
+|---|---:|---:|---:|---:|---:|---:|
+| Dragon | 167.34 | 99.06 | 75.78 | 67.97 | 59.4% | 14.4% |
+| Sponza | 63.06 | 64.14 | 43.57 | 50.95 | 19.2% | 14.5% |
+| Bistro Exterior | 751.99 | 437.38 | 306.55 | 291.50 | 61.2% | 15.9% |
+
+**Sponza illustrates the trade-off.** Direct read 16.9% more bytes per ray than Prepared yet took 10.7% less time. Stock Sponza occupies just 17 MiB against 48 MiB of L2. Its lower baseline traffic leaves less room for improvement. Cache capacity alone cannot explain these measurements. The raw Sponza Grouped L2 hit counter reported 100.21%, outside its valid range. We excluded that rate from interpretation and preserved the raw record. Small traffic differences merit repeated profiles.
 
 ## Can we improve on Direct?
 
@@ -38,9 +50,9 @@ The 64-register kernel lost all nine comparisons to Direct and saved no BVH stor
 
 All three builders start from a single binary SAH tree per scene, use a leaf cap of eight for collapse and retain the builder's ordering. Mem4 uses surface-area probabilities and τ = 0.1. With Direct, Mem4 changed time by −0.6% on Dragon, +0.6% on Sponza and −1.8% on Bistro versus MSAH4. Only Bistro improved in all three passes. Mem4 and MSAH4 had nearly identical storage. SAH4 with Direct used 13.0–19.1% more storage than MSAH4 with Direct.
 
-The representation and child order had the larger consistent effect here. One τ and three workloads cannot establish a universal winner or validate the cache model against fresh DRAM counters.
+The representation and child order had the larger consistent effect here. With Direct, Mem4 changed DRAM reads by +9.1% on Dragon, −0.8% on Sponza and −1.7% on Bistro relative to MSAH4. Only Bistro showed both lower measured traffic and lower time in every paired pass. One τ and three workloads cannot establish a universal winner.
 
-## What the existing hardware counters establish
+## How the earlier Turing and Blackwell experiments compare
 
 These are **earlier** [Turing flag measurements](../rtx2070s_wsl_findings.md) and [Blackwell Track 2 results](track2_analysis.md) on tuned trees. Each cell compares Prepared → Direct within the same experiment. The new sweep above uses independently built trees and the corrected box test. No historical counter is assigned to a new timing.
 
@@ -53,7 +65,7 @@ These are **earlier** [Turing flag measurements](../rtx2070s_wsl_findings.md) an
 
 Direct reduced reads in all four pairs, yet took 23.5–24.0% longer on Turing. For older GPUs, test Prepared against Grouped first. In the Turing flag experiment Prepared saved about 22–25% storage versus Grouped but took 0.4–2.0% more time. A strict time budget can favor Grouped. Hardware, clock behavior and software environments differ across these runs.
 
-Fresh Nsight Compute access was denied by the NVIDIA driver on this machine. The [summary](compression_summary.csv) leaves uncaptured DRAM fields empty. It reports storage of the GPU tree buffers, excluding rays, hits, host copies, temporary packing buffers and shading data. Timings exclude building, packing, uploads and verification.
+The [paired summary](compression_summary.csv) reports storage of the GPU tree buffers, excluding rays, hits, host copies, temporary packing buffers and shading data. Timings exclude building, packing, uploads and verification.
 
 ## Correctness and reproducibility
 

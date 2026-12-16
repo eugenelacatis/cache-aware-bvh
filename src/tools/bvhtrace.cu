@@ -67,8 +67,8 @@ __global__ void bvhTraceKernel(const Node* __restrict__ nodes,
     }
 }
 
-template <bool AllHit, int Block, int Slots>
-__global__ __maxnreg__(72) void bvhTraceKernelDirect(const CompactNode4* __restrict__ nodes,
+template <bool AllHit, int Block, int Slots, int Registers = 72>
+__global__ __maxnreg__(Registers) void bvhTraceKernelDirect(const CompactNode4* __restrict__ nodes,
                                                     const unsigned char* __restrict__ triSection, Box sceneBox,
                                                     const Ray* __restrict__ rays, uint32_t rayCount,
                                                     Hit* __restrict__ hits) {
@@ -127,6 +127,8 @@ void printUsage(const char* prog) {
                  "  --grouped-dense-triangles  Group 40-byte leaves in sector-aligned windows (experimental)\n"
                  "  --vertex-reuse        Reuse exact vertices within grouped leaves (experimental)\n"
                  "  --sibling-vertex-reuse  Store a shared vertex table for individually culled sibling leaves\n"
+                 "  --sibling-min-saving <N>  Minimum bytes saved per new shared block (default: 1)\n"
+                 "  --direct-64-registers  Test a 64-register cap with sibling direct ordering\n"
                  "  --sibling-indexed-only  Share tables only between leaves already individually indexed\n"
                  "  --sibling-fast-decode  Fetch the winning triangle ID once per indexed leaf\n"
                  "  --sibling-prepared-decode  Reuse the ray-direction bound in the fast sibling decoder\n"
@@ -165,7 +167,8 @@ const char* rayKindStr(uint32_t k) {
 }
 
 template <int W, class Node = typename NodeOf<W>::type, class Record = Triangle,
-          int Block = kTraceBlock, int Slots = kTraceShortStack, bool LazyOnly = false, class ChildOrder = GpuChildOrder<W>>
+          int Block = kTraceBlock, int Slots = kTraceShortStack, bool LazyOnly = false, class ChildOrder = GpuChildOrder<W>,
+          int Registers = 72>
 void launchTrace(const unsigned char* dTree, const TreeHeader& h, const Ray* dRays, uint32_t rayCount, Hit* dHits,
                  bool allHit, bool lazyStack, cudaStream_t stream) {
     const uint32_t grid = (rayCount + Block - 1) / Block;
@@ -174,7 +177,7 @@ void launchTrace(const unsigned char* dTree, const TreeHeader& h, const Ray* dRa
     auto launch = [&](auto mode) {
         constexpr bool AllHit = decltype(mode)::value;
         if constexpr (std::is_same_v<ChildOrder, DirectChildOrder4>) {
-            bvhTraceKernelDirect<AllHit, Block, Slots><<<grid, Block, 0, stream>>>(
+            bvhTraceKernelDirect<AllHit, Block, Slots, Registers><<<grid, Block, 0, stream>>>(
                 dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
         } else if (LazyOnly || lazyStack) {
             bvhTraceKernel<W, AllHit, Record, true, Block, Slots, ChildOrder><<<grid, Block, 0, stream>>>(
@@ -267,6 +270,8 @@ int main(int argc, char** argv) {
     bool siblingFillTails = false;
     bool siblingLaunchRequested = false;
     uint32_t siblingMaxLeaves = 2;
+    uint32_t siblingMinSaving = 1;
+    bool direct64 = false;
     int siblingBlock = kTraceBlock;
     int siblingStack = kTraceShortStack;
     uint32_t persistLeafKiB = 0, persistNodeKiB = 0;
@@ -344,6 +349,16 @@ int main(int argc, char** argv) {
                 return EXIT_FAILURE;
             }
             siblingLaunchRequested = true;
+        } else if (arg == "--direct-64-registers") {
+            direct64 = true;
+        } else if (arg == "--sibling-min-saving") {
+            const char* value = needVal(arg.c_str());
+            const char* end = value + std::strlen(value);
+            const auto [last, error] = std::from_chars(value, end, siblingMinSaving);
+            if (error != std::errc{} || last != end || !siblingMinSaving) {
+                std::fprintf(stderr, "--sibling-min-saving expects a positive byte count\n");
+                return EXIT_FAILURE;
+            }
         } else if (arg == "--sibling-fill-tails") {
             siblingFillTails = true;
         } else if (arg == "--sibling-max-leaves") {
@@ -408,6 +423,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--sibling-register-child-order requires --sibling-prepared-decode\n");
         return EXIT_FAILURE;
     }
+    if (direct64 && !siblingDirectChildOrder) {
+        std::fprintf(stderr, "--direct-64-registers requires --sibling-direct-child-order\n");
+        return EXIT_FAILURE;
+    }
     if (siblingDirectChildOrder && !siblingPreparedDecode) {
         std::fprintf(stderr, "--sibling-direct-child-order requires --sibling-prepared-decode\n");
         return EXIT_FAILURE;
@@ -424,8 +443,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "unsupported sibling launch pair %d/%d (threads/stack slots)\n", siblingBlock, siblingStack);
         return EXIT_FAILURE;
     }
-    if ((siblingFillTails || siblingMaxLeaves > 2) && !siblingVertexReuse) {
-        std::fprintf(stderr, "larger sibling groups and tail filling require --sibling-vertex-reuse\n");
+    if ((siblingFillTails || siblingMaxLeaves > 2 || siblingMinSaving > 1) && !siblingVertexReuse) {
+        std::fprintf(stderr, "sibling packing options require --sibling-vertex-reuse\n");
         return EXIT_FAILURE;
     }
     if ((vertexReuse || siblingVertexReuse) && !(compactNodes && groupedDenseTriangles && lazyStack)) {
@@ -484,7 +503,7 @@ int main(int argc, char** argv) {
                 vertexLayout = packSiblingVertexLeaves(remappedNodes, triangleData, triangleBytes,
                                                        &packedLeaves, &siblingPairs, siblingIndexedOnly,
                                                        siblingMaxLeaves, &siblingGroups,
-                                                       siblingFillTails ? &filledTails : nullptr);
+                                                       siblingFillTails ? &filledTails : nullptr, siblingMinSaving);
             }
             if (vertexLayout == VertexPackingResult::ExistingLayout && (vertexReuse || siblingVertexReuse)) {
                 vertexLayout = packVertexDictionaryLeaves(remappedNodes, triangleData, triangleBytes, &packedLeaves);
@@ -583,7 +602,10 @@ int main(int argc, char** argv) {
     }
 
     auto trace = [&] {
-        if (siblingDirectChildOrder)
+        if (direct64)
+            launchTrace<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true,
+                        DirectChildOrder4, 64>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
+        else if (siblingDirectChildOrder)
             launchTrace<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true,
                         DirectChildOrder4>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
         else if (siblingRegisterChildOrder)

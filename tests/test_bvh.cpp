@@ -783,6 +783,11 @@ static void testSiblingVertexTraversal() {
         CHECK(false, "the two edge-sharing leaves should share one dictionary");
         return;
     }
+    std::vector<Node4> selective{root};
+    std::vector<unsigned char> filtered;
+    CHECK(packSiblingVertexLeaves(selective, source.data(), source.size(), &filtered, nullptr,
+                                  false, 4, nullptr, nullptr, 32) == VertexPackingResult::ExistingLayout,
+          "a 16-byte saving should not meet a 32-byte packing threshold");
     std::vector<Node4> denseNodes{root};
     std::vector<unsigned char> dense;
     CHECK(packTriangleLeaves<DenseTriangle>(denseNodes, source.data(), source.size(), dense, true) &&

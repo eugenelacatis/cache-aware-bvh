@@ -24,6 +24,19 @@ For each workload (ray_kind, mode) in the data, three kinds of PNG are written:
       ray over all trees, with the Spearman rank correlation. The correlations
       are also printed.
 
+emem_sectors is logged at each tree's own tau (0.01 for sah2/sah4/msah4, the
+build tau for mem4), so trees of one scene are not scored on the same terms.
+With --trees-dir DIR (e.g. build/bench_work) the fidelity plot instead scores
+every tree at its GPU's L2 size: the l2_bytes // 32 highest-P sectors stay
+cached (policy A0) and every other sector costs P * 32 bytes per ray. Trees
+are read from DIR/<scene>_<suffix>.bvh as scripts/run_benchmarks.sh names them;
+a tree with no file there is left out of the plot.
+
+P stored in a tree is a surface-area estimate or a count from a small ray
+sample, so --traces-dir DIR instead counts each sector's accesses in
+DIR/<scene>_<suffix>.trace, a tracedump of that tree on the benchmark's own
+rays, and applies the same A0 rule to those counts.
+
 Trees are joined across the CSVs on a shared tree_tag: kind for everything but
 mem4, and mem4_<sa|meas>_<tau:g> for mem4 (meas when p_source is "measured").
 """
@@ -41,6 +54,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cabvh  # noqa: E402
+import lru_sim  # noqa: E402
 
 CSV_NAMES = ("tree_metrics.csv", "gpu_timing.csv", "ncu_metrics.csv")
 DRAM_METRIC = "dram__bytes_read.sum"
@@ -137,6 +154,7 @@ class Gpu:
                 "dram_per_ray": total / rays if rays > 0 else math.nan,
                 "pred_bytes": emem.get((scene, tag), math.nan) * SECTOR,
                 "size_ratio": tree_bytes / l2 if l2 > 0 else math.nan,
+                "l2_bytes": l2,
             })
 
     def select(self, scene=None, workload=None, family=None):
@@ -144,6 +162,79 @@ class Gpu:
                 if (scene is None or p["scene"] == scene)
                 and (workload is None or (p["ray_kind"], p["mode"]) == workload)
                 and (family is None or p["family"] == family)]
+
+
+# ---- Prediction at a GPU's L2 size --------------------------------------------
+
+def tree_file_suffix(tag):
+    """The <suffix> of <scene>_<suffix>.bvh that scripts/run_benchmarks.sh writes for a tree_tag."""
+    family, tau = parse_tag(tag)
+    if family == "mem4_sa":
+        return f"mem4_{tau:g}"
+    if family == "mem4_meas":
+        return f"mem4_meas_{tau:g}"
+    return tag
+
+
+def sector_items(tree):
+    """(P, sectors) of every internal node and non-empty leaf: the terms lru_sim.emem sums."""
+    nodes = tree.nodes
+    child, p = nodes["child"], nodes["p"].astype(np.float64)
+    used = ~cabvh.is_empty(child)
+    incoming = np.full(len(nodes), np.nan)
+    incoming[0] = float(tree.header["rootP"])
+    pi, ps = np.nonzero(used & ~cabvh.is_leaf(child))
+    incoming[child[pi, ps].astype(np.int64)] = p[pi, ps]
+    node_sectors = np.full(len(nodes), int(tree.header["nodeBytes"]) // SECTOR, dtype=np.float64)
+    leaf = used & cabvh.is_leaf(child)
+    leaf_sectors = cabvh.leaf_sectors(cabvh.leaf_count(child[leaf])).astype(np.float64)
+    return np.concatenate([incoming, p[leaf]]), np.concatenate([node_sectors, leaf_sectors])
+
+
+def a0_bytes_per_ray(P, sectors, l2_bytes):
+    """Predicted DRAM bytes per ray when the l2_bytes // 32 highest-P sectors stay cached (A0)
+    and every other sector is fetched with probability P per ray (independent-ray model)."""
+    order = np.argsort(-P, kind="mergesort")
+    P, sectors = P[order], sectors[order]
+    before = np.cumsum(sectors) - sectors
+    uncached = np.clip(before + sectors - l2_bytes // SECTOR, 0.0, sectors)
+    return float((P * uncached).sum()) * SECTOR
+
+
+def tree_model(path):
+    """A0 bytes per ray as a function of L2 bytes, with P as stored in the tree."""
+    P, sectors = sector_items(cabvh.read_tree(path))
+    return lambda l2: a0_bytes_per_ray(P, sectors, l2)
+
+
+def trace_model(path):
+    """A0 bytes per ray as a function of L2 bytes, with P counted from a trace of the tree."""
+    trace = cabvh.read_trace(path)
+    a0 = lru_sim.A0(trace.events["firstSector"], trace.events["sectorCount"])
+    rays = int(trace.header["rayCount"])
+    return lambda l2: a0.misses(l2 // SECTOR) * SECTOR / rays
+
+
+def score_at_l2(gpus, directory, ext=".bvh", model=tree_model):
+    """Set every point's pred_bytes to the A0 prediction at its GPU's L2 size, reading each
+    <scene>_<suffix><ext> once from directory. Points without a file get NaN. Returns how many were missing."""
+    l2_sizes = defaultdict(set)
+    for g in gpus:
+        for p in g.points:
+            l2_sizes[(p["scene"], p["tag"])].add(p["l2_bytes"])
+    scored, missing = {}, 0
+    for (scene, tag), sizes in sorted(l2_sizes.items()):
+        path = Path(directory) / f"{scene}_{tree_file_suffix(tag)}{ext}"
+        if not path.is_file():
+            missing += 1
+            continue
+        predict = model(path)
+        for l2 in sizes:
+            scored[(scene, tag, l2)] = predict(int(l2))
+    for g in gpus:
+        for p in g.points:
+            p["pred_bytes"] = scored.get((p["scene"], p["tag"], p["l2_bytes"]), math.nan)
+    return missing
 
 
 # ---- Statistics -------------------------------------------------------------
@@ -282,7 +373,7 @@ def plot_scaling(gpus, workload, out_dir):
     return save(fig, Path(out_dir) / f"scaling_{workload[0]}_{workload[1]}.png", bottom)
 
 
-def plot_fidelity(gpu, workload, out_dir):
+def plot_fidelity(gpu, workload, out_dir, at_l2=None):
     """Predicted vs measured bytes per ray, one panel per scene. Returns (path, {scene: rho})."""
     by_scene = defaultdict(list)
     for p in gpu.select(workload=workload):
@@ -308,7 +399,8 @@ def plot_fidelity(gpu, workload, out_dir):
         ax.annotate(f"Spearman rho = {rho:.2f}  (n={len(pts)})" if not math.isnan(rho)
                     else f"Spearman rho n/a  (n={len(pts)})",
                     xy=(0.04, 0.95), xycoords="axes fraction", va="top", fontsize=9)
-        ax.set_xlabel("predicted E_mem x 32 B per ray")
+        ax.set_xlabel(f"predicted B/ray, {pts[0]['l2_bytes'] / 2**20:g} MiB L2 cached (A0, {at_l2})" if at_l2
+                      else "predicted E_mem x 32 B per ray")
         ax.set_ylabel("measured DRAM bytes per ray")
         ax.grid(alpha=0.3)
         ax.legend(fontsize=7, loc="lower right")
@@ -331,6 +423,11 @@ def main(argv=None):
     ap.add_argument("--out-dir", default="results/plots")
     ap.add_argument("--ray-kind", help="only plot this ray kind (isotropic, camera, bounce)")
     ap.add_argument("--mode", help="only plot this mode (closest, all)")
+    scoring = ap.add_mutually_exclusive_group()
+    scoring.add_argument("--trees-dir", help="score the fidelity plot at each GPU's L2 size from the .bvh files "
+                                             "here (e.g. build/bench_work) instead of the logged emem_sectors")
+    scoring.add_argument("--traces-dir", help="score the fidelity plot at each GPU's L2 size from sector counts "
+                                              "in the .trace files here (tracedumps of the benchmark rays)")
     args = ap.parse_args(argv)
 
     results = Path(args.results_dir)
@@ -349,6 +446,12 @@ def main(argv=None):
             print(f"note: {g.name}: ncu_metrics.csv has no {DRAM_METRIC} rows; DRAM panels and "
                   "the fidelity plot will be empty")
     gpus = [g for g in gpus if g.points]
+    if args.trees_dir or args.traces_dir:
+        directory, ext, model = ((args.trees_dir, ".bvh", tree_model) if args.trees_dir
+                                 else (args.traces_dir, ".trace", trace_model))
+        missing = score_at_l2(gpus, directory, ext, model)
+        if missing:
+            print(f"note: {missing} trees have no {ext} file in {directory} and are left out of the fidelity plots")
 
     workloads = sorted({(p["ray_kind"], p["mode"]) for g in gpus for p in g.points
                         if (args.ray_kind in (None, p["ray_kind"])) and (args.mode in (None, p["mode"]))})
@@ -361,7 +464,8 @@ def main(argv=None):
             written.append(plot_tau_sweep(gpus, scene, workload, out_dir))
         written.append(plot_scaling(gpus, workload, out_dir))
         for gpu in gpus:
-            path, rhos = plot_fidelity(gpu, workload, out_dir)
+            path, rhos = plot_fidelity(gpu, workload, out_dir,
+                                       at_l2="trace counts" if args.traces_dir else "tree P" if args.trees_dir else None)
             written.append(path)
             for scene, rho in sorted(rhos.items()):
                 print(f"spearman  {gpu.name}  {workload[0]}/{workload[1]}  {scene}: "

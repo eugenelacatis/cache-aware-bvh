@@ -367,8 +367,10 @@ def plot4_collapse_vs_representation() -> None:
         stock_t = meth[(s, "stock_msah4")]["ms"]
         cmp_d = meth[(s, "compact_grouped")]["dram"]
         cmp_t = meth[(s, "compact_grouped")]["ms"]
-        sib_d = ab[(s, "sibling_prepared")]["dram"]
-        sib_t = ab[(s, "sibling_prepared")]["ms"]
+        # Prefer Sibling Prepared from the same run as stock; older runs only have it in the ablation.
+        sib = meth.get((s, "sibling_prepared")) or ab[(s, "sibling_prepared")]
+        sib_d = sib["dram"]
+        sib_t = sib["ms"]
 
         dram_red[s] = [
             (1.0 - msah4_d / sah4_d) * 100.0,

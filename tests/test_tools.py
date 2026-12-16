@@ -540,6 +540,55 @@ def test_csvs_join_on_tree_tag(tmp_path):
     assert p["dram_per_ray"] == pytest.approx(31 * 3.0 * 32, rel=0.05)   # Mbyte unit converted, per ray
 
 
+def test_a0_bytes_per_ray_pins_the_hottest_sectors(tmp_path):
+    # sample_spec items by P: root 1.0 x2, node 1 0.5 x2, leaf 0.4 x2, leaf 0.25 x5, leaf 0.1 x3 sectors
+    tree = cabvh.read_tree(write_tree(tmp_path / "t.bvh", build_tree(sample_spec())))
+    P, sectors = plot_results.sector_items(tree)
+    assert sectors.sum() == 14
+    a0 = lambda l2: plot_results.a0_bytes_per_ray(P, sectors, l2)  # noqa: E731
+    assert a0(0) == pytest.approx(lru_sim.emem(tree, 2.0) * 32)   # nothing cached = E_mem with tau above every P
+    assert a0(0) == pytest.approx(5.35 * 32)
+    assert a0(4 * 32) == pytest.approx(2.35 * 32)                  # root and node 1 cached
+    assert a0(5 * 32) == pytest.approx(1.95 * 32)                  # plus half of the P = 0.4 leaf
+    assert a0(14 * 32) == pytest.approx(0.0)                       # whole tree fits
+
+
+def test_score_at_l2_uses_each_gpus_l2_and_skips_missing_trees(tmp_path):
+    trees = tmp_path / "trees"
+    trees.mkdir()
+    write_tree(trees / "scene_a_sah2.bvh", build_tree(sample_spec()))
+    write_tree(trees / "scene_b_mem4_meas_0.01.bvh", build_tree(sample_spec()))
+    small = plot_results.Gpu(write_mock_gpu(tmp_path / "r", "small", 4 * 32))
+    big = plot_results.Gpu(write_mock_gpu(tmp_path / "r", "big", 14 * 32))
+    assert plot_results.score_at_l2([small, big], trees) == len(MOCK_SCENES) * len(MOCK_TREES) - 2
+
+    def pred(gpu, scene, tag):
+        return next(p["pred_bytes"] for p in gpu.points
+                    if (p["scene"], p["tag"], p["ray_kind"]) == (scene, tag, "bounce"))
+    assert pred(small, "scene_a", "sah2") == pytest.approx(2.35 * 32)
+    assert pred(small, "scene_b", "mem4_meas_0.01") == pytest.approx(2.35 * 32)
+    assert pred(big, "scene_a", "sah2") == pytest.approx(0.0)
+    assert math.isnan(pred(small, "scene_a", "msah4"))
+
+
+def test_score_at_l2_from_trace_counts(tmp_path):
+    # 4 rays all read sectors 0-1 and ray 0 also reads sector 10: counts 4, 4, 1 (9 accesses)
+    traces = tmp_path / "traces"
+    traces.mkdir()
+    events = [(0, 0, 2, cabvh.NODE), (0, 10, 1, cabvh.TRI_BLOCK)] + [(r, 0, 2, cabvh.NODE) for r in (1, 2, 3)]
+    write_trace(traces / "scene_a_sah2.trace", events, rays=4)
+    one = plot_results.Gpu(write_mock_gpu(tmp_path / "r", "one_sector", 32))
+    two = plot_results.Gpu(write_mock_gpu(tmp_path / "r", "two_sectors", 64))
+    missing = plot_results.score_at_l2([one, two], traces, ".trace", plot_results.trace_model)
+    assert missing == len(MOCK_SCENES) * len(MOCK_TREES) - 1
+
+    def pred(gpu):
+        return next(p["pred_bytes"] for p in gpu.points
+                    if (p["scene"], p["tag"], p["ray_kind"]) == ("scene_a", "sah2", "bounce"))
+    assert pred(one) == pytest.approx(5 * 32 / 4)   # one sector pinned: 9 - 4 accesses miss
+    assert pred(two) == pytest.approx(1 * 32 / 4)   # sectors 0 and 1 pinned: only sector 10 misses
+
+
 def test_spearman():
     assert plot_results.spearman([1, 2, 3, 4], [10, 20, 30, 40]) == pytest.approx(1.0)
     assert plot_results.spearman([1, 2, 3, 4], [4, 3, 2, 1]) == pytest.approx(-1.0)

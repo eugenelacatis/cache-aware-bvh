@@ -80,9 +80,17 @@ def archive(source, data):
         files.extend(f"study/{mode}/pass-{p}/harsha_method_timing.csv" for p in range(1, passes + 1))
     for scene in ("dragon", "sponza", "bistro"):
         files.extend(f"compression/{scene}/{name}.csv" for name in ("views", "timings"))
+    inputs = []
     for name in GROUPS:
         for scene in ("dragon", "sponza_2x2x1", "bistro_exterior"):
-            files.append(f"{name}/{scene}/paired.csv")
+            manifest = json.loads((source / name / scene / "inputs.json").read_text())
+            for arm, info in manifest["arms"].items():
+                inputs.append(dict(suite=name, scene=scene, arm=arm, profile_as=info["profile_as"],
+                                   tree_sha256=info["sha256"], flags=" ".join(info["flags"]),
+                                   seed=manifest["seed"], rays_sha256=manifest["ray_sha256"]))
+            if len({a["profile_as"] for a in manifest["arms"].values()}) > 1:
+                files.append(f"{name}/{scene}/paired.csv")
+    write_rows(data / "grouping_inputs.csv", inputs)
     for name in files + [f"{source.name}-leaves/matched.csv"]:
         measurements = rows(source / name)
         if not measurements:
@@ -135,6 +143,7 @@ def track1(data):
 
 
 def heat(ax, values, columns, labels, limit):
+    ax.grid(False)
     ax.imshow(values, aspect="auto", cmap=CMAP, vmin=-limit, vmax=limit)
     ax.set_xticks(range(len(columns)), columns, fontsize=9)
     ax.set_yticks(range(len(labels)), labels, fontsize=9)
@@ -230,6 +239,14 @@ def paired(rows_, baseline, rounds, variant):
                    max_saved_pct=round(max(deltas), 4))
 
 
+def verify_aliases(arms, count):
+    signatures = {r["arm"]: (r["tree_sha256"], r["flags"], r["rays_sha256"]) for r in arms}
+    if (len(signatures) != count or len(arms) != count or "baseline" not in signatures
+            or any(not r["tree_sha256"] or not r["rays_sha256"]
+                   or signatures[r["arm"]] != signatures.get(r["profile_as"]) for r in arms)):
+        raise ValueError("Incomplete or inconsistent grouping inputs")
+
+
 def experiments(data, out):
     summary = []
     for name, ref, count in [("matched", "msah4_sa_8", 28), ("leaves", "msah", 5)]:
@@ -242,10 +259,16 @@ def experiments(data, out):
             if len(group) != 3*count:
                 raise ValueError(f"Missing trials for {name}/{scene}")
             summary.extend(dict(suite=name, scene=scene, **record) for record in paired(group, ref, 3, "variant"))
+    inputs = rows(data / "grouping_inputs.csv")
     for name, count in zip(GROUPS, (3, 9, 3, 3)):
         for scene in ("dragon", "sponza_2x2x1", "bistro_exterior"):
+            arms = [r for r in inputs if r["suite"] == name and r["scene"] == scene]
+            verify_aliases(arms, count)
+            measured = {a["profile_as"] for a in arms}
+            if measured == {"baseline"}:
+                continue
             group = rows(data / name / scene / "paired.csv")
-            if len(group) != 5*count:
+            if {r["arm"] for r in group} != measured or len(group) != 5*len(measured):
                 raise ValueError(f"Missing trials for {name}/{scene}")
             summary.extend(dict(suite=name, scene=scene, **record) for record in paired(group, "baseline", 5, "arm"))
     write_rows(out / "experiment_summary.csv", summary)
@@ -272,15 +295,15 @@ def plot_experiments(summary, out):
         for suite, arm in keys:
             values = {r["scene"]: r["median_saved_pct"] for r in summary if r["suite"] == suite and r["arm"] == arm}
             scenes = ("t8_small", "t8_large") if suite in ("matched", "leaves") else ("dragon", "sponza_2x2x1")
-            matrix.append([values[s] for s in (*scenes, "bistro" if suite == "matched" else "bistro_exterior")])
+            matrix.append([values.get(s, np.nan) for s in (*scenes, "bistro" if suite == "matched" else "bistro_exterior")])
         labels = ["Dragon", "Sponza 2×2×1", "Bistro"] if suites == GROUPS else ["T8 small", "T8 large", "Bistro"]
         heat(ax, np.array(matrix), labels, [arm.replace("_", " ") for _, arm in keys], 15)
         ax.set_title(title, pad=12, weight="bold")
         for i in range(1, len(keys)):
             if keys[i][0] != keys[i-1][0]:
                 ax.axhline(i-.5, color="white", linewidth=4)
-    fig.text(.035, .025, "Three rounds for matched BVH4 and leaf repartitioning. Five rounds for each grouping experiment. "
-             "See experiment_summary.csv for ranges.", fontsize=10)
+    fig.text(.035, .025, "Three rounds for BVH4 and repartitioning. Five for grouping. Dashes mark duplicate inputs "
+             "with no independent timings. See experiment_summary.csv for ranges.", fontsize=10)
     fig.savefig(out / "experiments.png", dpi=150)
     plt.close(fig)
 
@@ -344,6 +367,8 @@ def report(data, out):
               "five rounds with their own baseline on checksum-verified archived inputs. The shared experiment "
               "uses indexed vertices, shared-next uses sibling reuse, and branches and overlap use grouped leaves. "
               "The measurements are fresh. These exploratory comparisons do not establish a confirmed winner.", "",
+              "The grouping runner skips duplicate tree hashes and traversal flags. Dashes indicate "
+              "that no distinct timing was collected. See the [input hashes and flags](../../../results/rtx5070-refresh/grouping_inputs.csv).", "",
               "![Paired experiments](experiments.png)", "", "[Medians and ranges](experiment_summary.csv)", "",
               "## Reproduction", "",
               "Run `python3 scripts/report_5070_refresh.py` from the repository root to regenerate "

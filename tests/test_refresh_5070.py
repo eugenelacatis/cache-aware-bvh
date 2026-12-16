@@ -36,3 +36,12 @@ def test_paired_savings_use_per_round_baseline():
         list(report.paired(rows + rows[:1], "stock", 3, "arm"))
     with pytest.raises(ValueError, match="Missing"):
         list(report.paired(rows[:-1], "stock", 3, "arm"))
+
+
+def test_grouping_skips_only_identical_inputs():
+    arms = [dict(arm=a, tree_sha256="tree", rays_sha256="rays", flags="same", profile_as="baseline")
+            for a in ("baseline", "rebuild_cold", "rebuild_cache24")]
+    report.verify_aliases(arms, 3)
+    for key in ("tree_sha256", "flags", "rays_sha256"):
+        with pytest.raises(ValueError):
+            report.verify_aliases([*arms[:2], dict(arms[2], **{key: "changed"})], 3)

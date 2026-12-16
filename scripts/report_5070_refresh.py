@@ -193,11 +193,12 @@ def methods(data, out):
     fig.text(.035, .045, "Tuned compact layouts include tree construction changes. Dashes mark the sibling offset limit on Dragon 3×3×2.", fontsize=11)
     fig.savefig(out / "method.png", dpi=150)
     plt.close(fig)
+    names = dict(zip(ARMS[1:], ("Grouped", "Prepared", "Direct", "Mem4 Direct")))
     lines = ["| Scene | Layout | Median time saved | Min to max |",
              "|---|---|---:|---:|"]
     for s, a in product(scenes[4:6], ARMS[1:]):
         values = [saved(b, s, a, "ms") for b in repeats]
-        lines.append(f"| {sizes.label(s)} | {a} | {median(values):.2f}% | {min(values):.2f}% to {max(values):.2f}% |")
+        lines.append(f"| {sizes.label(s)} | {names[a]} | {median(values):.2f}% | {min(values):.2f}% to {max(values):.2f}% |")
     return lines
 
 
@@ -243,27 +244,34 @@ def experiments(data, out):
 
 
 def plot_experiments(summary, out):
-    fig, axes = plt.subplots(1, 2, figsize=(14, 9), gridspec_kw={"width_ratios": [1, 1]})
-    fig.subplots_adjust(left=.17, right=.98, top=.85, bottom=.09, wspace=.73)
+    fig = plt.figure(figsize=(14, 10))
+    grid = fig.add_gridspec(2, 2, left=.17, right=.98, top=.85, bottom=.10, hspace=.6,
+                            wspace=.78, height_ratios=[4, 14])
     fig.text(.035, .94, "Calibration experiments    /    Median paired time saved (%)", fontsize=19, weight="bold")
     fig.text(.035, .89, "RTX 5070   •   Per-scene controls   •   Teal = faster    /    Orange = slower"
              "   •   Color saturates at ±15%", fontsize=11)
+    controls = [
+        (grid[:, 0], ("matched",), "Matched BVH4 vs MSAH4 SA 8"),
+        (grid[0, 1], ("leaves",), "Leaf repartitioning vs MSAH"),
+        (grid[1, 1], GROUPS, "Grouping vs each experiment’s baseline"),
+    ]
     arms = [(r["suite"], r["arm"]) for r in summary if r["arm"] != r["baseline"]]
-    for ax, first in zip(axes, (True, False)):
-        keys = list(dict.fromkeys(k for k in arms if (k[0] == "matched") == first))
+    for position, suites, title in controls:
+        ax = fig.add_subplot(position)
+        keys = list(dict.fromkeys(k for k in arms if k[0] in suites))
         matrix = []
         for suite, arm in keys:
             values = {r["scene"]: r["median_saved_pct"] for r in summary if r["suite"] == suite and r["arm"] == arm}
             scenes = ("t8_small", "t8_large") if suite in ("matched", "leaves") else ("dragon", "sponza_2x2x1")
             matrix.append([values[s] for s in (*scenes, "bistro" if suite == "matched" else "bistro_exterior")])
-        labels = ["T8 small", "T8 large", "Bistro"] if first else ["Scene A", "Scene B", "Bistro"]
+        labels = ["Dragon", "Sponza 2×2×1", "Bistro"] if suites == GROUPS else ["T8 small", "T8 large", "Bistro"]
         heat(ax, np.array(matrix), labels, [arm.replace("_", " ") for _, arm in keys], 15)
-        ax.set_title("BVH4 vs MSAH4 SA 8" if first else "Repartitioning and triangle grouping", pad=12, weight="bold")
+        ax.set_title(title, pad=12, weight="bold")
         for i in range(1, len(keys)):
             if keys[i][0] != keys[i-1][0]:
                 ax.axhline(i-.5, color="white", linewidth=4)
-    fig.text(.035, .025, "Right panel   •   A/B = T8 small/large for the first four rows, then Dragon/Sponza 2×2×1."
-             "   •   See experiment_summary.csv for the controls.", fontsize=10)
+    fig.text(.035, .025, "Three rounds for matched BVH4 and leaf repartitioning. Five rounds for each grouping experiment. "
+             "See experiment_summary.csv for ranges.", fontsize=10)
     fig.savefig(out / "experiments.png", dpi=150)
     plt.close(fig)
 

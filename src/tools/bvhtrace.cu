@@ -488,6 +488,10 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "invalid source triangle leaf for vertex reuse\n");
                 return EXIT_FAILURE;
             }
+            if (vertexLayout == VertexPackingResult::SiblingOffsetOverflow) {
+                std::fprintf(stderr, "sibling triangle buffer exceeds the 256 MiB leaf offset limit\n");
+                return EXIT_FAILURE;
+            }
             if ((siblingPreparedDecode || siblingLaunchRequested) && vertexLayout != VertexPackingResult::SiblingDictionary) {
                 std::fprintf(stderr, "sibling decoder experiments require a shared sibling vertex layout\n");
                 return EXIT_FAILURE;

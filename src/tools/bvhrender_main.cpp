@@ -369,6 +369,9 @@ RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Opt
         if (vertexLayout == VertexPackingResult::Invalid) {
             throw std::runtime_error("invalid source triangle leaf for sibling vertex layout");
         }
+        if (vertexLayout == VertexPackingResult::SiblingOffsetOverflow) {
+            throw std::runtime_error("sibling triangle buffer exceeds the 256 MiB leaf offset limit");
+        }
     }
     if (vertexLayout == VertexPackingResult::ExistingLayout) {
         if (!packTriangleLeaves<DenseTriangle>(remappedNodes, triangleData, triangleBytes, packedLeaves, true)) {

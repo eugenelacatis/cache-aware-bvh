@@ -281,7 +281,7 @@ struct VertexDictionary {
 
 }  // namespace packed_triangle_detail
 
-enum class VertexPackingResult { Invalid, ExistingLayout, Dictionary, SiblingDictionary };
+enum class VertexPackingResult { Invalid, ExistingLayout, Dictionary, SiblingDictionary, SiblingOffsetOverflow };
 
 struct PackedLeafBlock {
     uint32_t offset, bytes;
@@ -699,7 +699,11 @@ inline VertexPackingResult packVertexLeaves(std::vector<Node4>& nodes, const uns
         };
         tailFills = fillSiblingBlockTails(blockSizes, rawSizes, kGroupedDenseWindow, place, offsets, bytes);
     }
-    if (shareSiblings && bytes / unit > kSiblingVertexFlag) return VertexPackingResult::ExistingLayout;
+    // Bit 25 marks sibling leaves, leaving 25 offset bits in 8-byte units.
+    // Check the final payload including placement padding before rewriting any refs.
+    if (shareSiblings && bytes > kSiblingVertexFlag * unit) {
+        return VertexPackingResult::SiblingOffsetOverflow;
+    }
     for (std::size_t i = 0; i < leaves.size(); ++i) {
         if (blockSizes[i] && offsets[i] / unit >= kVertexDictionaryFlag) return VertexPackingResult::ExistingLayout;
     }

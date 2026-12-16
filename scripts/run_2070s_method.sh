@@ -7,29 +7,32 @@
 #   ./scripts/run_2070s_method.sh [gpu_tag]
 # Environment overrides:
 #   BUILD_DIR=build   RAY_COUNT=1000000   RUN_NCU=1   NCU_CLOCK_CONTROL=base
-#   HEAVY_5070=0      SCENES="dragon sponza sponza_2x2x1"
+#   HEAVY_5070=0      SCENES="dragon sponza sponza_2x2x1"   NCU_SUDO=0
+#   PAIR_ONLY=1 skips sibling layouts. COMPACT_FIRST=1 swaps the first two layouts.
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-${ROOT_DIR}/build}"
-GPU_TAG="${1:-rtx2070s_wsl}"
 RAY_COUNT="${RAY_COUNT:-1000000}"
 VERIFY_RAYS="${VERIFY_RAYS:-32768}"
 RUN_NCU="${RUN_NCU:-1}"
 NCU_CLOCK_CONTROL="${NCU_CLOCK_CONTROL:-base}"
 HEAVY_5070="${HEAVY_5070:-0}"
 if [[ "${HEAVY_5070}" == "1" ]]; then
-    DEFAULT_SCENES="dragon sponza sponza_2x2x1 bistro dragon_2x2x2 sponza_4x4x2 dragon_3x3x2"
+    GPU_TAG="${1:-rtx5070}"
+    DEFAULT_SCENES="dragon sponza sponza_2x2x1 dragon_2x2x2 sponza_4x4x2 dragon_3x3x2"
+    if [[ -f "${ROOT_DIR}/meshes/bistro.obj" ]]; then
+        DEFAULT_SCENES+=" bistro"
+    fi
 else
+    GPU_TAG="${1:-rtx2070s_wsl}"
     DEFAULT_SCENES="dragon sponza sponza_2x2x1 bistro"
 fi
 SCENES="${SCENES:-${DEFAULT_SCENES}}"
 
 OUT_DIR="${ROOT_DIR}/results/${GPU_TAG}"
 WORK_DIR="${BUILD_DIR}/method_work"
-TIMING_CSV="${OUT_DIR}/harsha_method_timing.csv"
-NCU_CSV="${OUT_DIR}/harsha_method_ncu.csv"
 
 for bin in bvhbuild raygen bvhtrace; do
     if [[ ! -x "${BUILD_DIR}/${bin}" ]]; then
@@ -40,22 +43,36 @@ done
 
 HAS_NCU=0
 if [[ "${RUN_NCU}" == "1" ]] && command -v ncu >/dev/null 2>&1; then
-    if ! NCU_AVAILABLE="$(ncu --query-metrics --devices 0 --query-metrics-mode all 2>&1)" \
+    NCU=("$(command -v ncu)")
+    if [[ "${NCU_SUDO:-0}" == "1" ]]; then
+        NCU=(sudo -- "${NCU[@]}")
+    fi
+    if ! NCU_AVAILABLE="$("${NCU[@]}" --query-metrics --devices 0 --query-metrics-mode all 2>&1)" \
         || [[ "${NCU_AVAILABLE}" == *"==ERROR=="* || "${NCU_AVAILABLE}" == *"ERR_NVGPUCTRPERM"* ]]; then
         printf '%s\n' "${NCU_AVAILABLE}" >&2
-        echo "warning: Nsight Compute unavailable or lacks counter permission; continuing with CUDA timing only (RUN_NCU=0)." >&2
+        echo "warning: could not query Nsight Compute counters" >&2
     else
         NCU_METRICS="$(python3 "${ROOT_DIR}/scripts/ncu_metrics.py" select <<< "${NCU_AVAILABLE}")"
         unset NCU_AVAILABLE
         echo "Nsight Compute counters: ${NCU_METRICS} (clock-control=${NCU_CLOCK_CONTROL})"
         HAS_NCU=1
     fi
-else
+fi
+if [[ "${HAS_NCU}" == "0" && "${RUN_NCU}" == "1" && "${HEAVY_5070}" == "1" ]]; then
+    echo "error: heavy profiling requires Nsight Compute counter access. For timings only, set RUN_NCU=0." >&2
+    exit 1
+elif [[ "${HAS_NCU}" == "0" ]]; then
     echo "note: skipping ncu profiling (RUN_NCU=${RUN_NCU})"
 fi
 
 mkdir -p "${OUT_DIR}" "${WORK_DIR}"
-rm -f "${TIMING_CSV}" "${NCU_CSV}"
+# Keep the last completed pair intact if verification or profiling fails.
+exec 9<"${OUT_DIR}"
+flock -n 9 || { echo "error: another benchmark is writing ${OUT_DIR}" >&2; exit 1; }
+RUN_DIR="$(mktemp -d "${OUT_DIR}/.method.XXXXXX")"
+TIMING_CSV="${RUN_DIR}/harsha_method_timing.csv"
+NCU_CSV="${RUN_DIR}/harsha_method_ncu.csv"
+trap 'rm -f "${TIMING_CSV}" "${NCU_CSV}"; rmdir "${RUN_DIR}"' EXIT
 echo "scene,tree_tag,ray_kind,mode,metric_name,metric_unit,metric_value" > "${NCU_CSV}"
 
 run_arm() {
@@ -78,7 +95,7 @@ run_arm() {
 
     if [[ "${HAS_NCU}" == "1" ]]; then
         local raw_profile profile_rows
-        if raw_profile="$(ncu --cache-control none --clock-control "${NCU_CLOCK_CONTROL}" \
+        if raw_profile="$("${NCU[@]}" --cache-control none --clock-control "${NCU_CLOCK_CONTROL}" \
             -k regex:bvhTraceKernel --launch-skip 1 --launch-count 1 \
             --csv --print-metric-name name --print-units base --metrics "${NCU_METRICS}" \
             "${BUILD_DIR}/bvhtrace" "${tree_bvh}" "${ray_file}" --mode closest --warmup 1 --iters 1 "${flags[@]}" 2>&1)" \
@@ -87,7 +104,7 @@ run_arm() {
             printf '%s\n' "${profile_rows}" >> "${NCU_CSV}"
         else
             printf '%s\n' "${raw_profile}" >&2
-            echo "warning: Nsight Compute failed on ${scene}/${arm}" >&2
+            echo "error: Nsight Compute failed on ${scene}/${arm}" >&2
             return 1
         fi
     fi
@@ -102,27 +119,22 @@ run_scene() {
         dragon)
             mesh="${ROOT_DIR}/meshes/dragon.obj"
             ;;
-        dragon_2x2x2)
+        dragon_2x1x1|dragon_2x2x1|dragon_3x2x1|dragon_2x2x2)
             mesh="${ROOT_DIR}/meshes/dragon.obj"
-            grid_flags=(--grid 2,2,2)
+            grid_flags=(--grid "${scene#dragon_}")
             ;;
-        dragon_3x3x2)
-            # Option B1: ~1.05 GiB stock BVH (~22x 5070 L2). Exceeds SiblingVertexTriangle's
-            # 256 MiB 25-bit leaf offset ceiling, so run stock + compact_grouped (1 GiB limit).
+        dragon_3x2x2|dragon_3x3x2)
+            # Both exceed the 256 MiB limit on sibling leaf offsets.
             mesh="${ROOT_DIR}/meshes/dragon.obj"
-            grid_flags=(--grid 3,3,2)
+            grid_flags=(--grid "${scene#dragon_}")
             run_sibling=0
             ;;
         sponza)
             mesh="${ROOT_DIR}/meshes/sponza.obj"
             ;;
-        sponza_2x2x1)
+        sponza_2x1x1|sponza_3x1x1|sponza_2x2x1|sponza_4x4x2)
             mesh="${ROOT_DIR}/meshes/sponza.obj"
-            grid_flags=(--grid 2,2,1)
-            ;;
-        sponza_4x4x2)
-            mesh="${ROOT_DIR}/meshes/sponza.obj"
-            grid_flags=(--grid 4,4,2)
+            grid_flags=(--grid "${scene#sponza_}")
             ;;
         bistro)
             mesh="${ROOT_DIR}/meshes/bistro.obj"
@@ -132,6 +144,9 @@ run_scene() {
             exit 1
             ;;
     esac
+    if [[ "${PAIR_ONLY:-0}" == "1" ]]; then
+        run_sibling=0
+    fi
     if [[ ! -f "${mesh}" ]]; then
         echo "error: missing required ${mesh} for scene ${scene}" >&2
         exit 1
@@ -172,9 +187,16 @@ run_scene() {
         "${BUILD_DIR}/raygen" "${sah2}" "${vrays}" "${VERIFY_RAYS}" 104790 --kind bounce
     fi
 
-    run_arm "${scene}" "stock_msah4" "${stock}" "${rays}" "${vrays}"
-    run_arm "${scene}" "compact_grouped" "${tuned}" "${rays}" "${vrays}" \
-        --compact-nodes --grouped-dense-triangles --lazy-stack
+    local stock_args=("${scene}" stock_msah4 "${stock}" "${rays}" "${vrays}")
+    local compact_args=("${scene}" compact_grouped "${tuned}" "${rays}" "${vrays}"
+        --compact-nodes --grouped-dense-triangles --lazy-stack)
+    if [[ "${COMPACT_FIRST:-0}" == "1" ]]; then
+        run_arm "${compact_args[@]}"
+        run_arm "${stock_args[@]}"
+    else
+        run_arm "${stock_args[@]}"
+        run_arm "${compact_args[@]}"
+    fi
     if [[ "${run_sibling}" == "1" ]]; then
         run_arm "${scene}" "sibling_prepared" "${tuned}" "${rays}" "${vrays}" \
             --compact-nodes --grouped-dense-triangles --lazy-stack \
@@ -188,7 +210,7 @@ run_scene() {
             --compact-nodes --grouped-dense-triangles --lazy-stack \
             --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails \
             --sibling-prepared-decode --sibling-direct-child-order
-    else
+    elif [[ "${PAIR_ONLY:-0}" != "1" ]]; then
         echo "  [${scene}] skipping sibling arms (exceeds 256 MiB 25-bit sibling leaf offset limit)"
     fi
 }
@@ -246,3 +268,5 @@ for scene in order:
         l2 = "--" if d["l2_hit"] is None else f"{d['l2_hit']:.1f}%"
         print(f"{arm:<24} {d['bytes_mib']:>8.1f} {dram_s:>11} {ds:>9} {dc:>9} {d['ms']:>9.3f} {ts:>9} {tc:>9} {l2:>8}")
 PY
+
+mv "${TIMING_CSV}" "${NCU_CSV}" "${OUT_DIR}/"

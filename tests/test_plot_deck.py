@@ -6,6 +6,8 @@ import csv
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import plot_deck
 
@@ -91,3 +93,43 @@ def test_plot2b_track2_5070_and_plot6_matched_pressure(tmp_path: Path) -> None:
     ) is True
     p6 = out_dir / "plot6_matched_pressure_2070s_vs_5070.png"
     assert p6.exists() and p6.stat().st_size > 10_000
+    table = p6.with_suffix(".md").read_text()
+    assert "| 5070 | dragon_3x3x2 | 1.2× | 1380.0 | 830.0 | 9.800 | 8.400 |" in table
+    assert "| 2070S | dragon | 15.0× | 1272.9 | 751.6 | 18.600 | 15.700 |" in table
+
+
+def test_matched_pressure_requires_each_heavy_counter(tmp_path: Path, monkeypatch) -> None:
+    turing = tmp_path / "unavailable"
+    monkeypatch.setattr(plot_deck, "RES_2070", turing)
+    blackwell = tmp_path / "rtx5070"
+    plots = tmp_path / "plots"
+    arms = ["stock_msah4", "compact_grouped", "sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct"]
+    write_method_csvs(blackwell, [
+        (scene, arm, 8.0, 950.0, 86.0)
+        for scene in ("dragon_2x2x2", "sponza_4x4x2", "dragon_3x3x2")
+        for arm in (arms[:2] if scene == "dragon_3x3x2" else arms)
+    ])
+    counters = blackwell / "harsha_method_ncu.csv"
+    lines = counters.read_text().splitlines(keepends=True)
+    counters.write_text("".join(line for line in lines if "sibling_prepared,bounce,closest,dram__" not in line))
+    assert not plot_deck.plot6_matched_pressure_2070s_vs_5070(turing, blackwell, plots)
+    assert not (plots / "plot6_matched_pressure_2070s_vs_5070.png").exists()
+
+    counters.write_text(lines[0])
+    assert not plot_deck.plot2b_track2_5070(blackwell, plots)
+    assert plot_deck.plot6_matched_pressure_2070s_vs_5070(turing, blackwell, plots, timing_only=True)
+    preview = (plots / "plot6_matched_pressure_2070s_vs_5070_timing_only.md").read_text()
+    assert "18.588 | 15.724" in preview
+    assert "Timing only" in preview
+
+    counters.write_text("".join(lines))
+    assert plot_deck.plot6_matched_pressure_2070s_vs_5070(turing, blackwell, plots)
+    table = (plots / "plot6_matched_pressure_2070s_vs_5070.md").read_text()
+    assert "17.0× | 1234.3 | 788.0" in table
+    assert "rtx2070s_wsl_findings.md" in table
+
+    timing = blackwell / "harsha_method_timing.csv"
+    lines = timing.read_text().splitlines()
+    timing.write_text(lines[0] + ",mismatches\n" + lines[1] + ",1\n")
+    with pytest.raises(ValueError, match="mismatched"):
+        plot_deck.plot6_matched_pressure_2070s_vs_5070(turing, blackwell, plots)

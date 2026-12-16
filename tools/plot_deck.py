@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 from pathlib import Path
 
@@ -84,23 +85,46 @@ def load_baseline(gpu_dir: Path):
     return timing, ncu
 
 
-def load_method(gpu_dir: Path):
+def load_method(gpu_dir: Path, *, timing_only: bool = False):
     ncu = {}
-    with (gpu_dir / "harsha_method_ncu.csv").open() as f:
-        for r in csv.DictReader(f):
-            ncu[(r["scene"], r["tree_tag"], r["metric_name"])] = float(r["metric_value"])
+    if not timing_only:
+        with (gpu_dir / "harsha_method_ncu.csv").open() as f:
+            for r in csv.DictReader(f):
+                if r["ray_kind"] != "bounce" or r["mode"] != "closest":
+                    continue
+                key = (r["scene"], r["tree_tag"], r["metric_name"])
+                if key in ncu:
+                    raise ValueError(f"duplicate method counter for {key}")
+                if r["metric_name"] == "dram__bytes_read.sum" and r["metric_unit"] != "byte":
+                    raise ValueError(f"expected base-unit bytes for {key}")
+                ncu[key] = float(r["metric_value"])
     rows = {}
     with (gpu_dir / "harsha_method_timing.csv").open() as f:
         for r in csv.DictReader(f):
+            if r.get("ray_kind", "bounce") != "bounce" or r.get("mode", "closest") != "closest":
+                continue
             scene, arm = r["scene"].split(":", 1)
             rays = int(r["rays"])
+            if (scene, arm) in rows or int(r.get("mismatches", 0)) != 0:
+                raise ValueError(f"duplicate or mismatched method result for {scene}/{arm}")
+            dram = ncu.get((scene, arm, "dram__bytes_read.sum"), np.nan)
+            if not timing_only and (not np.isfinite(dram) or dram <= 0):
+                continue
             rows[(scene, arm)] = {
                 "ms": float(r["mean_ms"]),
                 "std_ms": float(r["std_ms"]),
                 "mib": int(r["tree_bytes"]) / (1024 * 1024),
-                "dram": ncu[(scene, arm, "dram__bytes_read.sum")] / rays,
-                "l2": ncu[(scene, arm, "lts__t_sector_hit_rate.pct")],
-                "stall": ncu[(scene, arm, "smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct")],
+                "rays": rays,
+                "gpu_name": r.get("gpu_name"),
+                "l2_bytes": r.get("l2_bytes"),
+                "tree_path": r.get("tree_path"),
+                "warmup": r.get("warmup"),
+                "iters": r.get("iters"),
+                "boxes": float(r.get("boxes_per_ray", "nan")),
+                "tris": float(r.get("tris_tested_per_ray", "nan")),
+                "dram": dram / rays,
+                "l2": ncu.get((scene, arm, "lts__t_sector_hit_rate.pct"), np.nan),
+                "stall": ncu.get((scene, arm, "smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct"), np.nan),
             }
     return rows
 
@@ -465,99 +489,127 @@ def plot2b_track2_5070(res_5070: Path = RES_5070, out_dir: Path = OUT_DIR) -> bo
     return True
 
 
+# Rounded measurements from the 1M-ray portable BVH4 comparison in
+# docs/rtx2070s_wsl_findings.md. The seven-scene baseline is a different run.
+PUBLISHED_2070 = {
+    ("dragon", "stock_msah4"): {"mib": 58.3, "dram": 1272.9, "ms": 18.588},
+    ("dragon", "compact_grouped"): {"mib": 41.8, "dram": 751.6, "ms": 15.724},
+    ("sponza_2x2x1", "stock_msah4"): {"mib": 68.0, "dram": 1234.3, "ms": 19.214},
+    ("sponza_2x2x1", "compact_grouped"): {"mib": 49.6, "dram": 788.0, "ms": 17.841},
+}
+
+
 def plot6_matched_pressure_2070s_vs_5070(
     res_2070: Path = RES_2070,
     res_5070: Path = RES_5070,
     out_dir: Path = OUT_DIR,
+    *,
+    timing_only: bool = False,
 ) -> bool:
-    for p in (
-        res_2070 / "harsha_method_timing.csv",
-        res_2070 / "harsha_method_ncu.csv",
-        res_5070 / "harsha_method_timing.csv",
-        res_5070 / "harsha_method_ncu.csv",
-    ):
-        if not p.exists():
-            print(f"note: skipping plot6_matched_pressure_2070s_vs_5070.png (missing {p})")
-            return False
+    files = ["harsha_method_timing.csv"]
+    if not timing_only:
+        files.append("harsha_method_ncu.csv")
+    published = res_2070 == RES_2070 and not any((res_2070 / name).exists() for name in files)
+    directories = [res_5070] if published else [res_2070, res_5070]
+    for directory in directories:
+        for name in files:
+            if not (directory / name).is_file():
+                print(f"Skipping matched pressure (missing {directory / name})")
+                return False
 
-    r2070 = load_method(res_2070)
-    r5070 = load_method(res_5070)
-    entries = []
-    specs = [
-        ("2070S\ndragon\n(14.6x L2)", r2070, "dragon", C_ORANGE),
-        ("2070S\nsponza_2x2\n(17.0x L2)", r2070, "sponza_2x2x1", C_AMBER),
-        ("5070\nbistro\n(real arch)", r5070, "bistro", C_SLATE),
-        ("5070\ndragon_2x2x2\n(9.7x L2)", r5070, "dragon_2x2x2", C_BLUE),
-        ("5070\nsponza_4x4x2\n(11.3x L2)", r5070, "sponza_4x4x2", C_TEAL),
-        ("5070\ndragon_3x3x2\n(21.9x L2)", r5070, "dragon_3x3x2", C_PURPLE),
+    turing = PUBLISHED_2070 if published else load_method(res_2070, timing_only=timing_only)
+    blackwell = load_method(res_5070, timing_only=timing_only)
+    common = ("stock_msah4", "compact_grouped")
+    all_arms = common + ("sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct")
+    scenes = [
+        ("2070S", 4, turing, "dragon", common),
+        ("2070S", 4, turing, "sponza_2x2x1", common),
+        ("5070", 48, blackwell, "dragon_2x2x2", all_arms),
+        ("5070", 48, blackwell, "sponza_4x4x2", all_arms),
+        ("5070", 48, blackwell, "dragon_3x3x2", common),
     ]
-    for label, table, scene, color in specs:
-        if (scene, "stock_msah4") in table and (scene, "compact_grouped") in table:
-            entries.append((label, table[(scene, "stock_msah4")], table[(scene, "compact_grouped")], color))
+    if ("bistro", "stock_msah4") in blackwell:
+        scenes.append(("5070", 48, blackwell, "bistro", all_arms))
 
-    has_5070_heavy = any(lbl.startswith("5070\n") for lbl, _, _, _ in entries)
-    if not (entries and has_5070_heavy):
-        print("note: skipping plot6_matched_pressure_2070s_vs_5070.png (no heavy 5070 scenes found)")
-        return False
+    labels = []
+    table = [
+        "| GPU | Scene | Stock BVH / L2 | Stock B/ray | Compact B/ray | Stock ms | Compact ms |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for gpu, l2_mib, rows, scene, arms in scenes:
+        for arm in arms:
+            row = rows.get((scene, arm))
+            if not row or row.get("rays", 1_000_000) != 1_000_000:
+                print(f"Missing valid 1M-ray result for {gpu} {scene}/{arm}")
+                return False
+            expected = "RTX 2070 SUPER" if gpu == "2070S" else "RTX 5070"
+            if row.get("gpu_name") and not row["gpu_name"].upper().endswith(expected):
+                raise ValueError(f"expected {expected} for {scene}/{arm}, found {row['gpu_name']}")
+            if row.get("l2_bytes") and int(row["l2_bytes"]) != l2_mib * 1024**2:
+                raise ValueError(f"expected {l2_mib} MiB L2 for {gpu} {scene}/{arm}")
+            if not np.isfinite(row["ms"]) or row["ms"] <= 0:
+                raise ValueError(f"invalid timing for {gpu} {scene}/{arm}")
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.2))
-    x = np.arange(len(entries))
-    w = 0.36
+        stock = rows[scene, "stock_msah4"]
+        compact = rows[scene, "compact_grouped"]
+        ratio = stock["mib"] / l2_mib
+        labels.append(f"{gpu}\n{scene}\n({ratio:.1f}× L2)")
+        dram = "— | —" if timing_only else f"{stock['dram']:.1f} | {compact['dram']:.1f}"
+        table.append(f"| {gpu} | {scene} | {ratio:.1f}× | {dram} | {stock['ms']:.3f} | {compact['ms']:.3f} |")
 
-    stock_d = [e[1]["dram"] for e in entries]
-    cmp_d = [e[2]["dram"] for e in entries]
-    stock_t = [e[1]["ms"] for e in entries]
-    cmp_t = [e[2]["ms"] for e in entries]
+    metrics = [("ms", "Mean kernel time (ms)", ".2f")]
+    if not timing_only:
+        metrics.insert(0, ("dram", "DRAM reads (bytes per ray)", ".0f"))
+    fig, axes = plt.subplots(1, len(metrics), figsize=(7.5 * len(metrics), 5.4), squeeze=False)
+    x = np.arange(len(scenes))
+    for ax, (key, title, fmt) in zip(axes[0], metrics):
+        stock = np.array([rows[scene, "stock_msah4"][key] for _, _, rows, scene, _ in scenes])
+        compact = np.array([rows[scene, "compact_grouped"][key] for _, _, rows, scene, _ in scenes])
+        base = ax.bar(x - 0.19, stock, 0.38, label="Stock MSAH4", color=C_SLATE)
+        tuned = ax.bar(x + 0.19, compact, 0.38, label="Compact + Grouped", color=C_TEAL)
+        ax.bar_label(base, labels=[format(v, fmt) for v in stock], padding=3, fontsize=9)
+        ax.bar_label(tuned, labels=[f"{v:+.1%}" for v in compact / stock - 1],
+                     padding=3, fontsize=9, fontweight="bold")
+        ax.set_xticks(x, labels, fontsize=9)
+        ax.set_title(title)
+        ax.set_ylim(0, max(stock.max(), compact.max()) * 1.14)
 
-    b1 = ax1.bar(x - w / 2, stock_d, w, label="Stock MSAH4", color=C_SLATE)
-    b2 = ax1.bar(x + w / 2, cmp_d, w, label="Compact + Grouped", color=C_TEAL)
-    for bar, base_v in zip(b2, stock_d):
-        h = bar.get_height()
-        pct = (h / base_v - 1.0) * 100.0
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + max(stock_d) * 0.015, f"{pct:+.0f}%",
-                 ha="center", va="bottom", fontsize=8.5, fontweight="bold")
-    for bar in b1:
-        h = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + max(stock_d) * 0.015, f"{h:.0f}",
-                 ha="center", va="bottom", fontsize=8.3)
-
-    b3 = ax2.bar(x - w / 2, stock_t, w, label="Stock MSAH4", color=C_SLATE)
-    b4 = ax2.bar(x + w / 2, cmp_t, w, label="Compact + Grouped", color=C_BLUE)
-    for bar, base_v in zip(b4, stock_t):
-        h = bar.get_height()
-        pct = (h / base_v - 1.0) * 100.0
-        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(stock_t) * 0.018, f"{pct:+.1f}%",
-                 ha="center", va="bottom", fontsize=8.5, fontweight="bold")
-    for bar in b3:
-        h = bar.get_height()
-        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(stock_t) * 0.018, f"{h:.1f}",
-                 ha="center", va="bottom", fontsize=8.3)
-
-    labels = [e[0] for e in entries]
-    ax1.set_xticks(x)
-    ax1.set_xticklabels(labels, fontsize=9)
-    ax1.set_ylabel("DRAM Reads (Bytes / ray)")
-    ax1.set_title("Matched L2 Spill Pressure: DRAM Reads")
-    ax1.set_ylim(0, max(stock_d) * 1.18)
-    ax1.legend(loc="upper left")
-
-    ax2.set_xticks(x)
-    ax2.set_xticklabels(labels, fontsize=9)
-    ax2.set_ylabel("Mean Kernel Time (ms, lower is better)")
-    ax2.set_title("Matched L2 Spill Pressure: Kernel Time")
-    ax2.set_ylim(0, max(stock_t) * 1.18)
-    ax2.legend(loc="upper right")
-
-    fig.suptitle("Matched Cache Pressure (10x-22x L2): RTX 2070 Super vs. RTX 5070", fontsize=14, fontweight="bold", y=0.985)
-    fig.tight_layout(rect=[0, 0, 1, 0.93])
-    fig.savefig(out_dir / "plot6_matched_pressure_2070s_vs_5070.png", dpi=300)
+    fig.suptitle("Matched cache pressure on RTX 2070 Super and RTX 5070", fontweight="bold")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper center", ncol=2,
+               bbox_to_anchor=(0.5, 0.93), frameon=False)
+    fig.tight_layout(rect=[0, 0, 1, 0.9])
+    stem = "plot6_matched_pressure_2070s_vs_5070"
+    if timing_only:
+        stem += "_timing_only"
+        table.extend(["", "Timing only. DRAM counters are pending."])
+    table.extend(["", "One million closest-hit bounce rays per configuration. Compact uses compact_grouped."])
+    if published:
+        table.append("RTX 2070 Super values use the rounded portable BVH4 results in docs/rtx2070s_wsl_findings.md.")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_dir / f"{stem}.png", dpi=300)
     plt.close(fig)
+    (out_dir / f"{stem}.md").write_text("\n".join(table) + "\n")
     return True
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--matched-pressure", action="store_true",
+                        help="Generate only the matched-pressure table and figure.")
+    parser.add_argument("--timing-only", action="store_true",
+                        help="Generate a separate matched-pressure timing preview without Nsight data.")
+    args = parser.parse_args()
     setup_style()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if args.matched_pressure or args.timing_only:
+        try:
+            generated = plot6_matched_pressure_2070s_vs_5070(timing_only=args.timing_only)
+        except ValueError as exc:
+            parser.error(str(exc))
+        if not generated:
+            raise SystemExit(1)
+        print(f"Wrote matched-pressure figure and table in {OUT_DIR}")
+        return
     plot1_l2_regime()
     plot2_track2_2070s()
     plot2b_track2_5070()

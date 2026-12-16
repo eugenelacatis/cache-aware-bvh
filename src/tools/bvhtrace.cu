@@ -120,6 +120,7 @@ void printUsage(const char* prog) {
                  "  --profile-range <N>   Capture N consecutive launches after warm-up in one CUDA profiling range\n"
                  "  --stats               Run a separate pass to measure boxesVisited and trianglesTested\n"
                  "  --verify-ids          Also check triangle IDs and report float ties and adjacent depths\n"
+                 "  --camera-ids PATH     Write one closest triangle ID per camera ray for bvhrender\n"
                  "  --verify              Compare GPU hits against CPU traversal\n"
                  "  --compact-nodes       Upload quantized 64-byte 4-wide nodes (experimental)\n"
                  "  --packed-triangles    Upload 40-byte triangles for a 4-wide tree (experimental)\n"
@@ -277,7 +278,7 @@ int main(int argc, char** argv) {
     uint32_t persistLeafKiB = 0, persistNodeKiB = 0;
     bool lazyStack = false;
     std::string sceneLabel = treePath;
-    std::string csvPath;
+    std::string csvPath, cameraIds;
 
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -313,6 +314,8 @@ int main(int argc, char** argv) {
             queueTiming = true;
         } else if (arg == "--stats") {
             collectStats = true;
+        } else if (arg == "--camera-ids") {
+            cameraIds = needVal("--camera-ids");
         } else if (arg == "--verify-ids") {
             verifyIds = verifyHits = true;
         } else if (arg == "--verify") {
@@ -462,6 +465,10 @@ int main(int argc, char** argv) {
     std::vector<Ray> rays;
     if (!readRays(rayPath, rh, rays, error)) {
         std::fprintf(stderr, "%s: %s\n", rayPath.c_str(), error.c_str());
+        return EXIT_FAILURE;
+    }
+    if (!cameraIds.empty() && (allHit || rh.rayKind != uint32_t(RayKind::Camera))) {
+        std::fprintf(stderr, "--camera-ids requires closest-hit camera rays\n");
         return EXIT_FAILURE;
     }
     if (rays.empty()) {
@@ -779,6 +786,16 @@ int main(int argc, char** argv) {
         if (verifyIds) std::printf("verified_rays=%u id_ties=%u near_ties=%u mismatches=%u\n", rayCount, ties, nearTies, mismatches);
     }
 
+    if (!cameraIds.empty() && mismatches == 0) {
+        std::ofstream out(cameraIds, std::ios::binary);
+        for (const Hit& hit : hostHits)
+            out.write(reinterpret_cast<const char*>(&hit.triId), sizeof(hit.triId));
+        out.close();
+        if (!out) {
+            std::fprintf(stderr, "cannot write %s\n", cameraIds.c_str());
+            return EXIT_FAILURE;
+        }
+    }
     CUDA_CHECK(cudaFree(dTree));
     CUDA_CHECK(cudaFree(dRays));
     CUDA_CHECK(cudaFree(dHits));

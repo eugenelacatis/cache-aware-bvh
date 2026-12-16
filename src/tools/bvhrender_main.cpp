@@ -32,7 +32,7 @@ struct Options {
     uint32_t height = 600;
     Mode mode = Mode::Shaded;
     Layout layout = Layout::Stock;
-    std::optional<std::string> statsPath, rayPath;
+    std::optional<std::string> statsPath, rayPath, idPath;
     bool interior = false;
     double azimuth = -25.0;
     double elevation = 14.0;
@@ -45,6 +45,7 @@ void usage(FILE* stream, const char* prog) {
                  "Usage: %s <tree.bvh> <out.ppm> [options]\n"
                  "  --mode shaded|nodes|sectors|cache-misses  Image to render (default: shaded)\n"
                  "  --layout stock|compact|sibling|prepared   BVH4 representation (default: stock)\n"
+                 "  --shade-ids PATH                         Shade bvhtrace camera IDs instead of tracing\n"
                  "  --export-rays PATH                       Save the exact pixel-center rays for GPU checks\n"
                  "  --stats PATH                             Save ray hits and BVH bytes as JSON\n"
                  "  --width N --height N                     Image dimensions (default: 960 by 600)\n"
@@ -108,6 +109,8 @@ Options parseOptions(int argc, char** argv) {
             else if (layout == "sibling") options.layout = Layout::Sibling;
             else if (layout == "prepared") options.layout = Layout::Prepared;
             else throw std::invalid_argument("unknown layout: " + std::string(layout));
+        } else if (arg == "--shade-ids") {
+            options.idPath = next();
         } else if (arg == "--export-rays") {
             options.rayPath = next();
         } else if (arg == "--stats") {
@@ -133,6 +136,9 @@ Options parseOptions(int argc, char** argv) {
             throw std::invalid_argument("unknown option: " + std::string(arg));
         }
     }
+    if (options.idPath && (options.mode != Mode::Shaded || options.layout != Layout::Stock ||
+                           options.rayPath || options.statsPath))
+        throw std::invalid_argument("--shade-ids requires shaded mode without layout, ray or stats options");
     if (options.interior && hasOrbit) throw std::invalid_argument("choose either --interior or --orbit");
     if (options.mode == Mode::Shaded && options.scaleMax) {
         throw std::invalid_argument("--scale-max requires a heatmap mode");
@@ -232,12 +238,11 @@ Pixel shade(const std::vector<Triangle>& triangles, const Ray& ray, const Hit& h
                                      [](const Triangle& t, uint32_t id) { return t.id < id; });
     const Vec3 towardEye = vec(ray.dir) * -1.0;
     Vec3 normal = towardEye;
-    if (it != triangles.end() && it->id == hit.triId) {
-        const Vec3 a = vec(it->v0);
-        const Vec3 areaNormal = cross(vec(it->v1) - a, vec(it->v2) - a);
-        if (dot(areaNormal, areaNormal) > 0.0) normal = unit(areaNormal);
-        if (dot(normal, towardEye) < 0.0) normal = normal * -1.0;
-    }
+    if (it == triangles.end() || it->id != hit.triId) throw std::runtime_error("unknown triangle ID");
+    const Vec3 a = vec(it->v0);
+    const Vec3 areaNormal = cross(vec(it->v1) - a, vec(it->v2) - a);
+    if (dot(areaNormal, areaNormal) > 0.0) normal = unit(areaNormal);
+    if (dot(normal, towardEye) < 0.0) normal = normal * -1.0;
     const double diffuse = std::max(0.0, dot(normal, light));
     const double facing = std::clamp(dot(normal, towardEye), 0.0, 1.0);
     return blend({36, 62, 82}, {218, 238, 226}, std::min(1.0, 0.12 + 0.73 * diffuse + 0.18 * facing));
@@ -466,6 +471,25 @@ int main(int argc, char** argv) {
 
         const Camera camera = makeCamera(tree.header().sceneBox, options);
         std::vector<Pixel> pixels(std::size_t(options.width) * options.height);
+        if (options.idPath) {
+            // The geometric-normal shader needs only the winning primitive and the camera direction.
+            std::ifstream in(*options.idPath, std::ios::binary);
+            auto triangles = treeTriangles(tree);
+            std::sort(triangles.begin(), triangles.end(), [](const Triangle& a, const Triangle& b) { return a.id < b.id; });
+            const Vec3 light = unit(camera.forward * -0.75 + camera.right * -0.50 + camera.up * 0.65);
+            for (uint32_t y = 0; y < options.height; ++y) {
+                for (uint32_t x = 0; x < options.width; ++x) {
+                    Hit hit{};
+                    if (!in.read(reinterpret_cast<char*>(&hit.triId), sizeof(hit.triId)))
+                        throw std::runtime_error("missing or incomplete camera IDs");
+                    pixels[std::size_t(y) * options.width + x] =
+                        shade(triangles, camera.pixelRay(x, y, options), hit, light);
+                }
+            }
+            if (in.peek() != EOF) throw std::runtime_error("too many camera IDs");
+            writePpm(argv[2], options, pixels);
+            return EXIT_SUCCESS;
+        }
         if (options.rayPath) {
             std::vector<Ray> rays;
             rays.reserve(pixels.size());

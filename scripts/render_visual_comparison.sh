@@ -36,11 +36,36 @@ render_scene() {
     "${BUILD_DIR}/bvhbuild" "${obj}" "${sah2}" --kind sah2
     "${BUILD_DIR}/bvhbuild" "${sah2}" "${msah4}" --kind msah4
     local layout
+    local export_flags=()
+    if [[ "${GPU_CHECK:-0}" == 1 ]]; then
+        export_flags=(--export-rays "${prefix}.rays")
+    fi
     for layout in stock prepared; do
         "${BUILD_DIR}/bvhrender" "${msah4}" "${prefix}_${layout}.ppm" \
             --width "${WIDTH}" --height "${HEIGHT}" --layout "${layout}" \
-            --stats "${prefix}_${layout}.json" "$@"
+            --stats "${prefix}_${layout}.json" "${export_flags[@]}" "$@"
+        export_flags=()
     done
+    if [[ "${GPU_CHECK:-0}" == 1 ]]; then
+        local flags=()
+        for layout in stock prepared direct; do
+            flags=()
+            if [[ "${layout}" != stock ]]; then
+                flags=(--compact-nodes --grouped-dense-triangles --sibling-vertex-reuse
+                       --sibling-max-leaves 4 --sibling-fill-tails --sibling-prepared-decode)
+            fi
+            if [[ "${layout}" == direct ]]; then
+                flags+=(--sibling-direct-child-order)
+            fi
+            local gpu="${prefix}_gpu_${layout}"
+            "${BUILD_DIR}/bvhtrace" "${msah4}" "${prefix}.rays" --warmup 1 --iters 1 \
+                --lazy-stack --camera-ids "${gpu}.ids" "${flags[@]}"
+            "${BUILD_DIR}/bvhrender" "${msah4}" "${gpu}.ppm" --width "${WIDTH}" --height "${HEIGHT}" \
+                --shade-ids "${gpu}.ids" "$@"
+            cmp "${prefix}_stock.ppm" "${gpu}.ppm"
+            echo "GPU ${name} ${layout} matches the CPU stock render"
+        done
+    fi
     PAIRS+=(--pair "${name^}:${prefix}_stock.ppm:${prefix}_prepared.ppm")
 }
 

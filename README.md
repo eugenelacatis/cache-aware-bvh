@@ -118,6 +118,8 @@ After the build above, install NumPy and Matplotlib and place `dragon.obj`, `spo
 
 The script rebuilds the trees, renders both layouts and checks for matching nonzero geometry hit counts and exact RGB equality before writing the report figure and [web assets](web/public/comparisons/). Black pixels in the 10× difference images mean all channels matched. Intermediate trees, PPMs and JSON statistics stay in `build/render_compare/`. Set `MESH_DIR` for another input directory or pass a different build directory as the first argument.
 
+For the CUDA check, build `bvhtrace` as well and run `GPU_CHECK=1 ./scripts/render_visual_comparison.sh build`. This exports the same pixel-center rays, runs Stock, Sibling Prepared and Sibling Direct on the GPU and shades the returned triangle IDs on the CPU. The script stops if any resulting PPM differs from CPU Stock. All nine images matched on the RTX 5070.
+
 ### Compression and traversal study
 
 The [matched experiment](docs/plots/compression_study.md) compares SAH4, MSAH4 and Mem4 on the same input geometry and rays. On the RTX 5070, Sibling Direct saved 42.8–46.3% of MSAH4 storage and 14.4–15.9% of kernel time versus stock. A tighter register cap slowed all nine paired trials. Matched Nsight captures showed 19.2–61.2% fewer DRAM bytes per ray for Direct versus stock. The earlier RTX 2070 Super measurements favored conventional child ordering.

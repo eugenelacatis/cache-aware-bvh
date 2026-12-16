@@ -82,6 +82,25 @@ def test_camera_export_matches_image_grid(tmp_path):
     assert grid[0, 0, 0] < 0 < grid[0, -1, 0]
     assert grid[-1, 0, 1] < 0 < grid[0, 0, 1]
 
+    ids_file = tmp_path / "camera.ids"
+    ids = np.full(15, 0xffffffff, dtype=np.uint32)
+    ids[7] = 0
+    ids.tofile(ids_file)
+    out = tmp_path / "shaded.ppm"
+    command = [binaries / "bvhrender", tree, out, "--width", "5", "--height", "3",
+               "--orbit", "0", "0", "--shade-ids", ids_file]
+    subprocess.run(command, check=True)
+    pixels = out.read_bytes()[-45:]
+    assert pixels[:3] == bytes([12, 18, 28])
+    assert pixels[21:24] == (tmp_path / "image.ppm").read_bytes()[-45:][21:24] != pixels[:3]
+
+    for data, message in [(ids.tobytes()[:-1], "incomplete camera IDs"),
+                          (ids.tobytes() + b"x", "too many camera IDs"),
+                          (np.ones(15, dtype=np.uint32).tobytes(), "unknown triangle ID")]:
+        ids_file.write_bytes(data)
+        result = subprocess.run(command, capture_output=True, text=True)
+        assert result.returncode != 0 and message in result.stderr
+
 
 @pytest.mark.parametrize("field,value", [
     ("tree_sha256", "changed"), ("rays_sha256", "changed"), ("mean_ms", "nan"),

@@ -81,3 +81,33 @@ def test_camera_export_matches_image_grid(tmp_path):
     np.testing.assert_allclose(grid[1, 2], [0, 0, -1])
     assert grid[0, 0, 0] < 0 < grid[0, -1, 0]
     assert grid[-1, 0, 1] < 0 < grid[0, 0, 1]
+
+
+@pytest.mark.parametrize("field,value", [
+    ("tree_sha256", "changed"), ("rays_sha256", "changed"), ("mean_ms", "nan"),
+    ("near_ties", "1"), ("mismatches", "1"), ("verified_rays", "0"), ("tree_bytes", "1"),
+])
+def test_analysis_rejects_corrupt_runs(field, value):
+    import analyze_compression as analysis
+
+    path = Path(__file__).resolve().parents[1] / "docs/data/compression16/bistro/timings.csv"
+    rows = analysis.read(path)
+    rows[0][field] = value
+    with pytest.raises(ValueError):
+        analysis.validate(rows, "bistro", 3)
+
+
+def test_paired_changes_use_each_pass_baseline():
+    import analyze_compression as analysis
+
+    path = Path(__file__).resolve().parents[1] / "docs/data/compression16/bistro/timings.csv"
+    rows = analysis.read(path)
+    for row in rows:
+        if row["tree"] == "msah4" and row["layout"] in ("stock", "direct"):
+            values = [10, 20, 30] if row["layout"] == "stock" else [15, 16, 12]
+            row["mean_ms"] = str(values[int(row["repeat"])])
+    direct = next(r for r in analysis.summarize(rows, "bistro", 3, [])
+                  if r["tree"] == "msah4" and r["layout"] == "direct" and r["baseline"] == "stock")
+    assert direct["wins"] == 2 and direct["time_pct"] == pytest.approx(-20)
+    assert direct["min_pct"] == pytest.approx(-60) and direct["max_pct"] == pytest.approx(50)
+    assert direct["dram_B_per_ray"] == ""

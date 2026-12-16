@@ -1,0 +1,26 @@
+ Function void bvhTraceKernel<4, false, Triangle, true, 128, 12, void, Node4>(Node4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:64 STACK:480 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0
+--
+ Function void bvhTraceKernel<4, false, Triangle, true, 128, 12, void, CompactNode4>(CompactNode4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:64 STACK:480 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0
+--
+ Function void bvhTraceKernel<4, false, DenseTriangle, true, 128, 12, void, Node4>(Node4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:64 STACK:480 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0
+--
+ Function void bvhTraceKernel<4, false, DenseTriangle, true, 128, 12, void, CompactNode4>(CompactNode4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:64 STACK:480 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0
+--
+ Function void bvhTraceKernel<4, false, SiblingVertexTriangle, true, 128, 12, void, CompactNode4>(CompactNode4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:72 STACK:480 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0
+--
+ Function void bvhTraceKernel<4, false, PreparedSiblingVertexTriangle, true, 128, 12, void, CompactNode4>(CompactNode4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:72 STACK:480 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0
+--
+ Function void bvhTraceKernel<4, false, PreparedSiblingVertexTriangle, true, 128, 12, RegisterChildOrder4, CompactNode4>(CompactNode4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:72 STACK:440 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0
+--
+ Function void bvhTraceKernelDirect<false, 128, 12, 72>(CompactNode4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:72 STACK:440 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0
+--
+ Function void bvhTraceKernelDirect<false, 128, 12, 64>(CompactNode4 const*, unsigned char const*, Box, Ray const*, unsigned int, Hit*):
+  REG:64 STACK:440 SHARED:12288 LOCAL:0 CONSTANT[2]:8 CONSTANT[0]:416 TEXTURE:0 SURFACE:0 SAMPLER:0

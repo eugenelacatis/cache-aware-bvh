@@ -1,0 +1,144 @@
+tree  build/bench_work/t8_small_sah2.bvh  (width 2, 4113 nodes)
+trace build/bench_work/t8_small_meas_bounce.trace  (closest-hit, 32768 rays, 497567 events, 1002547 sector accesses, 16468 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536        16468     0.5026            0            0        65536.0  PASS
+      48    1572864    786432        16468     0.5026            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/t8_small_msah4.bvh  (width 4, 982 nodes)
+trace build/fidelity_work/t8_small_msah4.trace  (closest-hit, 32768 rays, 256829 events, 990752 sector accesses, 11381 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536        11381     0.3473            0            0        65536.0  PASS
+      48    1572864    786432        11381     0.3473            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/t8_large_sah2.bvh  (width 2, 77486 nodes)
+trace build/bench_work/t8_large_meas_bounce.trace  (closest-hit, 32768 rays, 572772 events, 1150730 sector accesses, 131817 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       131817     4.0227          745        73641       212815.8  PASS
+      48    1572864    786432       131817     4.0227            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/t8_large_msah4.bvh  (width 4, 18221 nodes)
+trace build/fidelity_work/t8_large_msah4.trace  (closest-hit, 32768 rays, 294693 events, 1160274 sector accesses, 110961 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       110961     3.3863            0        47698       160930.5  PASS
+      48    1572864    786432       110961     3.3863            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/sponza_sah2.bvh  (width 2, 130977 nodes)
+trace build/bench_work/sponza_meas_bounce.trace  (closest-hit, 32768 rays, 712372 events, 1587569 sector accesses, 73083 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536        73083     2.2303            0         7547        80629.8  PASS
+      48    1572864    786432        73083     2.2303            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/sponza_msah4.bvh  (width 4, 38521 nodes)
+trace build/fidelity_work/sponza_msah4.trace  (closest-hit, 32768 rays, 329452 events, 1393353 sector accesses, 65066 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536        65066     1.9857            0            0        65536.0  PASS
+      48    1572864    786432        65066     1.9857            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/dragon_sah2.bvh  (width 2, 480258 nodes)
+trace build/bench_work/dragon_meas_bounce.trace  (closest-hit, 32768 rays, 1227433 events, 2534651 sector accesses, 513723 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       740093    22.5858       449677       635260      1336036.6  PASS
+      48    1572864    786432       513723    15.6776            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/dragon_msah4.bvh  (width 4, 131339 nodes)
+trace build/fidelity_work/dragon_msah4.trace  (closest-hit, 32768 rays, 628077 events, 2518024 sector accesses, 473384 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       682437    20.8263       403709       587657      1240832.1  PASS
+      48    1572864    786432       473384    14.4465            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/sponza_2x2x1_sah2.bvh  (width 2, 523911 nodes)
+trace build/bench_work/sponza_2x2x1_meas_bounce.trace  (closest-hit, 32768 rays, 831667 events, 1836825 sector accesses, 148963 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       150574     4.5952        17891        87764       241061.3  PASS
+      48    1572864    786432       148963     4.5460            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/sponza_2x2x1_msah4.bvh  (width 4, 154080 nodes)
+trace build/fidelity_work/sponza_2x2x1_msah4.trace  (closest-hit, 32768 rays, 383701 events, 1611872 sector accesses, 130337 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       130337     3.9776            0        64801       195136.0  PASS
+      48    1572864    786432       130337     3.9776            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/sponza_large_sah2.bvh  (width 2, 2356844 nodes)
+trace build/bench_work/sponza_large_meas_bounce.trace  (closest-hit, 32768 rays, 861709 events, 1893814 sector accesses, 252162 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       279237     8.5216       121090       205801       477131.7  PASS
+      48    1572864    786432       252162     7.6954            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/sponza_large_msah4.bvh  (width 4, 693337 nodes)
+trace build/fidelity_work/sponza_large_msah4.trace  (closest-hit, 32768 rays, 407735 events, 1709822 sector accesses, 220402 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       236738     7.2247        89330       163975       393481.0  PASS
+      48    1572864    786432       220402     6.7261            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/dragon_2x2x2_sah2.bvh  (width 2, 3841858 nodes)
+trace build/bench_work/dragon_2x2x2_meas_bounce.trace  (closest-hit, 32768 rays, 1462521 events, 3010963 sector accesses, 1009450 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536      1387419    42.3407       982882      1183007      2431513.9  PASS
+      48    1572864    786432      1009450    30.8060            0       223018      1232467.4  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/dragon_2x2x2_msah4.bvh  (width 4, 1050334 nodes)
+trace build/fidelity_work/dragon_2x2x2_msah4.trace  (closest-hit, 32768 rays, 748093 events, 2998712 sector accesses, 960162 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536      1327399    40.5090       932062      1131220      2327941.5  PASS
+      48    1572864    786432       960162    29.3018            0       173730      1133891.6  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/bistro_sah2.bvh  (width 2, 1309567 nodes)
+trace build/bench_work/bistro_meas_bounce.trace  (closest-hit, 32768 rays, 1364268 events, 3424002 sector accesses, 326228 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       420863    12.8437       202841       364312       794148.9  PASS
+      48    1572864    786432       326228     9.9557            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)
+tree  build/bench_work/bistro_msah4.bvh  (width 4, 383401 nodes)
+trace build/fidelity_work/bistro_msah4.trace  (closest-hit, 32768 rays, 677695 events, 3175422 sector accesses, 298587 distinct sectors)
+
+  cap MB  C sectors         h   LRU misses    LRU/ray        A0(C)        A0(h)     T7 ceiling  T7
+--------------------------------------------------------------------------------------------------
+       4     131072     65536       371022    11.3227       167515       314968       695462.4  PASS
+      48    1572864    786432       298587     9.1122            0            0       786432.0  PASS
+
+E_mem: not computed (no --tau and the tree header tau is not finite)

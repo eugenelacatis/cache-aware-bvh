@@ -112,6 +112,8 @@ If Nsight Compute reports `ERR_NVGPUCTRPERM`, run the sweep with authorized GPU 
 
 ### RTX 5070 matched-pressure benchmark
 
+The [comparison table](docs/plots/plot6_matched_pressure_2070s_vs_5070.md) and [figure](docs/plots/plot6_matched_pressure_2070s_vs_5070.png) use the original heavy run. Stock Dragon 3×3×2 on the RTX 5070 read 1,206.0 bytes per ray, close to 1,272.9 for Dragon on the RTX 2070 Super. The scenes use different tile counts, so similar DRAM traffic alone cannot isolate the effect of GPU architecture.
+
 With Dragon and Sponza staged, run the heavy tier and generate the report table and figure from the repository root.
 
 ```sh
@@ -127,7 +129,7 @@ The runner writes `harsha_method_{timing,ncu}.csv` in `results/rtx5070/`. The pl
 
 ### RTX 5070 size sweep and repeatability
 
-The [size sweep](docs/plots/study_5070_timing.md) compares Stock MSAH4 and Compact + Grouped on seven Dragon and five Sponza sizes. Sponza spans the 48 MiB L2 boundary. The three heavy scenes get five passes with alternating layout order. The report gives the median and range of the savings measured within each pair.
+The [full Nsight study](docs/plots/study_5070.md) compares Stock MSAH4 and Compact + Grouped on seven Dragon and five Sponza sizes. Compact + Grouped was faster at all 12 sizes, including Sponza below the 48 MiB L2 boundary. Across five passes with alternating layout order on each heavy scene, median paired savings ranged from 44.1% to 46.3% for DRAM reads and from 12.3% to 25.5% for kernel time. The [timing-only sweep](docs/plots/study_5070_timing.md) covers a separate set of runs.
 
 ```sh
 ./scripts/run_5070_study.sh

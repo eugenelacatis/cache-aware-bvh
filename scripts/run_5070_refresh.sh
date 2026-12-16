@@ -63,6 +63,9 @@ if [[ $phase != core ]]; then
                     flags+=(--shared-change "$change")
                 done ;;
         esac
+        if [[ -f "$root/$experiment/prepared" ]]; then
+            flags+=(--profile-only)
+        fi
         run_suite "$experiment" python3 scripts/run_triangle_grouping.py "$experiment" --bin "$bin" \
             --output "$root/$experiment" "${grouping[@]}" "${flags[@]}"
     done

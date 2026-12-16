@@ -132,6 +132,28 @@ The [matched experiment](docs/plots/compression_study.md) compares SAH4, MSAH4 a
 
 Run `python3 scripts/analyze_compression.py` to regenerate the [layout chart](docs/plots/compression_tradeoffs.png), [collapse chart](docs/plots/compression_collapse.png) and [paired results](docs/plots/compression_summary.csv) from archived data.
 
+## RTX 5070 benchmark refresh
+
+The [timing report](docs/plots/refresh5070/README.md) and [portable CSVs](docs/data/refresh5070/) are versioned together. Run `python3 scripts/report_5070_refresh.py` with NumPy and Matplotlib to reproduce the charts without GPU access. Raw working files stay under the ignored `results/` and build directories.
+
+For a new run, use a unique tag such as `sweep1`. These commands assume a Release build in `build-rtx5070` with CUDA architecture 120. The default runner uses CUDA events and omits Nsight. Set `RUN_NCU=1` on a counter-enabled machine to collect the separate profiles with a new tag.
+
+```sh
+./scripts/restore_meshes.sh
+cmake --build build-rtx5070 -j 6
+BUILD_DIR=build-rtx5070 ./scripts/run_tests.sh
+./scripts/run_5070_refresh.sh sweep1 core
+```
+
+The core run covers Track 1, the heavy method comparison, the size sweep, sibling repeats and the compression study. The experiments phase adds the full-resolution image checks, matched BVH4, CUDA leaf repartitioning and all four triangle-grouping experiments. The latter experiments require local calibration artifacts. The grouping runner verifies the archived ray and tree hashes in `rtx5070-bvh4-grouped-tau-confirm-105269` and `rtx5070-bvh4-treelet-regroup-calibration`. Repartitioning also requires `rtx5070-bvh4-leaf-sector-4096`, its original toolchain under `build/bvh4-spill-refine`, and jq. Keep those directories under `results/` with their original work trees available. A fresh checkout can reproduce the figures and run the core suites from the included mesh archives.
+
+```sh
+./scripts/run_5070_refresh.sh sweep1 experiments
+python3 scripts/report_5070_refresh.py --archive results/sweep1 --data results/sweep1/public --out results/sweep1/plots
+```
+
+The archive command imports only the timing study. Review the output before replacing the published data and figures.
+
 ## Profiling
 
 Run the full matrix (`sah2`, `sah4`, `msah4`, and `mem4` tau sweep across scenes and ray types) with `./scripts/run_benchmarks.sh`. To profile one tree directly with Nsight Compute and a warm L2 cache (skipping the warm-up launch):

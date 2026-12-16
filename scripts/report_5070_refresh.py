@@ -1,0 +1,324 @@
+"""Validate, archive and plot measured RTX 5070 timings. No historical fallback."""
+import argparse
+import csv
+from collections import defaultdict
+from itertools import product
+from pathlib import Path
+from statistics import median
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
+import numpy as np
+
+import analyze_compression
+from study_compression import write_rows
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import analyze_5070_study as sizes
+
+SCENES = ("t8_small", "t8_large", "dragon", "dragon_2x2x2", "sponza",
+          "sponza_2x2x1", "sponza_large", "bistro")
+LABELS = ("T8 small", "T8 large", "Dragon", "Dragon\n2×2×2", "Sponza",
+          "Sponza\n2×2×1", "Sponza\n3×3×2", "Bistro")
+WORK = {("isotropic", "all"): "Isotropic · all hits", ("isotropic", "closest"): "Isotropic · closest",
+        ("bounce", "closest"): "Bounce · closest", ("camera", "closest"): "Camera · closest"}
+KINDS = ("sah2", "sah4", "msah4", *(f"SA {t}" for t in (0.1, 0.03, 0.01, 0.003, 0.001, 0.0003)),
+         *(f"Measured {t}" for t in (0.01, 0.003, 0.001)))
+ARMS = ("stock_msah4", "compact_grouped", "sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct")
+GROUPS = ("shared", "shared-next", "branches", "overlap")
+COLOR = "#183650"
+CMAP = LinearSegmentedColormap.from_list("time", ["#b74723", "#faf9f6", "#006d71"])
+
+
+def rows(path):
+    with path.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def archive(source, data):
+    # Only publish measured data, stripping workstation prefixes from tree paths.
+    for suite in ("track1", "method", "sizes", "siblings", "compression", "images", "matched",
+                  "repartition", *GROUPS):
+        if f"Passed {suite}" not in (source / "status").read_text().splitlines():
+            raise ValueError(f"No completed {suite} run recorded in {source}")
+    if rows(source / "track1/ncu_metrics.csv"):
+        raise ValueError("Expected a timing-only sweep")
+    files = ["track1/gpu_timing.csv", "track1/tree_metrics.csv", "method/harsha_method_timing.csv",
+             "matched/matched.csv"]
+    for mode, passes in (("timing", 5), ("siblings", 3)):
+        if not (source / "study" / mode / "complete").is_file():
+            raise ValueError(f"Missing completion marker for {mode}")
+        files.extend(f"study/{mode}/pass-{p}/harsha_method_timing.csv" for p in range(1, passes + 1))
+    for scene in ("dragon", "sponza", "bistro"):
+        files.extend(f"compression/{scene}/{name}.csv" for name in ("views", "timings"))
+    for name in GROUPS:
+        for scene in ("dragon", "sponza_2x2x1", "bistro_exterior"):
+            files.append(f"{name}/{scene}/paired.csv")
+    for name in files + [f"{source.name}-leaves/matched.csv"]:
+        measurements = rows(source / name)
+        if not measurements:
+            raise ValueError(f"Empty measurements in {name}")
+        for r in measurements:
+            if "tree_path" in r:
+                r["tree_path"] = Path(r["tree_path"]).name
+        dest = data / ("leaves/matched.csv" if name.endswith("-leaves/matched.csv") else name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        write_rows(dest, measurements)
+    for mode in ("timing", "siblings"):
+        (data / "study" / mode / "complete").write_text("Complete\n")
+    brute = (source / "track1/bruteforce_vs_bvh.txt").read_text().splitlines()
+    (data / "track1/bruteforce_vs_bvh.txt").write_text("\n".join(
+        line for line in brute if not line.strip().startswith("Tree ")) + "\n")
+
+
+def check(r):
+    if (not 0 < float(r["mean_ms"]) < float("inf") or int(r["tree_bytes"]) <= 0
+            or int(r.get("mismatches") or 0) or int(r.get("rays", 1_000_000)) != 1_000_000
+            or ("gpu_name" in r and r["gpu_name"] != "NVIDIA GeForce RTX 5070")):
+        raise ValueError(f"Invalid measurement {r}")
+
+
+def kind(r):
+    if r["kind"] != "mem4":
+        return r["kind"]
+    source = {"sa": "SA", "measured": "Measured"}[r["p_source"]]
+    return f'{source} {float(r["tau"]):.4g}'
+
+
+def track1(data):
+    timings, trees = {}, {}
+    for r in rows(data / "track1/tree_metrics.csv"):
+        key = r["scene"], kind(r)
+        if key in trees:
+            raise ValueError(f"Duplicate tree {key}")
+        trees[key] = int(r["total_bytes"])
+    for r in rows(data / "track1/gpu_timing.csv"):
+        check(r)
+        scene, variant = r["scene"], kind(r)
+        key = scene, variant, (r["ray_kind"], r["mode"])
+        if (key in timings or (r["warmup"], r["iters"]) != ("2", "5")
+                or trees[scene, variant] != int(r["tree_bytes"])):
+            raise ValueError(f"Duplicate or inconsistent Track 1 result {key}")
+        timings[key] = float(r["mean_ms"])
+    if set(timings) != set(product(SCENES, KINDS, WORK)) or len(trees) != len(SCENES)*len(KINDS):
+        raise ValueError("Incomplete Track 1 matrix")
+    return timings
+
+
+def heat(ax, values, columns, labels, limit):
+    ax.imshow(values, aspect="auto", cmap=CMAP, vmin=-limit, vmax=limit)
+    ax.set_xticks(range(len(columns)), columns, fontsize=9)
+    ax.set_yticks(range(len(labels)), labels, fontsize=9)
+    ax.tick_params(length=0, pad=7)
+    ax.spines[:].set_visible(False)
+    for (i, j), value in np.ndenumerate(values):
+        label = "—" if np.isnan(value) else f"{value:+.1f}" if abs(value) >= .05 else "0.0"
+        ax.text(j, i, label, ha="center", va="center", fontsize=9,
+                color="white" if abs(value) > .74*limit else COLOR)
+
+
+def plot_track1(data, out):
+    timings = track1(data)
+    fig, axes = plt.subplots(2, 2, figsize=(16, 11))
+    fig.subplots_adjust(left=.10, right=.98, top=.85, bottom=.10, wspace=.25, hspace=.38)
+    fig.text(.035, .955, "Track 1    /    Traversal time saved against MSAH4", weight="bold", fontsize=21)
+    fig.text(.035, .918, "RTX 5070   •   1 million rays per cell   •   Mean of 5 launches after 2 warmups"
+             "   •   Positive values indicate less time (%)", fontsize=12)
+    variants = [v for v in KINDS if v != "msah4"]
+    for ax, (work, title) in zip(axes.flat, WORK.items()):
+        values = np.array([[100*(1-timings[s, v, work]/timings[s, "msah4", work])
+                            for s in SCENES] for v in variants])
+        heat(ax, values, LABELS, variants, 10)
+        ax.set_title(title, weight="bold", loc="left", pad=12)
+    fig.text(.035, .021, "Teal = faster    /    Orange = slower    /    Color saturates at ±10%.    "
+             "SA and Measured use Mem4 with the indicated τ and probability source.", fontsize=11)
+    fig.savefig(out / "track1.png", dpi=150)
+    plt.close(fig)
+    return timings
+
+
+def methods(data, out):
+    scenes = ("sponza", "sponza_2x2x1", "dragon", "bistro",
+              "dragon_2x2x2", "sponza_4x4x2", "dragon_3x3x2")
+    expected = {(s, a) for s, a in product(scenes, ARMS) if s != scenes[-1] or a in ARMS[:2]}
+    measured = sizes.deck.load_method(data / "method", timing_only=True)
+    if set(measured) != expected:
+        raise ValueError("Incomplete method comparison")
+    repeats = []
+    for p in range(1, 4):
+        block = sizes.deck.load_method(data / "study/siblings" / f"pass-{p}", timing_only=True)
+        if set(block) != set(product(scenes[4:6], ARMS)):
+            raise ValueError("Missing sibling repeats")
+        repeats.append(block)
+    for block in [measured, *repeats]:
+        for key, r in block.items():
+            if (r["gpu_name"] != "NVIDIA GeForce RTX 5070" or r["rays"] != 1_000_000
+                    or (r["warmup"], r["iters"]) != ("5", "20")
+                    or not 0 < r["ms"] < float("inf") or not 0 < r["mib"] == measured[key]["mib"]):
+                raise ValueError(f"Inconsistent method row {key}")
+
+    def saved(block, s, a, field):
+        return 100*(1-block[s, a][field]/block[s, ARMS[0]][field])
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
+    fig.subplots_adjust(top=.73, bottom=.16, left=.17, right=.98, wspace=.08)
+    fig.text(.035, .9, "Track 2    /    Storage and traversal savings against stock MSAH4", fontsize=19, weight="bold")
+    fig.text(.035, .83, "RTX 5070   •   1 million bounce rays   •   Mean of 20 launches   •   Positive values indicate savings (%)", fontsize=12)
+    for ax, field, title, limit in zip(axes, ("mib", "ms"), ("GPU tree storage", "Kernel time"), (50, 30)):
+        values = np.array([[saved(measured, s, a, field) if (s, a) in measured else np.nan
+                            for a in ARMS[1:]] for s in scenes])
+        heat(ax, values, ["Grouped", "Prepared", "Direct", "Mem4 Direct"],
+             [sizes.label(s) for s in scenes], limit)
+        ax.set_title(title, fontsize=13, weight="bold", loc="left", pad=12)
+    fig.text(.035, .045, "Tuned compact layouts include tree construction changes. Dashes mark the sibling offset limit on Dragon 3×3×2.", fontsize=11)
+    fig.savefig(out / "method.png", dpi=150)
+    plt.close(fig)
+    lines = ["| Scene | Layout | Median time saved | Min to max |",
+             "|---|---|---:|---:|"]
+    for s, a in product(scenes[4:6], ARMS[1:]):
+        values = [saved(b, s, a, "ms") for b in repeats]
+        lines.append(f"| {sizes.label(s)} | {a} | {median(values):.2f}% | {min(values):.2f}% to {max(values):.2f}% |")
+    return lines
+
+
+def paired(rows_, baseline, rounds, variant):
+    lookup = {}
+    for r in rows_:
+        check(r)
+        key = int(r["round"]), r[variant]
+        if key in lookup:
+            raise ValueError(f"Duplicate round and arm {key}")
+        lookup[key] = r
+    arms = sorted({name for _, name in lookup})
+    if baseline not in arms or set(lookup) != set(product(range(1, rounds+1), arms)):
+        raise ValueError("Missing paired timings")
+    for arm in arms:
+        times = [float(lookup[p, arm]["mean_ms"]) for p in range(1, rounds+1)]
+        deltas = [100*(1-t/float(lookup[p, baseline]["mean_ms"])) for p, t in enumerate(times, 1)]
+        yield dict(arm=arm, baseline=baseline, rounds=rounds, median_ms=median(times),
+                   median_saved_pct=round(median(deltas), 4), min_saved_pct=round(min(deltas), 4),
+                   max_saved_pct=round(max(deltas), 4))
+
+
+def experiments(data, out):
+    summary = []
+    for name, ref, count in [("matched", "msah4_sa_8", 28), ("leaves", "msah", 5)]:
+        groups = defaultdict(list)
+        for r in rows(data / name / "matched.csv"):
+            groups[r["scene"]].append(r)
+        if set(groups) != {"t8_small", "t8_large", "bistro" if name == "matched" else "bistro_exterior"}:
+            raise ValueError(f"Missing scenes for {name}")
+        for scene, group in groups.items():
+            if len(group) != 3*count:
+                raise ValueError(f"Missing trials for {name}/{scene}")
+            summary.extend(dict(suite=name, scene=scene, **record) for record in paired(group, ref, 3, "variant"))
+    for name, count in zip(GROUPS, (3, 9, 3, 3)):
+        for scene in ("dragon", "sponza_2x2x1", "bistro_exterior"):
+            group = rows(data / name / scene / "paired.csv")
+            if len(group) != 5*count:
+                raise ValueError(f"Missing trials for {name}/{scene}")
+            summary.extend(dict(suite=name, scene=scene, **record) for record in paired(group, "baseline", 5, "arm"))
+    write_rows(out / "experiment_summary.csv", summary)
+    return summary
+
+
+def plot_experiments(summary, out):
+    fig, axes = plt.subplots(1, 2, figsize=(14, 9), gridspec_kw={"width_ratios": [1, 1]})
+    fig.subplots_adjust(left=.17, right=.98, top=.85, bottom=.09, wspace=.73)
+    fig.text(.035, .94, "Calibration experiments    /    Median paired time saved (%)", fontsize=19, weight="bold")
+    fig.text(.035, .89, "RTX 5070   •   Per-scene controls   •   Teal = faster    /    Orange = slower"
+             "   •   Color saturates at ±15%", fontsize=11)
+    arms = [(r["suite"], r["arm"]) for r in summary if r["arm"] != r["baseline"]]
+    for ax, first in zip(axes, (True, False)):
+        keys = list(dict.fromkeys(k for k in arms if (k[0] == "matched") == first))
+        matrix = []
+        for suite, arm in keys:
+            values = {r["scene"]: r["median_saved_pct"] for r in summary if r["suite"] == suite and r["arm"] == arm}
+            scenes = ("t8_small", "t8_large") if suite in ("matched", "leaves") else ("dragon", "sponza_2x2x1")
+            matrix.append([values[s] for s in (*scenes, "bistro" if suite == "matched" else "bistro_exterior")])
+        labels = ["T8 small", "T8 large", "Bistro"] if first else ["Scene A", "Scene B", "Bistro"]
+        heat(ax, np.array(matrix), labels, [arm.replace("_", " ") for _, arm in keys], 15)
+        ax.set_title("BVH4 vs MSAH4 SA 8" if first else "Repartitioning and triangle grouping", pad=12, weight="bold")
+        for i in range(1, len(keys)):
+            if keys[i][0] != keys[i-1][0]:
+                ax.axhline(i-.5, color="white", linewidth=4)
+    fig.text(.035, .025, "Right panel   •   A/B = T8 small/large for the first four rows, then Dragon/Sponza 2×2×1."
+             "   •   See experiment_summary.csv for the controls.", fontsize=10)
+    fig.savefig(out / "experiments.png", dpi=150)
+    plt.close(fig)
+
+
+def report(data, out):
+    out.mkdir(parents=True, exist_ok=True)
+    plt.rcParams.update({"text.color": COLOR, "xtick.color": COLOR, "ytick.color": COLOR})
+    timings = plot_track1(data, out)
+    sibling_lines = methods(data, out)
+    passes = sizes.load_passes(data / "study/timing", timing_only=True)
+    sizes.plot(passes, [], out / "sizes")
+    analyze_compression.analyze(data / "compression", out, 3)
+    summary = experiments(data, out)
+    plot_experiments(summary, out)
+    lines = ["# RTX 5070 benchmark refresh", "",
+             "These results measure CUDA traversal on one RTX 5070. Positive savings mean less time or storage. "
+             "GPU counter permissions prevented fresh Nsight captures. No archived counters enter these charts. "
+             "Tree size measures storage, so it cannot establish a change in DRAM traffic.", "",
+             "## Track 1", "",
+             "All 384 timings cover one million rays each. Each cell compares a tree with the same scene and "
+             "workload on MSAH4. The runner averages five timed launches after two warmups. "
+             "One run per cell makes small differences tentative. Only SAH2 isotropic all-hit traversal "
+             "receives the full CPU comparison on each scene.", "",
+             "![Time savings across eight scenes and four workloads](track1.png)", "",
+             "### Bistro Exterior", "",
+             "| Workload | MSAH4 ms | Lowest observed ms | Tree |", "|---|---:|---:|---|"]
+    for work, title in WORK.items():
+        time, variant = min((timings["bistro", v, work], v) for v in KINDS)
+        lines.append(f"| {title} | {timings['bistro', 'msah4', work]:.4f} | {time:.4f} | {variant} |")
+    lines += ["", "## Track 2", "",
+              "The seven-scene method run compares 32 configurations. Layouts include tuned build costs, "
+              "breadth-first order and traversal options. Each uses one million bounce rays after a separate "
+              "32,768-ray CPU check.", "", "![Layout comparisons](method.png)", "",
+              "### Sibling repeatability", "",
+              "Three additional fixed-order passes on the two heavy scenes give the following paired time "
+              "savings against Stock MSAH4. Each pass uses five warmups and twenty timed launches.", "", *sibling_lines,
+              "", "### Size sweep", "",
+              "Stock and Grouped switch order between passes on the three heavy scenes. Other sizes run once. "
+              "Tiling changes ray paths as well as tree size.", "", "![Time by tree size](sizes.png)", "",
+              "| Heavy scene | Median time saved | Range over five passes | Wins |", "|---|---:|---:|---:|"]
+    for s in sizes.HEAVY:
+        v = sizes.samples(passes, s, "ms")
+        lines.append(f"| {sizes.label(s)} | {median(v):.2f}% | {min(v):.2f}% to {max(v):.2f}% | {sum(x>0 for x in v)}/5 |")
+    lines += ["", "## Compression and collapse", "",
+              "The separate three-scene sweep runs 17 configurations in three randomized passes per scene. "
+              "These builds and their baselines differ from the tuned Track 2 method run.", "",
+              "![Compression trade-offs](compression_tradeoffs.png)", "",
+              "![Collapse costs](compression_collapse.png)", "",
+              "[Paired changes](compression_summary.csv) use negative values for decreases.", "",
+              "## Exploratory suites", "",
+              "The matched grid compares both leaf caps, two probability sources and six Mem4 thresholds "
+              "against MSAH4 with surface-area probabilities and a leaf cap of eight. The CUDA leaf experiment "
+              "uses its own MSAH control. Both use three rounds. The four grouping experiments each use "
+              "five rounds with their own baseline on checksum-verified archived inputs. The shared experiment "
+              "uses indexed vertices, shared-next uses sibling reuse, and branches and overlap use grouped leaves. "
+              "The measurements are fresh. These exploratory comparisons do not establish a confirmed winner.", "",
+              "![Paired experiments](experiments.png)", "", "[Medians and ranges](experiment_summary.csv)", "",
+              "## Reproduction", "",
+              "Run `python3 scripts/report_5070_refresh.py` from the repository root to regenerate "
+              "the figures and tables with Matplotlib and NumPy from the [archived CSVs](../../data/refresh5070/). "
+              "No GPU is needed to regenerate them. See the [runner instructions](../../../README.md#rtx-5070-benchmark-refresh) "
+              "for fresh measurements.", ""]
+    (out / "README.md").write_text("\n".join(lines))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, help="Import a completed timing-only run from results/")
+    parser.add_argument("--data", type=Path, default=ROOT / "docs/data/refresh5070")
+    parser.add_argument("--out", type=Path, default=ROOT / "docs/plots/refresh5070")
+    args = parser.parse_args()
+    if args.archive:
+        archive(args.archive, args.data)
+    report(args.data, args.out)

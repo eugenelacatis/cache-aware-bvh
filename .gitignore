@@ -18,9 +18,6 @@ build/
 *.ncu-rep
 *.nsys-rep
 
-# Local benchmark results
-/results/
-
 # Local paper and reproduction bundle
 /output/pdf/cache-aware-bvh.pdf
 /output/pdf/cache-aware-bvh-latex.zip

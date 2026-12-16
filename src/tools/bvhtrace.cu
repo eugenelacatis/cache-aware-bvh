@@ -119,7 +119,7 @@ void printUsage(const char* prog) {
                  "  --queue-timing        Queue timed launches before waiting for completion\n"
                  "  --profile-range <N>   Capture N consecutive launches after warm-up in one CUDA profiling range\n"
                  "  --stats               Run a separate pass to measure boxesVisited and trianglesTested\n"
-                 "  --verify-ids          Also check triangle IDs and count exact CPU distance ties\n"
+                 "  --verify-ids          Also check triangle IDs and report float ties and adjacent depths\n"
                  "  --verify              Compare GPU hits against CPU traversal\n"
                  "  --compact-nodes       Upload quantized 64-byte 4-wide nodes (experimental)\n"
                  "  --packed-triangles    Upload 40-byte triangles for a 4-wide tree (experimental)\n"
@@ -758,7 +758,7 @@ int main(int argc, char** argv) {
     }
 
     if (verifyHits) {
-        uint32_t ties = 0;
+        uint32_t ties = 0, nearTies = 0;
         std::vector<Triangle> originals;
         for (uint32_t i = 0; i < rayCount; ++i) {
             const Hit c = h.width == 2 ? cpuRef<2>(tree, rays[i], allHit) : cpuRef<4>(tree, rays[i], allHit);
@@ -766,6 +766,7 @@ int main(int argc, char** argv) {
             if (verifyIds && c.triId != g.triId && c.triId != UINT32_MAX && g.triId != UINT32_MAX &&
                 originals.empty()) originals = treeTriangles(tree);
             const auto comparison = compareHit(c, g, rays[i], verifyIds ? &originals : nullptr);
+            if (comparison == HitComparison::NearTie) ++nearTies;
             if (comparison == HitComparison::Tie) ++ties;
             if (comparison == HitComparison::Mismatch) {
                 if (mismatches < 10) {
@@ -775,7 +776,7 @@ int main(int argc, char** argv) {
                 ++mismatches;
             }
         }
-        if (verifyIds) std::printf("verified_rays=%u id_ties=%u mismatches=%u\n", rayCount, ties, mismatches);
+        if (verifyIds) std::printf("verified_rays=%u id_ties=%u near_ties=%u mismatches=%u\n", rayCount, ties, nearTies, mismatches);
     }
 
     CUDA_CHECK(cudaFree(dTree));

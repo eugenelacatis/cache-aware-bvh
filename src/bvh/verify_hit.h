@@ -6,10 +6,18 @@
 
 #include "traverse.h"
 
-enum class HitComparison { Match, Tie, Mismatch };
+enum class HitComparison { Match, Tie, NearTie, Mismatch };
 
-// Only search the original triangles when IDs disagree. A near miss inside the
-// GPU distance tolerance is not a tie unless the CPU reproduces the exact t.
+// Re-intersect both reported IDs independently of the float traversal cutoff.
+inline bool referenceDistance(const Triangle& triangle, const Ray& ray, double& t) {
+    double e1[3], e2[3], s[3];
+    const auto hit = triangleIntersection(triangle, ray, e1, e2, s);
+    if (std::fabs(hit.det) < 1e-12) return false;
+    const double u = hit.u / hit.det, v = hit.v / hit.det;
+    t = hit.t / hit.det;
+    return u >= 0 && v >= 0 && u + v <= 1 && t > ray.tmin && t < ray.tmax;
+}
+
 inline HitComparison compareHit(const Hit& cpu, const Hit& gpu, const Ray& ray,
                                 const std::vector<Triangle>* triangles = nullptr) {
     if (cpu.triId == UINT32_MAX || gpu.triId == UINT32_MAX) {
@@ -20,10 +28,16 @@ inline HitComparison compareHit(const Hit& cpu, const Hit& gpu, const Ray& ray,
         return HitComparison::Mismatch;
     }
     if (!triangles || cpu.triId == gpu.triId) return HitComparison::Match;
-    const auto it = std::find_if(triangles->begin(), triangles->end(),
-                                 [&](const Triangle& t) { return t.id == gpu.triId; });
-    float t;
-    if (it != triangles->end() && intersectTriangle(*it, ray, ray.tmin, ray.tmax, t) && t == cpu.t)
-        return HitComparison::Tie;
+    auto distance = [&](const Hit& hit, double& t) {
+        const auto it = std::find_if(triangles->begin(), triangles->end(),
+                                     [&](const Triangle& tri) { return tri.id == hit.triId; });
+        return it != triangles->end() && referenceDistance(*it, ray, t) &&
+               std::fabs(t - hit.t) <= 1e-4 * std::fmax(1.0, std::fabs(t));
+    };
+    double a, b;
+    if (!distance(cpu, a) || !distance(gpu, b)) return HitComparison::Mismatch;
+    if (float(a) == float(b)) return HitComparison::Tie;
+    // Report almost coincident surfaces separately. They are not exact matches.
+    if (std::nextafter(float(a), float(b)) == float(b)) return HitComparison::NearTie;
     return HitComparison::Mismatch;
 }

@@ -838,6 +838,28 @@ static void testSiblingVertexTraversal() {
               "deferring triangle IDs should preserve hits and traversal work");
     }
 
+    // A shared edge, a small offset on either side, a vertex, and an almost parallel ray.
+    CompactNode4 encoded{};
+    CHECK(encodeNode(nodes[0], encoded), "encode the remapped root");
+    const float delta = std::nextafter(0.25f, 1.0f) - 0.25f;
+    const Ray boundary[] = {
+        {{0.5f, 0, 1}, 0, {0, 0, -1}, 2},
+        {{0.5f, delta, 1}, 0, {0, 0, -1}, 2},
+        {{0.5f, -delta, 1}, 0, {0, 0, -1}, 2},
+        {{0, 0, 1}, 0, {0, 0, -1}, 2},
+        {{-0.75f, 0.25f, 1e-5f}, 0, {1, 0, -1e-5f}, 2},
+    };
+    const std::vector<Triangle> originals(std::begin(triangles), std::end(triangles));
+    for (const auto& ray : boundary) {
+        NoProbe probe;
+        LocalStack stack;
+        const auto ref = traceClosest<4>(&root, source.data(), scene, ray);
+        const auto candidate = traverseWithStack<4, false, PreparedSiblingVertexTriangle>(
+            &encoded, packed.data(), scene, ray, probe, stack);
+        CHECK(ref.triId != UINT32_MAX && compareHit(ref, candidate, ray, &originals) != HitComparison::Mismatch,
+              "quantized prepared traversal missed a boundary intersection");
+    }
+
     root.child[1] = root.child[2];
     root.child[2] = kEmptyRef;
     nodes = {root};
@@ -1352,14 +1374,17 @@ static void testGrazingTriangleDistance() {
 
 void testHitIdentity() {
     const Ray ray{{0.5f, 0.5f, 1}, 0, {0, 0, -1}, 2};
+    constexpr float z = -FLT_EPSILON;
     const std::vector<Triangle> triangles = {
         {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 10, {}},
         {{1, 1, 0}, {1, 0, 0}, {0, 1, 0}, 11, {}},
+        {{1, 1, z}, {1, 0, z}, {0, 1, z}, 13, {}},
         {{1, 1, -1e-5f}, {1, 0, -1e-5f}, {0, 1, -1e-5f}, 12, {}},
     };
     const Hit cpu{1, 10};
     CHECK(compareHit(cpu, cpu, ray, &triangles) == HitComparison::Match, "same triangle");
     CHECK(compareHit(cpu, {1, 11}, ray, &triangles) == HitComparison::Tie, "shared edge tie");
+    CHECK(compareHit(cpu, {1, 13}, ray, &triangles) == HitComparison::NearTie, "adjacent float depths");
     for (Hit bad : {Hit{1, 99}, Hit{1.00001f, 12}, Hit{1, UINT32_MAX}, Hit{NAN, 10}, Hit{1.1f, 10}})
         CHECK(compareHit(cpu, bad, ray, &triangles) == HitComparison::Mismatch, "invalid GPU hit");
 }

@@ -302,7 +302,11 @@ def main():
         parser.error("--reference expects SCENE=RESULT_DIRECTORY")
     if overrides.keys() - set(scenes) or any(not path for path in overrides.values()):
         parser.error("--reference must name a selected scene and an archive path")
-    origins = {scene: ROOT / "results" / SCENES[scene][0] for scene in scenes}
+    origins = {}
+    for scene in scenes:
+        reference = SCENES[scene][0]
+        local = ROOT / "results" / reference
+        origins[scene] = local if local.is_dir() else args.bin / "calibration" / reference
     if args.profile_only:
         previous = json.loads((args.output / "preparation.json").read_text())
         if previous["settings"]["experiment"] != args.experiment or previous["scenes"] != scenes:

@@ -145,14 +145,16 @@ BUILD_DIR=build-rtx5070 ./scripts/run_tests.sh
 ./scripts/run_5070_refresh.sh sweep1 core
 ```
 
-The core run covers Track 1, the heavy method comparison, the size sweep, sibling repeats and the compression study. The experiments phase adds the full-resolution image checks, matched BVH4, CUDA leaf repartitioning and all four triangle-grouping experiments. The latter experiments require local calibration artifacts. The grouping runner verifies the archived ray and tree hashes in `rtx5070-bvh4-grouped-tau-confirm-105269` and `rtx5070-bvh4-treelet-regroup-calibration`. Repartitioning also requires `rtx5070-bvh4-leaf-sector-4096`, its original toolchain under `build/bvh4-spill-refine`, and jq. Keep those directories under `results/` with their original work trees available. A fresh checkout can reproduce the figures and run the core suites from the included mesh archives.
+The core run covers Track 1, the heavy method comparison, the size sweep, sibling repeats and the compression study. The experiments phase adds the full-resolution image checks, matched BVH4, CUDA leaf repartitioning and all four triangle-grouping experiments. The latter experiments require local calibration artifacts. The grouping runner verifies the archived ray and tree hashes in `rtx5070-bvh4-grouped-tau-confirm-105269` and `rtx5070-bvh4-treelet-regroup-calibration`. Repartitioning also requires `rtx5070-bvh4-leaf-sector-4096`, its original toolchain under `build/bvh4-spill-refine`, and jq. The runners look for those archive directories under `results/` first and then `build-rtx5070/calibration/`. Keep their original work trees available. A fresh checkout can reproduce the figures and run the core suites from the included mesh archives.
 
 ```sh
 ./scripts/run_5070_refresh.sh sweep1 experiments
 python3 scripts/report_5070_refresh.py --archive results/sweep1 --data results/sweep1/public --out results/sweep1/plots
 ```
 
-The archive command imports only the timing study. Review the output before replacing the published data and figures.
+For the complete profiled rerun on this workstation, run `./scripts/profile_5070.sh` in a terminal. It checks the required inputs and counter access, builds the binaries, runs both test suites and collects fresh timings and Nsight captures in `results/rtx5070-profiled-<UTC timestamp>/`. When the driver restricts counters, the script requests sudo for Nsight and its profiling targets only. Keep the terminal open for authentication prompts. The three extra sibling passes intentionally measure time only.
+
+The `status` file and per-suite logs record progress. On success, the `public/` folder contains portable measurements and `plots/README.md` links to Matplotlib figures. Review and stage those two folders and `comparison.png` separately from working files. Keep the new tag distinct from the existing timing-only data.
 
 ## Profiling
 

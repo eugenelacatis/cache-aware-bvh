@@ -2,6 +2,7 @@
 import argparse
 import csv
 import json
+import os
 from collections import defaultdict
 from itertools import product
 from pathlib import Path
@@ -61,11 +62,19 @@ def archive(source, data):
         raise ValueError("Incomplete CUDA image verification")
     data.mkdir(parents=True, exist_ok=True)
     write_rows(data / "images.csv", checks)
-    if rows(source / "track1/ncu_metrics.csv"):
-        raise ValueError("Expected a timing-only sweep")
+    profiled = bool(rows(source / "track1/ncu_metrics.csv"))
+    sweep = "profiled" if profiled else "timing"
+    if (data / "study" / ("timing" if profiled else "profiled")).exists():
+        raise ValueError("Use separate archive directories for profiled and timing-only measurements")
     files = ["checksums.csv", "device.csv", "track1/gpu_timing.csv", "track1/tree_metrics.csv", "method/harsha_method_timing.csv",
              "matched/matched.csv"]
-    for mode, passes in (("timing", 5), ("siblings", 3)):
+    if profiled:
+        if "Passed counters" not in (source / "status").read_text().splitlines():
+            raise ValueError("Missing compression profiles")
+        files.extend(["track1/ncu_metrics.csv", "method/harsha_method_ncu.csv"])
+        files.extend(f"study/profiled/pass-{p}/harsha_method_ncu.csv" for p in range(1, 6))
+        files.extend(f"compression/{scene}/profile.csv" for scene in ("dragon", "sponza", "bistro"))
+    for mode, passes in ((sweep, 5), ("siblings", 3)):
         if not (source / "study" / mode / "complete").is_file():
             raise ValueError(f"Missing completion marker for {mode}")
         files.extend(f"study/{mode}/pass-{p}/harsha_method_timing.csv" for p in range(1, passes + 1))
@@ -84,7 +93,7 @@ def archive(source, data):
         dest = data / ("leaves/matched.csv" if name.endswith("-leaves/matched.csv") else name)
         dest.parent.mkdir(parents=True, exist_ok=True)
         write_rows(dest, measurements)
-    for mode in ("timing", "siblings"):
+    for mode in (sweep, "siblings"):
         (data / "study" / mode / "complete").write_text("Complete\n")
     brute = (source / "track1/bruteforce_vs_bvh.txt").read_text().splitlines()
     (data / "track1/bruteforce_vs_bvh.txt").write_text("\n".join(
@@ -281,15 +290,18 @@ def report(data, out):
     plt.rcParams.update({"text.color": COLOR, "xtick.color": COLOR, "ytick.color": COLOR})
     timings = plot_track1(data, out)
     sibling_lines = methods(data, out)
-    passes = sizes.load_passes(data / "study/timing", timing_only=True)
-    sizes.plot(passes, [], out / "sizes")
+    profiled = (data / "study/profiled/complete").is_file()
+    sweep = "profiled" if profiled else "timing"
+    passes = sizes.load_passes(data / "study" / sweep, timing_only=not profiled)
+    sizes.plot(passes, passes if profiled else [], out / "sizes")
     analyze_compression.analyze(data / "compression", out, 3)
     summary = experiments(data, out)
     plot_experiments(summary, out)
     lines = ["# RTX 5070 benchmark refresh", "",
              "These results measure CUDA traversal on one RTX 5070. Positive savings mean less time or storage. "
-             "GPU counter permissions prevented fresh Nsight captures. No archived counters enter these charts. "
              "Tree size measures storage, so it cannot establish a change in DRAM traffic.", "",
+             ("Nsight captures were collected separately from kernel timing."
+              if profiled else "This timing-only run contains no DRAM or cache measurements."), "",
              "## Track 1", "",
              "All 384 timings cover one million rays each. Each cell compares a tree with the same scene and "
              "workload on MSAH4. The runner averages five timed launches after two warmups. "
@@ -339,12 +351,19 @@ def report(data, out):
               "The [device record](../../../results/rtx5070-refresh/device.csv) and [file hashes](../../../results/rtx5070-refresh/checksums.csv) identify the GPU, driver, binaries and ray files. "
               "No GPU is needed to regenerate them. See the [runner instructions](../../../README.md#rtx-5070-benchmark-refresh) "
               "for fresh measurements.", ""]
-    (out / "README.md").write_text("\n".join(lines))
+    text = "\n".join(lines).replace("../../../results/rtx5070-refresh", os.path.relpath(data, out))
+    if data.resolve() != ROOT / "results/rtx5070-refresh":
+        text = text.replace("scripts/report_5070_refresh.py`",
+                            f"scripts/report_5070_refresh.py --data {os.path.relpath(data, ROOT)} "
+                            f"--out {os.path.relpath(out, ROOT)}`")
+    if (out.parent / "comparison.png").exists():
+        text = text.replace("../plot5_visual_quality_comparison.png", "../comparison.png")
+    (out / "README.md").write_text(text)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive", type=Path, help="Import a completed timing-only run from results/")
+    parser.add_argument("--archive", type=Path, help="Import a completed run from results/")
     parser.add_argument("--data", type=Path, default=ROOT / "results/rtx5070-refresh")
     parser.add_argument("--out", type=Path, default=ROOT / "docs/plots/refresh5070")
     args = parser.parse_args()

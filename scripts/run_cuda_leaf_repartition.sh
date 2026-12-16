@@ -103,9 +103,12 @@ esac
 [[ $reuse =~ ^[1-9][0-9]*$ ]]
 cd "$(dirname "$0")/.."
 reference=${CUDA_LEAF_REFERENCE:-results/rtx5070-bvh4-leaf-sector-4096}
+if [[ -z ${CUDA_LEAF_REFERENCE:-} && ! -d $reference ]]; then
+    reference="$build/calibration/rtx5070-bvh4-leaf-sector-4096"
+fi
 trace_bin=build/bvh4-spill-refine
 tracer="$trace_bin/bvhtrace"
-if [[ $persist_kib != 0 || $profile_mode == range || $run_ncu == 0 ]]; then tracer="$build/bvhtrace"; fi
+if [[ $persist_kib != 0 || $profile_mode == range || $run_ncu == 0 || ${CUDA_LEAF_CURRENT_TRACER:-0} == 1 ]]; then tracer="$build/bvhtrace"; fi
 if [[ -n $vertex_tracer ]]; then
     [[ $vertex_window_kib =~ ^[1-9][0-9]*$ ]]
     vertex_tracer=$(realpath "$vertex_tracer")

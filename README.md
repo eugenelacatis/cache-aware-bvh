@@ -110,6 +110,39 @@ Nsight Compute locks clocks to base by default (`--clock-control base`); keep th
 
 If Nsight Compute reports `ERR_NVGPUCTRPERM`, run the sweep with authorized GPU counter access. On a local Linux machine with administrator access, use `sudo env "PATH=$PATH" ./scripts/run_benchmarks.sh rtx5070-profiled`. For CUDA timing without Nsight, use `RUN_NCU=0 ./scripts/run_benchmarks.sh rtx5070-timing`. These tags write to separate results directories.
 
+### RTX 5070 matched-pressure benchmark
+
+With Dragon and Sponza staged, run the heavy tier and generate the report table and figure from the repository root.
+
+```sh
+./scripts/run_5070_method.sh
+python3 tools/plot_deck.py --matched-pressure
+```
+
+The RTX 5070 launcher prefers `build-rtx5070/` when it contains `bvhtrace`, falls back to `build/`, and accepts a `BUILD_DIR` override. On Linux systems that restrict GPU counters to administrators, run `NCU_SUDO=1 ./scripts/run_5070_method.sh`. Only Nsight Compute and its profiling targets run through `sudo`.
+
+The heavy tier runs all five layouts on Dragon 2×2×2 and Sponza 4×4×2. Dragon 3×3×2 uses stock and compact grouped because sibling offsets address at most 256 MiB. The runner also covers the three smaller scenes and includes Bistro when `meshes/bistro.obj` exists. Each layout gets a separate 32,768-ray CPU check before the 1M-ray timing and profiling passes.
+
+The runner writes `harsha_method_{timing,ncu}.csv` in `results/rtx5070/`. The plot command writes a Markdown table and PNG to `docs/plots/`. When the RTX 2070 Super method CSVs are absent, it uses the [published portable BVH4 measurements](docs/rtx2070s_wsl_findings.md#1m-ray-portable-bvh4-comparison). For a timing preview, set `RUN_NCU=0` and add `--timing-only` to the plot command.
+
+### RTX 5070 size sweep and repeatability
+
+The [size sweep](docs/plots/study_5070_timing.md) compares Stock MSAH4 and Compact + Grouped on seven Dragon and five Sponza sizes. Sponza spans the 48 MiB L2 boundary. The three heavy scenes get five passes with alternating layout order. The report gives the median and range of the savings measured within each pair.
+
+```sh
+./scripts/run_5070_study.sh
+python3 tools/analyze_5070_study.py
+```
+
+The profiled run writes to `results/rtx5070-study/profiled/` and produces `docs/plots/study_5070.md` and its PNG. Use `NCU_SUDO=1` on the runner if the driver requires administrator access. For timing only, run `RUN_NCU=0 ./scripts/run_5070_study.sh` and `python3 tools/analyze_5070_study.py --timing-only`. The latter reads `results/rtx5070-study/timing/`. Add `--original-counters` to the analysis to include the six matching profiles from `results/rtx5070/` and leave the other counters blank.
+
+The [sibling comparison](docs/plots/sibling_packing_5070.md) uses the five-layout profiles from the matched-pressure benchmark. To add three independent timing passes on Dragon 2×2×2 and Sponza 4×4×2, run both commands below. The first writes to `results/rtx5070-study/siblings/`. The second can also run with the original profiles alone.
+
+```sh
+./scripts/run_5070_study.sh --siblings
+python3 tools/analyze_sibling_packing.py
+```
+
 ## Compare benchmark results in the terminal
 
 ```sh

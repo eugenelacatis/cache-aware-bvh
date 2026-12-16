@@ -24,6 +24,7 @@
 #include "packed_triangles.h"
 #include "terminal_output.h"
 #include "traverse.h"
+#include "verify_hit.h"
 
 namespace {
 
@@ -118,6 +119,7 @@ void printUsage(const char* prog) {
                  "  --queue-timing        Queue timed launches before waiting for completion\n"
                  "  --profile-range <N>   Capture N consecutive launches after warm-up in one CUDA profiling range\n"
                  "  --stats               Run a separate pass to measure boxesVisited and trianglesTested\n"
+                 "  --verify-ids          Also check triangle IDs and count exact CPU distance ties\n"
                  "  --verify              Compare GPU hits against CPU traversal\n"
                  "  --compact-nodes       Upload quantized 64-byte 4-wide nodes (experimental)\n"
                  "  --packed-triangles    Upload 40-byte triangles for a 4-wide tree (experimental)\n"
@@ -250,6 +252,7 @@ int main(int argc, char** argv) {
     uint32_t profileLaunches = 0;
     bool collectStats = false;
     bool verifyHits = false;
+    bool verifyIds = false;
     bool compactNodes = false;
     bool packedTriangles = false;
     bool denseTriangles = false;
@@ -305,6 +308,8 @@ int main(int argc, char** argv) {
             queueTiming = true;
         } else if (arg == "--stats") {
             collectStats = true;
+        } else if (arg == "--verify-ids") {
+            verifyIds = verifyHits = true;
         } else if (arg == "--verify") {
             verifyHits = true;
         } else if (arg == "--compact-nodes") {
@@ -731,11 +736,16 @@ int main(int argc, char** argv) {
     }
 
     if (verifyHits) {
+        uint32_t ties = 0;
+        std::vector<Triangle> originals;
         for (uint32_t i = 0; i < rayCount; ++i) {
             const Hit c = h.width == 2 ? cpuRef<2>(tree, rays[i], allHit) : cpuRef<4>(tree, rays[i], allHit);
             const Hit& g = hostHits[i];
-            const bool sameHit = (g.triId == UINT32_MAX) == (c.triId == UINT32_MAX);
-            if (!sameHit || std::fabs(g.t - c.t) > 1e-4f * std::fmax(1.0f, std::fabs(c.t))) {
+            if (verifyIds && c.triId != g.triId && c.triId != UINT32_MAX && g.triId != UINT32_MAX &&
+                originals.empty()) originals = treeTriangles(tree);
+            const auto comparison = compareHit(c, g, rays[i], verifyIds ? &originals : nullptr);
+            if (comparison == HitComparison::Tie) ++ties;
+            if (comparison == HitComparison::Mismatch) {
                 if (mismatches < 10) {
                     std::fprintf(stderr, "ray %u: GPU t=%.9g tri=%u, CPU t=%.9g tri=%u\n", i, g.t, g.triId, c.t,
                                  c.triId);
@@ -743,6 +753,7 @@ int main(int argc, char** argv) {
                 ++mismatches;
             }
         }
+        if (verifyIds) std::printf("verified_rays=%u id_ties=%u mismatches=%u\n", rayCount, ties, mismatches);
     }
 
     CUDA_CHECK(cudaFree(dTree));

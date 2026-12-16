@@ -21,6 +21,7 @@
 #include "sector_cache.h"
 #include "trace_dump.h"
 #include "traverse.h"
+#include "verify_hit.h"
 
 static int failures = 0;
 
@@ -1344,6 +1345,20 @@ static void testGrazingTriangleDistance() {
     CHECK(std::fabs(distance - 91.7599296f) < 0.001f, "incorrect grazing hit distance %g", double(distance));
 }
 
+void testHitIdentity() {
+    const Ray ray{{0.5f, 0.5f, 1}, 0, {0, 0, -1}, 2};
+    const std::vector<Triangle> triangles = {
+        {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 10, {}},
+        {{1, 1, 0}, {1, 0, 0}, {0, 1, 0}, 11, {}},
+        {{1, 1, -1e-5f}, {1, 0, -1e-5f}, {0, 1, -1e-5f}, 12, {}},
+    };
+    const Hit cpu{1, 10};
+    CHECK(compareHit(cpu, cpu, ray, &triangles) == HitComparison::Match, "same triangle");
+    CHECK(compareHit(cpu, {1, 11}, ray, &triangles) == HitComparison::Tie, "shared edge tie");
+    for (Hit bad : {Hit{1, 99}, Hit{1.00001f, 12}, Hit{1, UINT32_MAX}, Hit{NAN, 10}, Hit{1.1f, 10}})
+        CHECK(compareHit(cpu, bad, ray, &triangles) == HitComparison::Mismatch, "invalid GPU hit");
+}
+
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<Triangle> tris = randomTriangles(3000, 1);
@@ -1354,6 +1369,7 @@ int main(int argc, char** argv) {
     std::printf("traversal vs brute force\n");
     testTraversalMatchesBruteForce<2>(tris, rays);
     testTraversalMatchesBruteForce<4>(tris, rays);
+    testHitIdentity();
     testDistantTriangleEdge();
     testGrazingTriangleDistance();
     std::printf("tiny scene (root is one leaf)\n");

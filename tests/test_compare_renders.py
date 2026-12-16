@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 from compare_renders import compare_images, read_ppm, run_cli
@@ -97,3 +100,56 @@ def test_cli_require_lossless_fails_on_diff(tmp_path: Path) -> None:
         "--require-lossless",
     ])
     assert rc == 1
+    assert not (tmp_path / "out.png").exists()
+
+
+@pytest.mark.parametrize("hits", [(0, 0), (1, 2)])
+def test_render_stats_reject_empty_or_inconsistent_views(tmp_path, hits):
+    args = []
+    for name, count in zip(("stock", "prepared"), hits):
+        path = tmp_path / f"{name}.ppm"
+        write_p6(path, np.zeros((2, 2, 3), dtype=np.uint8))
+        path.with_suffix(".json").write_text(json.dumps({"tree_bytes": 256, "hits": count}))
+        args.append(str(path))
+    with pytest.raises(ValueError, match="geometry hit counts"):
+        run_cli(["--pair", "View:" + ":".join(args), "--render-stats", "--out", str(tmp_path / "out.png")])
+
+
+@pytest.mark.parametrize("mesh", ["bistro", "bistro_exterior"])
+def test_render_script_prepared_layout_and_bistro_selection(tmp_path, mesh):
+    root = Path(__file__).resolve().parents[1]
+    binaries = Path(os.environ.get("CABVH_BIN", root / "build")).resolve()
+    for tool in ("bvhbuild", "bvhrender"):
+        if not (binaries / tool).is_file():
+            pytest.skip(f"Build {tool} or set CABVH_BIN to run the renderer integration test")
+        (tmp_path / tool).symlink_to(binaries / tool)
+
+    # Two gridded walls provide shared vertices and visible geometry from all three cameras.
+    lines = []
+    for axis in (0, 2):
+        for i in range(9):
+            for j in range(9):
+                point = [i, j]
+                point.insert(axis, 8)
+                lines.append("v " + " ".join(map(str, point)))
+        for i in range(8):
+            for j in range(8):
+                a = (81 if axis else 0) + 9 * i + j + 1
+                lines.append(f"f {a} {a+1} {a+9}")
+                if (i + j) % 3:
+                    lines.append(f"f {a+1} {a+10} {a+9}")
+    for name in ("dragon", "sponza", mesh):
+        (tmp_path / f"{name}.obj").write_text("\n".join(lines) + "\n")
+    if mesh == "bistro_exterior":
+        (tmp_path / "bistro.obj").write_text("# prefer the exterior mesh when both exist")
+
+    web = tmp_path / "web"
+    env = dict(os.environ, MESH_DIR=str(tmp_path), WEB_DIR=str(web), OUT_FIG=str(tmp_path / "figure.png"),
+               WIDTH="96", HEIGHT="54")
+    subprocess.run([root / "scripts/render_visual_comparison.sh", tmp_path], env=env, check=True)
+    entries = json.loads((web / "manifest.json").read_text())
+    assert [e["slug"] for e in entries] == ["dragon", "sponza", "bistro"]
+    for e in entries:
+        assert e["hit_pixels"] > 0 and e["stock_bytes"] > e["compact_bytes"] > 0
+        assert e["mismatched_pixels"] == 0 and e["psnr_db"] is None
+        assert (web / e["stock_image"]).read_bytes() == (web / e["compact_image"]).read_bytes()

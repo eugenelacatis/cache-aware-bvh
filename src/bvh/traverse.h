@@ -46,8 +46,10 @@ HD inline bool intersectBox(const Box& b, const RayInv& ri, float tmin, float tm
     for (int a = 0; a < 3; ++a) {
         float t0 = (b.lo[a] - ri.org[a]) * ri.inv[a];
         float t1 = (b.hi[a] - ri.org[a]) * ri.inv[a];
-        tmin = fmaxf(tmin, fminf(t0, t1));
-        tmax = fminf(tmax, fmaxf(t0, t1));
+        // Parallel rays on a slab face produce 0 * infinity. Clamp each
+        // endpoint first so fmin/fmax replace a NaN with the current interval.
+        tmin = fminf(fmaxf(tmin, t0), fmaxf(tmin, t1));
+        tmax = fmaxf(fminf(tmax, t0), fminf(tmax, t1));
     }
     tEnter = tmin;
     return tmin <= tmax;

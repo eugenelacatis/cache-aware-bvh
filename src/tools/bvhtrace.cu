@@ -24,6 +24,7 @@
 #include "packed_triangles.h"
 #include "terminal_output.h"
 #include "traverse.h"
+#include "verify_hit.h"
 
 namespace {
 
@@ -66,8 +67,8 @@ __global__ void bvhTraceKernel(const Node* __restrict__ nodes,
     }
 }
 
-template <bool AllHit, int Block, int Slots>
-__global__ __maxnreg__(72) void bvhTraceKernelDirect(const CompactNode4* __restrict__ nodes,
+template <bool AllHit, int Block, int Slots, int Registers = 72>
+__global__ __maxnreg__(Registers) void bvhTraceKernelDirect(const CompactNode4* __restrict__ nodes,
                                                     const unsigned char* __restrict__ triSection, Box sceneBox,
                                                     const Ray* __restrict__ rays, uint32_t rayCount,
                                                     Hit* __restrict__ hits) {
@@ -118,6 +119,8 @@ void printUsage(const char* prog) {
                  "  --queue-timing        Queue timed launches before waiting for completion\n"
                  "  --profile-range <N>   Capture N consecutive launches after warm-up in one CUDA profiling range\n"
                  "  --stats               Run a separate pass to measure boxesVisited and trianglesTested\n"
+                 "  --verify-ids          Also check triangle IDs and report float ties and adjacent depths\n"
+                 "  --camera-ids PATH     Write one closest triangle ID per camera ray for bvhrender\n"
                  "  --verify              Compare GPU hits against CPU traversal\n"
                  "  --compact-nodes       Upload quantized 64-byte 4-wide nodes (experimental)\n"
                  "  --packed-triangles    Upload 40-byte triangles for a 4-wide tree (experimental)\n"
@@ -125,6 +128,8 @@ void printUsage(const char* prog) {
                  "  --grouped-dense-triangles  Group 40-byte leaves in sector-aligned windows (experimental)\n"
                  "  --vertex-reuse        Reuse exact vertices within grouped leaves (experimental)\n"
                  "  --sibling-vertex-reuse  Store a shared vertex table for individually culled sibling leaves\n"
+                 "  --sibling-min-saving <N>  Minimum bytes saved per new shared block (default: 1)\n"
+                 "  --direct-64-registers  Test a 64-register cap with sibling direct ordering\n"
                  "  --sibling-indexed-only  Share tables only between leaves already individually indexed\n"
                  "  --sibling-fast-decode  Fetch the winning triangle ID once per indexed leaf\n"
                  "  --sibling-prepared-decode  Reuse the ray-direction bound in the fast sibling decoder\n"
@@ -163,7 +168,8 @@ const char* rayKindStr(uint32_t k) {
 }
 
 template <int W, class Node = typename NodeOf<W>::type, class Record = Triangle,
-          int Block = kTraceBlock, int Slots = kTraceShortStack, bool LazyOnly = false, class ChildOrder = GpuChildOrder<W>>
+          int Block = kTraceBlock, int Slots = kTraceShortStack, bool LazyOnly = false, class ChildOrder = GpuChildOrder<W>,
+          int Registers = 72>
 void launchTrace(const unsigned char* dTree, const TreeHeader& h, const Ray* dRays, uint32_t rayCount, Hit* dHits,
                  bool allHit, bool lazyStack, cudaStream_t stream) {
     const uint32_t grid = (rayCount + Block - 1) / Block;
@@ -172,7 +178,7 @@ void launchTrace(const unsigned char* dTree, const TreeHeader& h, const Ray* dRa
     auto launch = [&](auto mode) {
         constexpr bool AllHit = decltype(mode)::value;
         if constexpr (std::is_same_v<ChildOrder, DirectChildOrder4>) {
-            bvhTraceKernelDirect<AllHit, Block, Slots><<<grid, Block, 0, stream>>>(
+            bvhTraceKernelDirect<AllHit, Block, Slots, Registers><<<grid, Block, 0, stream>>>(
                 dNodes, dTri, h.sceneBox, dRays, rayCount, dHits);
         } else if (LazyOnly || lazyStack) {
             bvhTraceKernel<W, AllHit, Record, true, Block, Slots, ChildOrder><<<grid, Block, 0, stream>>>(
@@ -250,6 +256,7 @@ int main(int argc, char** argv) {
     uint32_t profileLaunches = 0;
     bool collectStats = false;
     bool verifyHits = false;
+    bool verifyIds = false;
     bool compactNodes = false;
     bool packedTriangles = false;
     bool denseTriangles = false;
@@ -264,12 +271,14 @@ int main(int argc, char** argv) {
     bool siblingFillTails = false;
     bool siblingLaunchRequested = false;
     uint32_t siblingMaxLeaves = 2;
+    uint32_t siblingMinSaving = 1;
+    bool direct64 = false;
     int siblingBlock = kTraceBlock;
     int siblingStack = kTraceShortStack;
     uint32_t persistLeafKiB = 0, persistNodeKiB = 0;
     bool lazyStack = false;
     std::string sceneLabel = treePath;
-    std::string csvPath;
+    std::string csvPath, cameraIds;
 
     for (int i = 3; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -305,6 +314,10 @@ int main(int argc, char** argv) {
             queueTiming = true;
         } else if (arg == "--stats") {
             collectStats = true;
+        } else if (arg == "--camera-ids") {
+            cameraIds = needVal("--camera-ids");
+        } else if (arg == "--verify-ids") {
+            verifyIds = verifyHits = true;
         } else if (arg == "--verify") {
             verifyHits = true;
         } else if (arg == "--compact-nodes") {
@@ -339,6 +352,16 @@ int main(int argc, char** argv) {
                 return EXIT_FAILURE;
             }
             siblingLaunchRequested = true;
+        } else if (arg == "--direct-64-registers") {
+            direct64 = true;
+        } else if (arg == "--sibling-min-saving") {
+            const char* value = needVal(arg.c_str());
+            const char* end = value + std::strlen(value);
+            const auto [last, error] = std::from_chars(value, end, siblingMinSaving);
+            if (error != std::errc{} || last != end || !siblingMinSaving) {
+                std::fprintf(stderr, "--sibling-min-saving expects a positive byte count\n");
+                return EXIT_FAILURE;
+            }
         } else if (arg == "--sibling-fill-tails") {
             siblingFillTails = true;
         } else if (arg == "--sibling-max-leaves") {
@@ -403,6 +426,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--sibling-register-child-order requires --sibling-prepared-decode\n");
         return EXIT_FAILURE;
     }
+    if (direct64 && !siblingDirectChildOrder) {
+        std::fprintf(stderr, "--direct-64-registers requires --sibling-direct-child-order\n");
+        return EXIT_FAILURE;
+    }
     if (siblingDirectChildOrder && !siblingPreparedDecode) {
         std::fprintf(stderr, "--sibling-direct-child-order requires --sibling-prepared-decode\n");
         return EXIT_FAILURE;
@@ -419,8 +446,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "unsupported sibling launch pair %d/%d (threads/stack slots)\n", siblingBlock, siblingStack);
         return EXIT_FAILURE;
     }
-    if ((siblingFillTails || siblingMaxLeaves > 2) && !siblingVertexReuse) {
-        std::fprintf(stderr, "larger sibling groups and tail filling require --sibling-vertex-reuse\n");
+    if ((siblingFillTails || siblingMaxLeaves > 2 || siblingMinSaving > 1) && !siblingVertexReuse) {
+        std::fprintf(stderr, "sibling packing options require --sibling-vertex-reuse\n");
         return EXIT_FAILURE;
     }
     if ((vertexReuse || siblingVertexReuse) && !(compactNodes && groupedDenseTriangles && lazyStack)) {
@@ -438,6 +465,10 @@ int main(int argc, char** argv) {
     std::vector<Ray> rays;
     if (!readRays(rayPath, rh, rays, error)) {
         std::fprintf(stderr, "%s: %s\n", rayPath.c_str(), error.c_str());
+        return EXIT_FAILURE;
+    }
+    if (!cameraIds.empty() && (allHit || rh.rayKind != uint32_t(RayKind::Camera))) {
+        std::fprintf(stderr, "--camera-ids requires closest-hit camera rays\n");
         return EXIT_FAILURE;
     }
     if (rays.empty()) {
@@ -479,7 +510,7 @@ int main(int argc, char** argv) {
                 vertexLayout = packSiblingVertexLeaves(remappedNodes, triangleData, triangleBytes,
                                                        &packedLeaves, &siblingPairs, siblingIndexedOnly,
                                                        siblingMaxLeaves, &siblingGroups,
-                                                       siblingFillTails ? &filledTails : nullptr);
+                                                       siblingFillTails ? &filledTails : nullptr, siblingMinSaving);
             }
             if (vertexLayout == VertexPackingResult::ExistingLayout && (vertexReuse || siblingVertexReuse)) {
                 vertexLayout = packVertexDictionaryLeaves(remappedNodes, triangleData, triangleBytes, &packedLeaves);
@@ -578,7 +609,10 @@ int main(int argc, char** argv) {
     }
 
     auto trace = [&] {
-        if (siblingDirectChildOrder)
+        if (direct64)
+            launchTrace<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true,
+                        DirectChildOrder4, 64>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
+        else if (siblingDirectChildOrder)
             launchTrace<4, CompactNode4, PreparedSiblingVertexTriangle, kTraceBlock, kTraceShortStack, true,
                         DirectChildOrder4>(dTree, deviceHeader, dRays, rayCount, dHits, allHit, true, traceStream);
         else if (siblingRegisterChildOrder)
@@ -731,11 +765,17 @@ int main(int argc, char** argv) {
     }
 
     if (verifyHits) {
+        uint32_t ties = 0, nearTies = 0;
+        std::vector<Triangle> originals;
         for (uint32_t i = 0; i < rayCount; ++i) {
             const Hit c = h.width == 2 ? cpuRef<2>(tree, rays[i], allHit) : cpuRef<4>(tree, rays[i], allHit);
             const Hit& g = hostHits[i];
-            const bool sameHit = (g.triId == UINT32_MAX) == (c.triId == UINT32_MAX);
-            if (!sameHit || std::fabs(g.t - c.t) > 1e-4f * std::fmax(1.0f, std::fabs(c.t))) {
+            if (verifyIds && c.triId != g.triId && c.triId != UINT32_MAX && g.triId != UINT32_MAX &&
+                originals.empty()) originals = treeTriangles(tree);
+            const auto comparison = compareHit(c, g, rays[i], verifyIds ? &originals : nullptr);
+            if (comparison == HitComparison::NearTie) ++nearTies;
+            if (comparison == HitComparison::Tie) ++ties;
+            if (comparison == HitComparison::Mismatch) {
                 if (mismatches < 10) {
                     std::fprintf(stderr, "ray %u: GPU t=%.9g tri=%u, CPU t=%.9g tri=%u\n", i, g.t, g.triId, c.t,
                                  c.triId);
@@ -743,8 +783,19 @@ int main(int argc, char** argv) {
                 ++mismatches;
             }
         }
+        if (verifyIds) std::printf("verified_rays=%u id_ties=%u near_ties=%u mismatches=%u\n", rayCount, ties, nearTies, mismatches);
     }
 
+    if (!cameraIds.empty() && mismatches == 0) {
+        std::ofstream out(cameraIds, std::ios::binary);
+        for (const Hit& hit : hostHits)
+            out.write(reinterpret_cast<const char*>(&hit.triId), sizeof(hit.triId));
+        out.close();
+        if (!out) {
+            std::fprintf(stderr, "cannot write %s\n", cameraIds.c_str());
+            return EXIT_FAILURE;
+        }
+    }
     CUDA_CHECK(cudaFree(dTree));
     CUDA_CHECK(cudaFree(dRays));
     CUDA_CHECK(cudaFree(dHits));

@@ -21,6 +21,7 @@
 #include "sector_cache.h"
 #include "trace_dump.h"
 #include "traverse.h"
+#include "verify_hit.h"
 
 static int failures = 0;
 
@@ -782,6 +783,11 @@ static void testSiblingVertexTraversal() {
         CHECK(false, "the two edge-sharing leaves should share one dictionary");
         return;
     }
+    std::vector<Node4> selective{root};
+    std::vector<unsigned char> filtered;
+    CHECK(packSiblingVertexLeaves(selective, source.data(), source.size(), &filtered, nullptr,
+                                  false, 4, nullptr, nullptr, 32) == VertexPackingResult::ExistingLayout,
+          "a 16-byte saving should not meet a 32-byte packing threshold");
     std::vector<Node4> denseNodes{root};
     std::vector<unsigned char> dense;
     CHECK(packTriangleLeaves<DenseTriangle>(denseNodes, source.data(), source.size(), dense, true) &&
@@ -817,6 +823,12 @@ static void testSiblingVertexTraversal() {
                                                                             scene, ray, actualProbe, actualStack);
         const Hit deferred = traverseWithStack<4, false, FastSiblingVertexTriangle>(
             nodes.data(), packed.data(), scene, ray, deferredProbe, deferredStack);
+        CountProbe preparedProbe;
+        LocalStack preparedStack;
+        const Hit prepared = traverseWithStack<4, false, PreparedSiblingVertexTriangle>(
+            nodes.data(), packed.data(), scene, ray, preparedProbe, preparedStack);
+        CHECK(prepared.triId == expected.triId && prepared.t == expected.t,
+              "prepared decoding changed the closest hit for ray %zu", i);
         CHECK(expected.triId == ids[i] && actual.triId == expected.triId && actual.t == expected.t,
               "shared vertex lookup changed the closest hit for ray %zu", i);
         CHECK(actualProbe.stats.trianglesTested == expectedProbe.stats.trianglesTested,
@@ -824,6 +836,28 @@ static void testSiblingVertexTraversal() {
         CHECK(deferred.triId == actual.triId && deferred.t == actual.t &&
                   deferredProbe.stats.trianglesTested == actualProbe.stats.trianglesTested,
               "deferring triangle IDs should preserve hits and traversal work");
+    }
+
+    // A shared edge, a small offset on either side, a vertex, and an almost parallel ray.
+    CompactNode4 encoded{};
+    CHECK(encodeNode(nodes[0], encoded), "encode the remapped root");
+    const float delta = std::nextafter(0.25f, 1.0f) - 0.25f;
+    const Ray boundary[] = {
+        {{0.5f, 0, 1}, 0, {0, 0, -1}, 2},
+        {{0.5f, delta, 1}, 0, {0, 0, -1}, 2},
+        {{0.5f, -delta, 1}, 0, {0, 0, -1}, 2},
+        {{0, 0, 1}, 0, {0, 0, -1}, 2},
+        {{-0.75f, 0.25f, 1e-5f}, 0, {1, 0, -1e-5f}, 2},
+    };
+    const std::vector<Triangle> originals(std::begin(triangles), std::end(triangles));
+    for (const auto& ray : boundary) {
+        NoProbe probe;
+        LocalStack stack;
+        const auto ref = traceClosest<4>(&root, source.data(), scene, ray);
+        const auto candidate = traverseWithStack<4, false, PreparedSiblingVertexTriangle>(
+            &encoded, packed.data(), scene, ray, probe, stack);
+        CHECK(ref.triId != UINT32_MAX && compareHit(ref, candidate, ray, &originals) != HitComparison::Mismatch,
+              "quantized prepared traversal missed a boundary intersection");
     }
 
     root.child[1] = root.child[2];
@@ -1338,6 +1372,23 @@ static void testGrazingTriangleDistance() {
     CHECK(std::fabs(distance - 91.7599296f) < 0.001f, "incorrect grazing hit distance %g", double(distance));
 }
 
+void testHitIdentity() {
+    const Ray ray{{0.5f, 0.5f, 1}, 0, {0, 0, -1}, 2};
+    constexpr float z = -FLT_EPSILON;
+    const std::vector<Triangle> triangles = {
+        {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, 10, {}},
+        {{1, 1, 0}, {1, 0, 0}, {0, 1, 0}, 11, {}},
+        {{1, 1, z}, {1, 0, z}, {0, 1, z}, 13, {}},
+        {{1, 1, -1e-5f}, {1, 0, -1e-5f}, {0, 1, -1e-5f}, 12, {}},
+    };
+    const Hit cpu{1, 10};
+    CHECK(compareHit(cpu, cpu, ray, &triangles) == HitComparison::Match, "same triangle");
+    CHECK(compareHit(cpu, {1, 11}, ray, &triangles) == HitComparison::Tie, "shared edge tie");
+    CHECK(compareHit(cpu, {1, 13}, ray, &triangles) == HitComparison::NearTie, "adjacent float depths");
+    for (Hit bad : {Hit{1, 99}, Hit{1.00001f, 12}, Hit{1, UINT32_MAX}, Hit{NAN, 10}, Hit{1.1f, 10}})
+        CHECK(compareHit(cpu, bad, ray, &triangles) == HitComparison::Mismatch, "invalid GPU hit");
+}
+
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     std::vector<Triangle> tris = randomTriangles(3000, 1);
@@ -1348,6 +1399,7 @@ int main(int argc, char** argv) {
     std::printf("traversal vs brute force\n");
     testTraversalMatchesBruteForce<2>(tris, rays);
     testTraversalMatchesBruteForce<4>(tris, rays);
+    testHitIdentity();
     testDistantTriangleEdge();
     testGrazingTriangleDistance();
     std::printf("tiny scene (root is one leaf)\n");

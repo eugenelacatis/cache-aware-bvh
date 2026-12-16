@@ -428,7 +428,7 @@ inline std::size_t siblingSlots(const Node4& node, const std::vector<uint32_t*>&
 inline std::size_t planSiblingPacking(const std::vector<Node4>& nodes, const unsigned char* source,
                                       const std::vector<uint32_t*>& leaves, std::vector<std::size_t>& sizes,
                                       std::vector<std::size_t>& partners, bool indexedOnly,
-                                      std::vector<std::size_t>* rawSizes = nullptr) {
+                                      std::vector<std::size_t>* rawSizes, uint32_t minSaving) {
     const std::size_t noPartner = leaves.size();
     partners.assign(leaves.size(), noPartner);
     if (rawSizes) rawSizes->assign(leaves.size(), 0);
@@ -452,7 +452,8 @@ inline std::size_t planSiblingPacking(const std::vector<Node4>& nodes, const uns
                     if (!dictionary.addLeaf(sourceLeaf(source, *leaves[left]), leftCount, 0) ||
                         !dictionary.addLeaf(sourceLeaf(source, *leaves[right]), rightCount, 1)) continue;
                     const auto bytes = dictionary.blockBytes(leftCount, rightCount);
-                    if (bytes + bestSaving >= sizes[left] + sizes[right]) continue;
+                    const auto separate = sizes[left] + sizes[right];
+                    if (bytes + bestSaving >= separate || separate - bytes < minSaving) continue;
                     dictionary.orderVertices(leftCount, rightCount);
                     const uint32_t leftBytes = leftCount * SiblingDictionary::triangleBytes;
                     const uint32_t rightBytes = rightCount * SiblingDictionary::triangleBytes;
@@ -567,7 +568,7 @@ inline void planMultiSiblingPacking(const std::vector<Node4>& nodes, const unsig
                                     std::vector<std::size_t>& sizes, const std::vector<std::size_t>& partners,
                                     bool indexedOnly, uint32_t maxSiblings, std::vector<std::size_t>& groupsByLeaf,
                                     std::vector<MultiSiblingGroup>& groups, std::size_t& pairs,
-                                    std::vector<std::size_t>* rawSizes = nullptr) {
+                                    std::vector<std::size_t>* rawSizes, uint32_t minSaving) {
     groupsByLeaf.assign(leaves.size(), kNoMultiSibling);
     for (const Node4& node : nodes) {
         std::array<std::size_t, 4> slots{};
@@ -608,7 +609,8 @@ inline void planMultiSiblingPacking(const std::vector<Node4>& nodes, const unsig
             const auto table = alignBytes(dictionary.vertexCount * SiblingDictionary::vertexBytes,
                                           leafOffsetUnit<DenseTriangle>);
             const auto bytes = alignBytes(metadataBytes + table, kSectorBytes);
-            if (bytes + bestSaving >= previousBytes || !findMultiSiblingLayout(dictionary, counts, isolated, group)) continue;
+            if (bytes + bestSaving >= previousBytes || previousBytes - bytes < minSaving ||
+                !findMultiSiblingLayout(dictionary, counts, isolated, group)) continue;
             best = group;
             bestSaving = previousBytes - bytes;
             bestBytes = bytes;
@@ -631,7 +633,7 @@ inline VertexPackingResult packVertexLeaves(std::vector<Node4>& nodes, const uns
                                             std::vector<PackedLeafBlock>* blocks, std::size_t* siblingPairs,
                                             bool shareSiblings, bool indexedOnly, uint32_t maxSiblings = 2,
                                             std::size_t* siblingMultiGroups = nullptr,
-                                            std::size_t* siblingTailFills = nullptr) {
+                                            std::size_t* siblingTailFills = nullptr, uint32_t minSaving = 1) {
     if (maxSiblings < 2 || maxSiblings > 4) return VertexPackingResult::Invalid;
     constexpr auto unit = leafOffsetUnit<VertexDictionaryTriangle>;
     const auto leaves = packed_triangle_detail::sortedLeafReferences(nodes);
@@ -657,7 +659,7 @@ inline VertexPackingResult packVertexLeaves(std::vector<Node4>& nodes, const uns
     std::vector<std::size_t> rawSizes;
     const std::size_t originalPairs = shareSiblings
         ? planSiblingPacking(nodes, source, leaves, blockSizes, partners, indexedOnly,
-                             siblingTailFills ? &rawSizes : nullptr)
+                             siblingTailFills ? &rawSizes : nullptr, minSaving)
         : 0;
     auto pairs = originalPairs;
     std::vector<std::size_t> groupsByLeaf;
@@ -669,7 +671,7 @@ inline VertexPackingResult packVertexLeaves(std::vector<Node4>& nodes, const uns
         if (siblingTailFills) pairRawSizes = rawSizes;
         planMultiSiblingPacking(nodes, source, leaves, standaloneSizes, blockSizes, partners,
                                 indexedOnly, maxSiblings, groupsByLeaf, groups, pairs,
-                                siblingTailFills ? &rawSizes : nullptr);
+                                siblingTailFills ? &rawSizes : nullptr, minSaving);
     }
     if (siblingPairs) *siblingPairs = 0;
     if (siblingMultiGroups) *siblingMultiGroups = 0;
@@ -809,9 +811,9 @@ inline VertexPackingResult packSiblingVertexLeaves(std::vector<Node4>& nodes, co
                                                    std::size_t sourceBytes, std::vector<unsigned char>* packed,
                                                    std::size_t* siblingPairs = nullptr, bool indexedOnly = false,
                                                    uint32_t maxSiblings = 2, std::size_t* siblingMultiGroups = nullptr,
-                                                   std::size_t* siblingTailFills = nullptr) {
+                                                   std::size_t* siblingTailFills = nullptr, uint32_t minSaving = 1) {
     return packed_triangle_detail::packVertexLeaves(nodes, source, sourceBytes, packed, nullptr, siblingPairs,
-                                                    true, indexedOnly, maxSiblings, siblingMultiGroups, siblingTailFills);
+                                                    true, indexedOnly, maxSiblings, siblingMultiGroups, siblingTailFills, minSaving);
 }
 
 // Visit the potential per-leaf sector footprint, including triangle IDs. A

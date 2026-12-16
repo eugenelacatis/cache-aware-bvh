@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
-# Render Stock MSAH4 vs. Compact + Sibling Prepared on Dragon and Sponza,
-# verify zero pixel error, and emit both report and web showcase comparison PNGs.
-#
-# Usage:
-#   ./scripts/render_visual_comparison.sh [build_dir]
-
+# Render matched views, check exact RGB equality, and publish the figure and web assets.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${1:-${ROOT_DIR}/build}"
 WORK_DIR="${BUILD_DIR}/render_compare"
-WIDTH="${WIDTH:-960}"
-HEIGHT="${HEIGHT:-600}"
+MESH_DIR="${MESH_DIR:-${ROOT_DIR}/meshes}"
+WIDTH="${WIDTH:-1920}"
+HEIGHT="${HEIGHT:-1080}"
 OUT_FIG="${OUT_FIG:-${ROOT_DIR}/docs/plots/plot5_visual_quality_comparison.png}"
 WEB_DIR="${WEB_DIR:-${ROOT_DIR}/web/public/comparisons}"
 
@@ -24,44 +20,66 @@ done
 
 mkdir -p "${WORK_DIR}"
 PAIRS=()
-
 render_scene() {
-    local name="$1"
-    local label="$2"
-    local obj="$3"
-    local cam_flag="$4"
-
+    local name="$1" mesh="$2"
+    shift 2
+    local obj="${MESH_DIR}/${mesh}.obj"
+    local sah2="${WORK_DIR}/${mesh}_sah2.bvh"
+    local msah4="${WORK_DIR}/${mesh}_msah4.bvh"
+    local prefix="${WORK_DIR}/${name}"
     if [[ ! -f "${obj}" ]]; then
-        echo "error: missing required ${obj} for scene ${name}" >&2
+        echo "error: missing required ${obj}" >&2
         exit 1
     fi
 
-    local sah2="${WORK_DIR}/${name}_sah2.bvh"
-    local msah4="${WORK_DIR}/${name}_msah4.bvh"
-    local stock_ppm="${WORK_DIR}/${name}_stock.ppm"
-    local sibling_ppm="${WORK_DIR}/${name}_sibling.ppm"
-
-    [[ -f "${sah2}" ]] || "${BUILD_DIR}/bvhbuild" "${obj}" "${sah2}" --kind sah2
-    [[ -f "${msah4}" ]] || "${BUILD_DIR}/bvhbuild" "${sah2}" "${msah4}" --kind msah4
-
-    # shellcheck disable=SC2086
-    "${BUILD_DIR}/bvhrender" "${msah4}" "${stock_ppm}" --width "${WIDTH}" --height "${HEIGHT}" --layout stock ${cam_flag}
-    # shellcheck disable=SC2086
-    "${BUILD_DIR}/bvhrender" "${msah4}" "${sibling_ppm}" --width "${WIDTH}" --height "${HEIGHT}" --layout sibling ${cam_flag}
-    PAIRS+=(--pair "${label}:${stock_ppm}:${sibling_ppm}")
+    # Rebuild from the selected mesh so a cached tree cannot mask a changed input.
+    "${BUILD_DIR}/bvhbuild" "${obj}" "${sah2}" --kind sah2
+    "${BUILD_DIR}/bvhbuild" "${sah2}" "${msah4}" --kind msah4
+    local layout
+    local export_flags=()
+    if [[ "${GPU_CHECK:-0}" == 1 ]]; then
+        export_flags=(--export-rays "${prefix}.rays")
+    fi
+    for layout in stock prepared; do
+        "${BUILD_DIR}/bvhrender" "${msah4}" "${prefix}_${layout}.ppm" \
+            --width "${WIDTH}" --height "${HEIGHT}" --layout "${layout}" \
+            --stats "${prefix}_${layout}.json" "${export_flags[@]}" "$@"
+        export_flags=()
+    done
+    if [[ "${GPU_CHECK:-0}" == 1 ]]; then
+        local flags=()
+        for layout in stock prepared direct; do
+            flags=()
+            if [[ "${layout}" != stock ]]; then
+                flags=(--compact-nodes --grouped-dense-triangles --sibling-vertex-reuse
+                       --sibling-max-leaves 4 --sibling-fill-tails --sibling-prepared-decode)
+            fi
+            if [[ "${layout}" == direct ]]; then
+                flags+=(--sibling-direct-child-order)
+            fi
+            local gpu="${prefix}_gpu_${layout}"
+            "${BUILD_DIR}/bvhtrace" "${msah4}" "${prefix}.rays" --warmup 1 --iters 1 \
+                --lazy-stack --camera-ids "${gpu}.ids" "${flags[@]}"
+            "${BUILD_DIR}/bvhrender" "${msah4}" "${gpu}.ppm" --width "${WIDTH}" --height "${HEIGHT}" \
+                --shade-ids "${gpu}.ids" "$@"
+            cmp "${prefix}_stock.ppm" "${gpu}.ppm"
+            echo "GPU ${name} ${layout} matches the CPU stock render"
+        done
+    fi
+    PAIRS+=(--pair "${name^}:${prefix}_stock.ppm:${prefix}_prepared.ppm")
 }
 
-render_scene "dragon" "Stanford Dragon (871K tris)" "${ROOT_DIR}/meshes/dragon.obj" ""
-render_scene "sponza" "Crytek Sponza (262K tris)" "${ROOT_DIR}/meshes/sponza.obj" "--interior"
-render_scene "bistro" "Amazon Lumberyard Bistro" "${ROOT_DIR}/meshes/bistro.obj" "--interior"
-
-if [[ "${#PAIRS[@]}" -eq 0 ]]; then
-    echo "error: neither meshes/dragon.obj nor meshes/sponza.obj found" >&2
+bistro=bistro
+if [[ -f "${MESH_DIR}/bistro_exterior.obj" ]]; then
+    bistro=bistro_exterior
+elif [[ ! -f "${MESH_DIR}/bistro.obj" ]]; then
+    echo "error: expected bistro_exterior.obj or bistro.obj in ${MESH_DIR}" >&2
     exit 1
 fi
 
+render_scene dragon dragon
+render_scene sponza sponza --interior
+render_scene bistro "${bistro}" --orbit 270 32
+
 python3 "${ROOT_DIR}/tools/compare_renders.py" \
-    "${PAIRS[@]}" \
-    --out "${OUT_FIG}" \
-    --web-dir "${WEB_DIR}" \
-    --require-lossless
+    "${PAIRS[@]}" --render-stats --out "${OUT_FIG}" --web-dir "${WEB_DIR}" --require-lossless

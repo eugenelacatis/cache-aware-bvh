@@ -9,7 +9,7 @@ import report_5070_refresh as report
 
 
 def test_track1_coverage():
-    timings = report.track1(ROOT / "docs/data/refresh5070")
+    timings = report.track1(ROOT / "results/rtx5070-refresh")
     assert len(timings) == 384
     assert sum(scene == "bistro" for scene, _, _ in timings) == 48
 

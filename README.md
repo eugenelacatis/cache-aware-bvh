@@ -134,7 +134,7 @@ Run `python3 scripts/analyze_compression.py` to regenerate the [layout chart](do
 
 ## RTX 5070 benchmark refresh
 
-The [timing report](docs/plots/refresh5070/README.md) and [portable CSVs](docs/data/refresh5070/) are versioned together. Run `python3 scripts/report_5070_refresh.py` with NumPy and Matplotlib to reproduce the charts without GPU access. Raw working files stay under the ignored `results/` and build directories.
+The [timing report](docs/plots/refresh5070/README.md) and [portable CSVs](results/rtx5070-refresh/) are versioned together. Run `python3 scripts/report_5070_refresh.py` with NumPy and Matplotlib to reproduce the charts without GPU access. The `results/` directory is tracked. Use a separate run tag and stage the portable outputs explicitly.
 
 For a new run, use a unique tag such as `sweep1`. These commands assume a Release build in `build-rtx5070` with CUDA architecture 120. The default runner uses CUDA events and omits Nsight. Set `RUN_NCU=1` on a counter-enabled machine to collect the separate profiles with a new tag.
 

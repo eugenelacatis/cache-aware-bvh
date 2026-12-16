@@ -307,7 +307,7 @@ def report(data, out):
               "![Paired experiments](experiments.png)", "", "[Medians and ranges](experiment_summary.csv)", "",
               "## Reproduction", "",
               "Run `python3 scripts/report_5070_refresh.py` from the repository root to regenerate "
-              "the figures and tables with Matplotlib and NumPy from the [archived CSVs](../../data/refresh5070/). "
+              "the figures and tables with Matplotlib and NumPy from the [archived CSVs](../../../results/rtx5070-refresh/). "
               "No GPU is needed to regenerate them. See the [runner instructions](../../../README.md#rtx-5070-benchmark-refresh) "
               "for fresh measurements.", ""]
     (out / "README.md").write_text("\n".join(lines))
@@ -316,7 +316,7 @@ def report(data, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, help="Import a completed timing-only run from results/")
-    parser.add_argument("--data", type=Path, default=ROOT / "docs/data/refresh5070")
+    parser.add_argument("--data", type=Path, default=ROOT / "results/rtx5070-refresh")
     parser.add_argument("--out", type=Path, default=ROOT / "docs/plots/refresh5070")
     args = parser.parse_args()
     if args.archive:

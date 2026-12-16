@@ -133,3 +133,80 @@ def test_matched_pressure_requires_each_heavy_counter(tmp_path: Path, monkeypatc
     timing.write_text(lines[0] + ",mismatches\n" + lines[1] + ",1\n")
     with pytest.raises(ValueError, match="mismatched"):
         plot_deck.plot6_matched_pressure_2070s_vs_5070(turing, blackwell, plots)
+
+
+def test_track2_uses_separate_turing_experiments():
+    t = plot_deck.track2
+    portable = t.published_rows(plot_deck.FINDINGS_2070)
+    flags = t.published_rows(plot_deck.FINDINGS_2070, ablation=True)
+    assert ("dragon", t.PREP) not in portable
+    assert ("dragon", t.STOCK) not in flags
+    assert flags["dragon", t.DIRECT]["ms"] == 19.352
+    assert portable["dragon", t.DIRECT]["ms"] == 19.825
+    assert t.change(flags, "dragon", t.DIRECT, t.PREP, "ms") == pytest.approx(23.96, abs=.01)
+    assert t.change(portable, "dragon", t.DIRECT, t.STOCK, "ms") == pytest.approx(6.65, abs=.01)
+
+
+def test_track2_rebuilds_from_archive_without_gpu(tmp_path, monkeypatch):
+    monkeypatch.setattr(plot_deck, "RES_5070", tmp_path / "no-local-csvs")
+    monkeypatch.setattr(plot_deck, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["plot_deck.py", "--track2"])
+    plot_deck.main()
+    assert {p.name for p in tmp_path.iterdir()} == {
+        "plot2_track2_dram_and_time_5070.png", "plot2_cross_gpu_comparison.png",
+        "plot2_memory_vs_runtime.png", "track2_analysis.md",
+    }
+    for p in tmp_path.glob("*.png"):
+        assert p.read_bytes().startswith(b"\x89PNG") and p.stat().st_size > 10_000
+    report = (tmp_path / "track2_analysis.md").read_text()
+    assert "5.297 → 4.596 (-13.2%)" in report
+    assert "15.612 → 19.352 (+24.0%)" in report
+    assert "| RTX 5070 | Dragon | +66.5% | +15.6% | +75.4% | +21.5% |" in report
+    t = plot_deck.track2
+    for scene in (*t.SHARED, "dragon_2x2x2", "sponza_4x4x2"):
+        for label in t.LAYOUTS.values():
+            assert report.count(f"| {t.SCENES[scene]} | {label} |") == 1
+
+
+@pytest.mark.parametrize("fault", ["missing", "counter", "tree", "gpu", "rays", "timing", "mismatches"])
+def test_track2_rejects_incomparable_measurements(fault):
+    t = plot_deck.track2
+    rows = plot_deck.load_method(plot_deck.ARCHIVE_5070)
+    key = ("dragon", t.PREP)
+    if fault == "missing":
+        del rows[key]
+    else:
+        broken = {"counter": ("stall", float("nan")), "tree": ("tree_path", "other.bvh"),
+                  "gpu": ("gpu_name", "NVIDIA GeForce RTX 2070 SUPER"), "rays": ("rays", 8),
+                  "timing": ("ms", 0), "mismatches": ("mismatches", None)}
+        field, value = broken[fault]
+        rows[key][field] = value
+    with pytest.raises(ValueError, match="dragon"):
+        t.validate(rows, t.SHARED, t.LAYOUTS, check_5070=True)
+
+
+def test_track2_bar_labels_fit_each_panel(tmp_path, monkeypatch):
+    plot_deck.setup_style()
+    figures = []
+    monkeypatch.setattr(plot_deck.plt.Figure, "savefig", lambda fig, *args, **kwargs: figures.append(fig))
+    assert plot_deck.plot2b_track2_5070(plot_deck.ARCHIVE_5070, tmp_path)
+    fig, = figures
+    fig.canvas.draw()
+    for ax in fig.axes:
+        boxes = [label.get_window_extent() for label in ax.texts]
+        assert len(boxes) == 25
+        for i, box in enumerate(boxes):
+            assert ax.bbox.contains(*box.get_points()[0]) and ax.bbox.contains(*box.get_points()[1])
+            assert not any(box.overlaps(other) for other in boxes[:i])
+
+
+def test_track2_does_not_mix_partial_local_data_with_archive(tmp_path, monkeypatch):
+    monkeypatch.setattr(plot_deck, "RES_5070", tmp_path)
+    monkeypatch.setattr(plot_deck, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["plot_deck.py", "--track2"])
+    timing, _ = plot_deck.METHOD_FILES
+    (tmp_path / timing).write_bytes((plot_deck.ARCHIVE_5070 / timing).read_bytes())
+    with pytest.raises(SystemExit) as exc:
+        plot_deck.main()
+    assert exc.value.code == 2
+    assert not list(tmp_path.glob("*.png"))

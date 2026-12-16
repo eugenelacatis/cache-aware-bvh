@@ -12,11 +12,19 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+if __package__:
+    from . import track2
+else:
+    import track2
+
 
 ROOT = Path(__file__).resolve().parent.parent
 RES_2070 = ROOT / "results" / "rtx2070s_wsl"
 RES_5070 = ROOT / "results" / "rtx5070"
 OUT_DIR = ROOT / "docs" / "plots"
+ARCHIVE_5070 = ROOT / "docs" / "data" / "rtx5070"
+FINDINGS_2070 = ROOT / "docs" / "rtx2070s_wsl_findings.md"
+METHOD_FILES = ("harsha_method_timing.csv", "harsha_method_ncu.csv")
 
 # Colorblind-safe slide palette
 C_BLUE = "#0072B2"
@@ -105,12 +113,15 @@ def load_method(gpu_dir: Path, *, timing_only: bool = False):
                 continue
             scene, arm = r["scene"].split(":", 1)
             rays = int(r["rays"])
+            if rays <= 0:
+                raise ValueError(f"invalid ray count for {scene}/{arm}")
             if (scene, arm) in rows or int(r.get("mismatches", 0)) != 0:
                 raise ValueError(f"duplicate or mismatched method result for {scene}/{arm}")
             dram = ncu.get((scene, arm, "dram__bytes_read.sum"), np.nan)
             if not timing_only and (not np.isfinite(dram) or dram <= 0):
                 continue
             rows[(scene, arm)] = {
+                "mismatches": r.get("mismatches"),
                 "ms": float(r["mean_ms"]),
                 "std_ms": float(r["std_ms"]),
                 "mib": int(r["tree_bytes"]) / (1024 * 1024),
@@ -406,97 +417,81 @@ def plot4_collapse_vs_representation() -> None:
     plt.close(fig)
 
 
-def plot2b_track2_5070(res_5070: Path = RES_5070, out_dir: Path = OUT_DIR) -> bool:
-    timing_csv = res_5070 / "harsha_method_timing.csv"
-    ncu_csv = res_5070 / "harsha_method_ncu.csv"
-    if not (timing_csv.exists() and ncu_csv.exists()):
-        print(f"note: skipping plot2_track2_dram_and_time_5070.png (missing {timing_csv.name} or {ncu_csv.name})")
-        return False
-
-    rows = load_method(res_5070)
-    candidate_scenes = [
-        ("sponza", "sponza\n(262K tris)"),
-        ("dragon", "dragon\n(871K tris)"),
-        ("sponza_2x2x1", "sponza_2x2\n(1.05M tris)"),
-        ("bistro", "bistro\n(2.8M+ tris)"),
-        ("dragon_2x2x2", "dragon_2x2x2\n(6.97M tris)"),
-        ("sponza_4x4x2", "sponza_4x4x2\n(8.39M tris)"),
-    ]
-    all_arms = [
-        ("stock_msah4", "Stock MSAH4", C_SLATE),
-        ("compact_grouped", "Compact + Grouped", C_TEAL),
-        ("sibling_prepared", "Sibling Prepared", C_BLUE),
-        ("harsha_sibling_direct", "Harsha Sibling Direct", C_ORANGE),
-        ("mem4_sibling_direct", "Mem4 Sibling Direct", C_PURPLE),
-    ]
-    scenes = [s for s, _ in candidate_scenes if (s, "stock_msah4") in rows and (s, "harsha_sibling_direct") in rows]
+def plot2b_track2_5070(res_5070: Path = RES_5070, out_dir: Path = OUT_DIR, *, rows=None) -> bool:
+    if rows is None:
+        if not all((res_5070 / f).is_file() for f in METHOD_FILES):
+            print("Skipping RTX 5070 chart (missing timing or counter CSV)")
+            return False
+        rows = load_method(res_5070)
+    triangles = {"dragon": "871K", "sponza": "262K", "sponza_2x2x1": "1.05M",
+                 "bistro": "2.8M+", "dragon_2x2x2": "6.97M", "sponza_4x4x2": "8.39M"}
+    colors = (C_SLATE, C_TEAL, C_BLUE, C_ORANGE, C_PURPLE)
+    arms = [(arm, track2.LAYOUTS[arm], color) for arm, color in zip(track2.LAYOUTS, colors, strict=True)]
+    scenes = []
+    for scene in track2.SCENES:
+        missing = [arm for arm, _, _ in arms if (scene, arm) not in rows]
+        if not missing:
+            scenes.append(scene)
+        elif len(missing) < len(arms):
+            print(f"Skipping incomplete Track 2 scene {scene} (missing {', '.join(missing)})")
     if not scenes:
         print("note: skipping plot2_track2_dram_and_time_5070.png (no complete Track 2 scenes found)")
         return False
 
-    label_map = dict(candidate_scenes)
-    arms = [a for a in all_arms if all((s, a[0]) in rows for s in scenes)]
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(max(13.5, 3.2 * len(scenes) + 3.5), 5.3))
+    # Keep the Turing deck's two panels and rotate labels to fit five bars per scene.
+    fig, axes = plt.subplots(1, 2, figsize=(max(14, 3 * len(scenes)), 6.5))
+    fig.subplots_adjust(left=.055, right=.986, wspace=.12, top=.765, bottom=.17)
     x = np.arange(len(scenes))
-    n_arms = len(arms)
-    w = min(0.20, 0.80 / n_arms)
+    width = .86 / len(arms)
+    scene_labels = [f"{track2.SCENES[s]}\n({triangles[s]} tris)" for s in scenes]
+    for ax, metric, title in zip(axes, ("dram", "ms"), ("DRAM reads (bytes/ray)", "Mean kernel time (ms)")):
+        for i, (arm, name, color) in enumerate(arms):
+            values = [rows[s, arm][metric] for s in scenes]
+            errors = [rows[s, arm]["std_ms"] for s in scenes] if metric == "ms" else None
+            offset = (i - (len(arms) - 1) / 2) * width
+            bars = ax.bar(x + offset, values, width=width, color=color, label=name, yerr=errors,
+                          error_kw={"ecolor": track2.INK, "elinewidth": 1, "capsize": 2})
+            if arm == track2.STOCK:
+                labels = [f"{v:.1f}" if metric == "dram" else f"{v:.2f}" for v in values]
+            else:
+                labels = [f"{track2.change(rows, s, arm, track2.STOCK, metric):+.1f}%" for s in scenes]
+            ax.bar_label(bars, labels=labels, padding=4, rotation=90, size=9, weight="bold", color=track2.INK)
+        ax.set_title(title, pad=12)
+        ax.set_xticks(x, scene_labels, fontsize=10)
+        ax.margins(x=.025, y=.26)
+        ax.grid(False, axis="x")
+        ax.spines[["top", "right"]].set_visible(False)
 
-    max_d = 0.0
-    max_t = 0.0
-    for i, (arm, label, color) in enumerate(arms):
-        offset = (i - (n_arms - 1) / 2.0) * w
-        drams = [rows[(s, arm)]["dram"] for s in scenes]
-        times = [rows[(s, arm)]["ms"] for s in scenes]
-        max_d = max(max_d, max(drams))
-        max_t = max(max_t, max(times))
-        b1 = ax1.bar(x + offset, drams, w, label=label, color=color)
-        b2 = ax2.bar(x + offset, times, w, label=label, color=color)
-
-        for j, bar in enumerate(b1):
-            h = bar.get_height()
-            base_d = rows[(scenes[j], "stock_msah4")]["dram"]
-            pct = (h / base_d - 1.0) * 100.0
-            txt = f"{h:.0f}" if arm == "stock_msah4" else f"{pct:+.0f}%"
-            ax1.text(bar.get_x() + bar.get_width() / 2, h + max_d * 0.015, txt,
-                     ha="center", va="bottom", fontsize=8.0, fontweight="bold")
-        for j, bar in enumerate(b2):
-            h = bar.get_height()
-            base_t = rows[(scenes[j], "stock_msah4")]["ms"]
-            pct = (h / base_t - 1.0) * 100.0
-            txt = f"{h:.1f}" if arm == "stock_msah4" else f"{pct:+.1f}%"
-            ax2.text(bar.get_x() + bar.get_width() / 2, h + max_t * 0.015, txt,
-                     ha="center", va="bottom", fontsize=8.0, fontweight="bold")
-
-    ax1.set_xticks(x)
-    ax1.set_xticklabels([label_map[s] for s in scenes], fontsize=9.5)
-    ax1.set_ylabel("DRAM Reads (Bytes / ray)")
-    ax1.set_title("DRAM Traffic on Blackwell sm_120 (vs. Stock MSAH4)")
-    ax1.set_ylim(0, max_d * 1.18)
-
-    ax2.set_xticks(x)
-    ax2.set_xticklabels([label_map[s] for s in scenes], fontsize=9.5)
-    ax2.set_ylabel("Mean Kernel Time (ms, lower is better)")
-    ax2.set_title("Kernel Time on Blackwell sm_120 (vs. Stock MSAH4)")
-    ax2.set_ylim(0, max_t * 1.18)
-
-    handles, labels = ax1.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.925), ncol=min(5, n_arms), fontsize=9.3)
-    fig.suptitle("RTX 5070 (sm_120, 48 MiB L2): Track 2 DRAM Traffic and Kernel Time", fontsize=14, fontweight="bold", y=0.985)
-    fig.tight_layout(rect=[0, 0, 1, 0.86])
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(.5, 1 - .56 / fig.get_figheight()),
+               ncol=len(arms), frameon=False, fontsize=11, columnspacing=1.8, handlelength=1.3)
+    fig.suptitle("RTX 5070  ·  Track 2 traversal on Blackwell (sm_120, 48 MiB L2)",
+                 fontsize=17, weight="bold", y=1 - .14 / fig.get_figheight())
+    fig.text(.5, .22 / fig.get_figheight(),
+             "Stock labels show absolute values. Percentages show changes from stock within each scene. "
+             "Whiskers show ±1 SD across kernel launches.",
+             ha="center", fontsize=10.5, color=C_SLATE)
+    out_dir.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_dir / "plot2_track2_dram_and_time_5070.png", dpi=300)
     plt.close(fig)
     return True
 
 
-# Rounded measurements from the 1M-ray portable BVH4 comparison in
-# docs/rtx2070s_wsl_findings.md. The seven-scene baseline is a different run.
-PUBLISHED_2070 = {
-    ("dragon", "stock_msah4"): {"mib": 58.3, "dram": 1272.9, "ms": 18.588},
-    ("dragon", "compact_grouped"): {"mib": 41.8, "dram": 751.6, "ms": 15.724},
-    ("sponza_2x2x1", "stock_msah4"): {"mib": 68.0, "dram": 1234.3, "ms": 19.214},
-    ("sponza_2x2x1", "compact_grouped"): {"mib": 49.6, "dram": 788.0, "ms": 17.841},
-}
+def plot_track2(res_5070: Path, out_dir: Path) -> None:
+    """Generate the complete comparison only from verified five-layout workloads."""
+    rows = load_method(res_5070)
+    portable = track2.published_rows(FINDINGS_2070)
+    ablation = track2.published_rows(FINDINGS_2070, ablation=True)
+    scenes = [s for s in track2.SCENES if s in (*track2.SHARED, "dragon_2x2x2")
+              or any((s, arm) in rows for arm in track2.LAYOUTS)]
+    track2.validate(rows, scenes, track2.LAYOUTS, check_5070=True)
+    track2.validate(portable, track2.SHARED, (track2.STOCK, track2.COMPACT, track2.DIRECT))
+    track2.validate(ablation, track2.PAIRED, (track2.PREP, track2.DIRECT))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    plot2b_track2_5070(res_5070, out_dir, rows=rows)
+    track2.order_chart(ablation, rows, out_dir)
+    track2.savings_chart(portable, rows, out_dir)
+    track2.report(portable, ablation, rows, scenes, out_dir)
 
 
 def plot6_matched_pressure_2070s_vs_5070(
@@ -517,7 +512,7 @@ def plot6_matched_pressure_2070s_vs_5070(
                 print(f"Skipping matched pressure (missing {directory / name})")
                 return False
 
-    turing = PUBLISHED_2070 if published else load_method(res_2070, timing_only=timing_only)
+    turing = track2.published_rows(FINDINGS_2070) if published else load_method(res_2070, timing_only=timing_only)
     blackwell = load_method(res_5070, timing_only=timing_only)
     common = ("stock_msah4", "compact_grouped")
     all_arms = common + ("sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct")
@@ -598,7 +593,10 @@ def main() -> None:
                         help="Generate only the matched-pressure table and figure.")
     parser.add_argument("--timing-only", action="store_true",
                         help="Generate a separate matched-pressure timing preview without Nsight data.")
+    parser.add_argument("--track2", action="store_true", help="Generate the three Track 2 charts and analysis.")
     args = parser.parse_args()
+    if args.track2 and (args.matched_pressure or args.timing_only):
+        parser.error("--track2 cannot be combined with matched-pressure options")
     setup_style()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     if args.matched_pressure or args.timing_only:
@@ -610,14 +608,28 @@ def main() -> None:
             raise SystemExit(1)
         print(f"Wrote matched-pressure figure and table in {OUT_DIR}")
         return
-    plot1_l2_regime()
-    plot2_track2_2070s()
-    plot2b_track2_5070()
-    plot3_turing_ablation()
-    plot4_collapse_vs_representation()
-    plot6_matched_pressure_2070s_vs_5070()
-    for p in sorted(OUT_DIR.glob("*.png")):
-        print(f"Wrote {p.relative_to(ROOT)} ({p.stat().st_size // 1024} KB)")
+    # A partial local run must never be silently mixed with the archived measurements.
+    source = RES_5070 if any((RES_5070 / f).exists() for f in METHOD_FILES) else ARCHIVE_5070
+    try:
+        plot_track2(source, OUT_DIR)
+    except (FileNotFoundError, ValueError) as exc:
+        parser.error(str(exc))
+    print(f"Wrote three Track 2 figures and track2_analysis.md using {source}")
+    if args.track2:
+        return
+
+    # The original deck requires local Turing CSVs. Keep its published PNGs
+    # intact when only the portable results and the 5070 profiles are available.
+    baseline = ("gpu_timing.csv", "ncu_metrics.csv")
+    if all((folder / f).is_file() for folder in (RES_2070, RES_5070) for f in baseline):
+        plot1_l2_regime()
+    if all((RES_2070 / f).is_file() for f in METHOD_FILES):
+        plot2_track2_2070s()
+    if (RES_2070 / "turing_ablation.csv").is_file():
+        plot3_turing_ablation()
+        if all((RES_2070 / f).is_file() for f in (*baseline, *METHOD_FILES)):
+            plot4_collapse_vs_representation()
+    plot6_matched_pressure_2070s_vs_5070(res_5070=source)
 
 
 if __name__ == "__main__":

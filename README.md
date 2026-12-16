@@ -110,6 +110,12 @@ Nsight Compute locks clocks to base by default (`--clock-control base`); keep th
 
 If Nsight Compute reports `ERR_NVGPUCTRPERM`, run the sweep with authorized GPU counter access. On a local Linux machine with administrator access, use `sudo env "PATH=$PATH" ./scripts/run_benchmarks.sh rtx5070-profiled`. For CUDA timing without Nsight, use `RUN_NCU=0 ./scripts/run_benchmarks.sh rtx5070-timing`. These tags write to separate results directories.
 
+### Track 2 on Turing and Blackwell
+
+The [Track 2 analysis](docs/plots/track2_analysis.md) compares [five RTX 5070 layouts](docs/plots/plot2_track2_dram_and_time_5070.png), [direct child ordering across GPUs](docs/plots/plot2_cross_gpu_comparison.png) and [DRAM savings versus time savings](docs/plots/plot2_memory_vs_runtime.png). On Dragon and Sponza, Direct read fewer bytes than Prepared on both GPUs. Kernel time fell on the RTX 5070 and rose on the RTX 2070 Super.
+
+Run `python3 tools/plot_deck.py --track2` to rebuild all four files. The command reads the [published Turing tables](docs/rtx2070s_wsl_findings.md) and the method CSVs in `results/rtx5070/`. If neither local CSV exists, it uses the [archived RTX 5070 measurements](docs/data/rtx5070/).
+
 ### RTX 5070 matched-pressure benchmark
 
 The [comparison table](docs/plots/plot6_matched_pressure_2070s_vs_5070.md) and [figure](docs/plots/plot6_matched_pressure_2070s_vs_5070.png) use the original heavy run. Stock Dragon 3×3×2 on the RTX 5070 read 1,206.0 bytes per ray, close to 1,272.9 for Dragon on the RTX 2070 Super. The scenes use different tile counts, so similar DRAM traffic alone cannot isolate the effect of GPU architecture.

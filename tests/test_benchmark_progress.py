@@ -78,3 +78,16 @@ def test_viewer_stops_when_launcher_exited(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(progress, "launcher_stopped", lambda _: True)
     assert progress.watch(tmp_path) == 1
     assert "No profile launcher is running" in capsys.readouterr().out
+
+
+def test_viewer_stops_after_failed_resume(tmp_path, monkeypatch):
+    (tmp_path / "status").write_text("Starting track1\nStarting track1\nFailed track1\n")
+    monkeypatch.setattr(progress, "launcher_stopped", lambda _: True)
+    assert progress.watch(tmp_path, once=True) == 1
+
+
+def test_successful_resume_clears_previous_failure(tmp_path):
+    (tmp_path / "status").write_text(
+        "Starting track1\nFailed track1\nStarting track1\nPassed track1\nStarting overlap\nPassed overlap\n"
+    )
+    assert progress.watch(tmp_path, once=True) == 0

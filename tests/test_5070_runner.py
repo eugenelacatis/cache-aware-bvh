@@ -18,6 +18,25 @@ SWEEP = [
 ]
 
 
+def test_refresh_keeps_render_outputs_in_run_directory(tmp_path):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy(SCRIPTS / "run_5070_refresh.sh", scripts)
+    run = tmp_path / "results" / "trial"
+    (run / "track1").mkdir(parents=True)
+    (scripts / "benchmark_progress.py").write_text(
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "if sys.argv[3] == 'images':\n"
+        "    root = Path(sys.argv[1]).resolve()\n"
+        "    for name in ('OUT_FIG', 'HEAT_FIG', 'WEB_DIR'):\n"
+        "        assert Path(os.environ[name]).resolve().parent == root\n"
+    )
+    subprocess.run(["./scripts/run_5070_refresh.sh", "trial", "experiments"], cwd=tmp_path, check=True,
+                   env=dict(os.environ, BUILD_DIR=str(tmp_path), RUN_NCU="0"))
+    assert "Passed images" in (run / "status").read_text().splitlines()
+
+
 @pytest.fixture
 def study(tmp_path):
     for directory in ("scripts", "tools", "meshes", "build"):

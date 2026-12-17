@@ -312,7 +312,10 @@ def plot3_turing_ablation() -> None:
 
 
 def plot4_collapse_vs_representation() -> None:
-    from track2_medians import load_runs, paired
+    if __package__:
+        from .track2_medians import load_runs, paired
+    else:
+        from track2_medians import load_runs, paired
 
     timing, counters = load_baseline(TRACK1_2070)
     methods, runs = load_runs(TRACK1_2070)

@@ -72,7 +72,7 @@ if [[ $phase != experiments ]]; then
 fi
 if [[ $phase != core ]]; then
     [[ -d $root/track1 && ! -e $root/matched ]] || exit 2
-    export GPU_CHECK=1 OUT_FIG="$root/comparison.png" WEB_DIR="$root/web"
+    export GPU_CHECK=1 OUT_FIG="$root/comparison.png" HEAT_FIG="$root/memory_per_pixel.png" WEB_DIR="$root/web"
     run_suite images scripts/render_visual_comparison.sh "$BUILD_DIR"
     matched=()
     grouping=()

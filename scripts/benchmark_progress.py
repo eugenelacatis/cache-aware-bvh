@@ -135,10 +135,15 @@ def watch(root, once=False):
                     return 1
             else:
                 display.update(status[-1])
-                if suite == "track1" and (root / "track1-only.complete").exists():
+                if event == "Passed" and suite == "track1" and (root / "track1-only.complete").exists():
                     return 0
                 if suite == "overlap":
-                    return int(any(line.startswith("Failed ") for line in status))
+                    # A successful resume supersedes the original Track 1 failure.
+                    latest = {name: state for state, name in (line.split(maxsplit=1) for line in status)}
+                    return int(any(state != "Passed" for state in latest.values()))
+                if launcher_stopped(root):
+                    print(f"Profile launcher stopped after {status[-1]}. Saved results: {root}")
+                    return 1
         if once:
             return 0
         time.sleep(INTERVAL)

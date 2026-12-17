@@ -32,8 +32,6 @@ void extractBinaryTree(const TreeFile& tree, const ReuseProfile* reuse, std::vec
     const Node2* nodes = tree.nodes<2>();
     const unsigned char* triSec = tree.triSection();
 
-    bnodes.clear();
-    orderedTris.clear();
     bnodes.reserve(std::size_t(h.nodeCount) * 2 + 1);
     orderedTris.reserve(h.triCount);
 
@@ -163,242 +161,83 @@ bool isBetter(const DpEntry& a, const DpEntry& b) {
     return a.height4 < b.height4;
 }
 
-// Fast unconstrained O(N) bottom-up DP.
-bool solveUnconstrained(const std::vector<BNode>& bnodes, uint32_t maxLeafTris, const CostModel& model,
-                        std::vector<std::array<DpEntry, 5>>& dp, uint8_t& rootK, int& rootHeight) {
-    const int n = static_cast<int>(bnodes.size());
-    dp.assign(n, {});
+// A collapse exposes one to four slots to its parent. Store just those four
+// choices, with the same one-based indexing as the split recurrence.
+struct DpRow {
+    DpEntry choices[4];
+    DpEntry& operator[](int slots) { return choices[slots - 1]; }
+    const DpEntry& operator[](int slots) const { return choices[slots - 1]; }
+};
 
-    for (int u = n - 1; u >= 0; --u) {
-        const BNode& b = bnodes[u];
-        const bool canLeaf = (b.left < 0) || (b.triCount <= maxLeafTris);
+// The fast solver keeps a single row per binary node. The bounded fallback
+// keeps one row for each possible remaining height, from 0 to 20.
+template <std::size_t Levels>
+using DpTable = std::vector<std::array<DpRow, Levels>>;
 
-        if (b.left >= 0) {
-            for (int j = 2; j <= 4; ++j) {
-                DpEntry best{};
-                for (int a = 1; a < j; ++a) {
-                    const DpEntry& dl = dp[b.left][a];
-                    const DpEntry& dr = dp[b.right][j - a];
-                    if (!dl.valid() || !dr.valid()) continue;
-                    DpEntry cand{};
-                    cand.cost = dl.cost + dr.cost;
-                    cand.sectors = dl.sectors + dr.sectors;
-                    cand.height4 = std::max(dl.height4, dr.height4);
-                    cand.splitLeft = static_cast<uint8_t>(a);
-                    if (isBetter(cand, best)) best = cand;
-                }
-                dp[u][j] = best;
-            }
-        }
-
-        if (u > 0) {
-            DpEntry best{};
-            if (canLeaf) {
-                DpEntry leaf{};
-                leaf.cost = model.leafCost(b);
-                leaf.sectors = model.modeledLeafSectors(b.triCount);
-                leaf.height4 = 0;
-                leaf.makeNodeK = 0;
-                best = leaf;
-            }
-            if (b.left >= 0) {
-                for (int k = 2; k <= 4; ++k) {
-                    if (!dp[u][k].valid()) continue;
-                    DpEntry internal{};
-                    internal.cost = model.nodeCost(b, k) + dp[u][k].cost;
-                    internal.sectors = model.opts.nodeSectors + dp[u][k].sectors;
-                    internal.height4 = 1 + dp[u][k].height4;
-                    internal.makeNodeK = static_cast<uint8_t>(k);
-                    if (isBetter(internal, best)) best = internal;
-                }
-            }
-            dp[u][1] = best;
+DpEntry bestNode(const BNode& b, const CostModel& model, const DpRow* children, bool root) {
+    DpEntry best{};
+    if (b.left < 0 || b.triCount <= model.opts.maxLeafTris) {
+        best.cost = model.leafCost(b);
+        best.sectors = model.modeledLeafSectors(b.triCount);
+        best.height4 = 0;
+        if (root) {
+            // Even a single leaf needs a root Node4 in the file.
+            best.cost += model.nodeCost(b, 1);
+            best.sectors += model.opts.nodeSectors;
+            best.height4 = 1;
+            best.makeNodeK = 1;
         }
     }
-
-    const BNode& root = bnodes[0];
-    const bool rootCanLeaf = (root.left < 0) || (root.triCount <= maxLeafTris);
-    DpEntry bestRoot{};
-    uint8_t chosenK = 0;
-    if (rootCanLeaf) {
-        DpEntry single{};
-        single.cost = model.nodeCost(root, 1) + model.leafCost(root);
-        single.sectors = model.opts.nodeSectors + model.modeledLeafSectors(root.triCount);
-        single.height4 = 1;
-        bestRoot = single;
-        chosenK = 1;
+    if (b.left < 0 || !children) return best;
+    for (int k = 2; k <= 4; ++k) {
+        const auto& sub = (*children)[k];
+        if (!sub.valid()) continue;
+        DpEntry internal{};
+        internal.cost = model.nodeCost(b, k) + sub.cost;
+        internal.sectors = model.opts.nodeSectors + sub.sectors;
+        internal.height4 = 1 + sub.height4;
+        internal.makeNodeK = static_cast<uint8_t>(k);
+        if (isBetter(internal, best)) best = internal;
     }
-    if (root.left >= 0) {
-        for (int k = 2; k <= 4; ++k) {
-            if (!dp[0][k].valid()) continue;
-            DpEntry cand{};
-            cand.cost = model.nodeCost(root, k) + dp[0][k].cost;
-            cand.sectors = model.opts.nodeSectors + dp[0][k].sectors;
-            cand.height4 = 1 + dp[0][k].height4;
-            if (isBetter(cand, bestRoot)) {
-                bestRoot = cand;
-                chosenK = static_cast<uint8_t>(k);
-            }
-        }
-    }
-    rootK = chosenK;
-    rootHeight = bestRoot.height4;
-    return bestRoot.valid();
+    return best;
 }
 
-// Emit 4-wide TreeFile from unconstrained DP table.
-bool emitUnconstrained(const std::vector<BNode>& bnodes, const std::vector<Triangle>& orderedTris,
-                       const std::vector<std::array<DpEntry, 5>>& dp, uint8_t rootK, std::vector<Node4>& outNodes,
-                       std::vector<unsigned char>& outTriSec) {
-    outNodes.clear();
-    outTriSec.clear();
-
-    auto emitLeaf = [&](int u) -> uint32_t {
+template <std::size_t Levels>
+DpEntry solveCollapse(const std::vector<BNode>& bnodes, const CostModel& model, DpTable<Levels>& dp) {
+    for (int u = static_cast<int>(bnodes.size()) - 1; u >= 0; --u) {
         const BNode& b = bnodes[u];
-        const std::size_t offset = outTriSec.size();
-        const std::size_t sector = offset / kSectorBytes;
-        if (sector > kMaxLeafSector) return kEmptyRef;
-        outTriSec.resize(offset + std::size_t(leafSectors(b.triCount)) * kSectorBytes, 0);
-        std::memcpy(outTriSec.data() + offset, &orderedTris[b.firstTri], b.triCount * sizeof(Triangle));
-        return makeLeafRef(static_cast<uint32_t>(sector), b.triCount);
-    };
-
-    auto collectSlots = [&](auto& self, int u, int j, std::vector<int>& slots) -> void {
-        if (j == 1) {
-            slots.push_back(u);
-            return;
-        }
-        const int a = dp[u][j].splitLeft;
-        self(self, bnodes[u].left, a, slots);
-        self(self, bnodes[u].right, j - a, slots);
-    };
-
-    auto emitNode = [&](auto& self, int u, int k) -> uint32_t {
-        const uint32_t idx = static_cast<uint32_t>(outNodes.size());
-        outNodes.emplace_back();
-        Node4 node{};
-        for (int c = 0; c < 4; ++c) node.child[c] = kEmptyRef;
-
-        if (k == 1) {
-            node.box[0] = bnodes[u].box;
-            node.p[0] = static_cast<float>(bnodes[u].p);
-            node.child[0] = emitLeaf(u);
-            if (node.child[0] == kEmptyRef) return kEmptyRef;
-            outNodes[idx] = node;
-            return idx;
-        }
-
-        std::vector<int> kids;
-        kids.reserve(4);
-        collectSlots(collectSlots, u, k, kids);
-        for (std::size_t c = 0; c < kids.size(); ++c) {
-            const int cu = kids[c];
-            node.box[c] = bnodes[cu].box;
-            node.p[c] = static_cast<float>(bnodes[cu].p);
-            const uint8_t subK = dp[cu][1].makeNodeK;
-            if (subK == 0) {
-                node.child[c] = emitLeaf(cu);
-            } else {
-                node.child[c] = self(self, cu, subK);
-            }
-            if (node.child[c] == kEmptyRef) return kEmptyRef;
-        }
-        outNodes[idx] = node;
-        return idx;
-    };
-
-    return emitNode(emitNode, 0, rootK) != kEmptyRef;
-}
-
-// Exact height-bounded fallback DP (guarantees height4 <= kMaxWide4Depth = 21).
-bool solveAndEmitBounded(const std::vector<BNode>& bnodes, const std::vector<Triangle>& orderedTris,
-                         uint32_t maxLeafTris, const CostModel& model, std::vector<Node4>& outNodes,
-                         std::vector<unsigned char>& outTriSec) {
-    constexpr int H = kMaxWide4Depth;  // 21; children of root have budget 0..20
-    const int n = static_cast<int>(bnodes.size());
-    // dp[u][j][h]: best collapse of (u, j) with internal Node4 height <= h (h in 0..H-1).
-    std::vector<std::array<std::array<DpEntry, H>, 5>> dp(n);
-
-    for (int u = n - 1; u >= 0; --u) {
-        const BNode& b = bnodes[u];
-        const bool canLeaf = (b.left < 0) || (b.triCount <= maxLeafTris);
-
-        for (int h = 0; h < H; ++h) {
+        for (std::size_t h = 0; h < Levels; ++h) {
+            auto& row = dp[u][h];
             if (b.left >= 0) {
                 for (int j = 2; j <= 4; ++j) {
-                    DpEntry best{};
                     for (int a = 1; a < j; ++a) {
-                        const DpEntry& dl = dp[b.left][a][h];
-                        const DpEntry& dr = dp[b.right][j - a][h];
+                        const auto& dl = dp[b.left][h][a];
+                        const auto& dr = dp[b.right][h][j - a];
                         if (!dl.valid() || !dr.valid()) continue;
                         DpEntry cand{};
                         cand.cost = dl.cost + dr.cost;
                         cand.sectors = dl.sectors + dr.sectors;
                         cand.height4 = std::max(dl.height4, dr.height4);
                         cand.splitLeft = static_cast<uint8_t>(a);
-                        if (isBetter(cand, best)) best = cand;
-                    }
-                    dp[u][j][h] = best;
-                }
-            }
-
-            if (u > 0) {
-                DpEntry best{};
-                if (canLeaf) {
-                    DpEntry leaf{};
-                    leaf.cost = model.leafCost(b);
-                    leaf.sectors = model.modeledLeafSectors(b.triCount);
-                    leaf.height4 = 0;
-                    leaf.makeNodeK = 0;
-                    best = leaf;
-                }
-                if (b.left >= 0 && h >= 1) {
-                    for (int k = 2; k <= 4; ++k) {
-                        const DpEntry& sub = dp[u][k][h - 1];
-                        if (!sub.valid()) continue;
-                        DpEntry internal{};
-                        internal.cost = model.nodeCost(b, k) + sub.cost;
-                        internal.sectors = model.opts.nodeSectors + sub.sectors;
-                        internal.height4 = 1 + sub.height4;
-                        internal.makeNodeK = static_cast<uint8_t>(k);
-                        if (isBetter(internal, best)) best = internal;
+                        if (isBetter(cand, row[j])) row[j] = cand;
                     }
                 }
-                dp[u][1][h] = best;
             }
+            if (u == 0) continue;
+            // Only making a Node4 consumes a level. At budget zero only a
+            // leaf can occupy a single slot, but wider splits are still legal.
+            const DpRow* children = &row;
+            if constexpr (Levels > 1) children = h == 0 ? nullptr : &dp[u][h - 1];
+            row[1] = bestNode(b, model, children, false);
         }
     }
+    return bestNode(bnodes[0], model, &dp[0].back(), true);
+}
 
-    const BNode& root = bnodes[0];
-    const bool rootCanLeaf = (root.left < 0) || (root.triCount <= maxLeafTris);
-    DpEntry bestRoot{};
-    uint8_t rootK = 0;
-    if (rootCanLeaf) {
-        DpEntry single{};
-        single.cost = model.nodeCost(root, 1) + model.leafCost(root);
-        single.sectors = model.opts.nodeSectors + model.modeledLeafSectors(root.triCount);
-        single.height4 = 1;
-        bestRoot = single;
-        rootK = 1;
-    }
-    if (root.left >= 0) {
-        for (int k = 2; k <= 4; ++k) {
-            const DpEntry& sub = dp[0][k][H - 1];
-            if (!sub.valid()) continue;
-            DpEntry cand{};
-            cand.cost = model.nodeCost(root, k) + sub.cost;
-            cand.sectors = model.opts.nodeSectors + sub.sectors;
-            cand.height4 = 1 + sub.height4;
-            if (isBetter(cand, bestRoot)) {
-                bestRoot = cand;
-                rootK = static_cast<uint8_t>(k);
-            }
-        }
-    }
-    if (!bestRoot.valid()) return false;
-
-    outNodes.clear();
-    outTriSec.clear();
+template <std::size_t Levels>
+bool emitCollapse(const std::vector<BNode>& bnodes, const std::vector<Triangle>& orderedTris,
+                  const DpTable<Levels>& dp, uint8_t rootK, std::vector<Node4>& outNodes,
+                  std::vector<unsigned char>& outTriSec) {
     auto emitLeaf = [&](int u) -> uint32_t {
         const BNode& b = bnodes[u];
         const std::size_t offset = outTriSec.size();
@@ -409,51 +248,66 @@ bool solveAndEmitBounded(const std::vector<BNode>& bnodes, const std::vector<Tri
         return makeLeafRef(static_cast<uint32_t>(sector), b.triCount);
     };
 
-    auto collectSlots = [&](auto& self, int u, int j, int h, std::vector<int>& slots) -> void {
+    auto collectSlots = [&](auto& self, int u, int j, int h, int* slots) -> void {
         if (j == 1) {
-            slots.push_back(u);
+            slots[0] = u;
             return;
         }
-        const int a = dp[u][j][h].splitLeft;
+        const int a = dp[u][h][j].splitLeft;
         self(self, bnodes[u].left, a, h, slots);
-        self(self, bnodes[u].right, j - a, h, slots);
+        self(self, bnodes[u].right, j - a, h, slots + a);
     };
 
-    auto emitNode = [&](auto& self, int u, int k, int childBudget) -> uint32_t {
+    auto emitNode = [&](auto& self, int u, int k, int h) -> uint32_t {
         const uint32_t idx = static_cast<uint32_t>(outNodes.size());
         outNodes.emplace_back();
         Node4 node{};
-        for (int c = 0; c < 4; ++c) node.child[c] = kEmptyRef;
+        for (auto& child : node.child) child = kEmptyRef;
 
-        if (k == 1) {
-            node.box[0] = bnodes[u].box;
-            node.p[0] = static_cast<float>(bnodes[u].p);
-            node.child[0] = emitLeaf(u);
-            if (node.child[0] == kEmptyRef) return kEmptyRef;
-            outNodes[idx] = node;
-            return idx;
-        }
-
-        std::vector<int> kids;
-        kids.reserve(4);
-        collectSlots(collectSlots, u, k, childBudget, kids);
-        for (std::size_t c = 0; c < kids.size(); ++c) {
+        int kids[4];
+        collectSlots(collectSlots, u, k, h, kids);
+        for (int c = 0; c < k; ++c) {
             const int cu = kids[c];
             node.box[c] = bnodes[cu].box;
             node.p[c] = static_cast<float>(bnodes[cu].p);
-            const uint8_t subK = dp[cu][1][childBudget].makeNodeK;
-            if (subK == 0) {
-                node.child[c] = emitLeaf(cu);
-            } else {
-                node.child[c] = self(self, cu, subK, childBudget - 1);
-            }
+            const uint8_t subK = k == 1 ? 0 : dp[cu][h][1].makeNodeK;
+            node.child[c] = subK == 0 ? emitLeaf(cu) : self(self, cu, subK, Levels == 1 ? 0 : h - 1);
             if (node.child[c] == kEmptyRef) return kEmptyRef;
         }
         outNodes[idx] = node;
         return idx;
     };
 
-    return emitNode(emitNode, 0, rootK, H - 1) != kEmptyRef;
+    return emitNode(emitNode, 0, rootK, Levels - 1) != kEmptyRef;
+}
+
+// Keep the temporary binary nodes, triangles and DP tables out of the
+// serialization step, which allocates another buffer for the final tree.
+bool buildWideNodes(const TreeFile& binaryTree, const CollapseOptions& opts, std::vector<Node4>& nodes4,
+                    std::vector<unsigned char>& triSec, std::string& error) {
+    std::vector<BNode> bnodes;
+    std::vector<Triangle> orderedTris;
+    extractBinaryTree(binaryTree, opts.reuse, bnodes, orderedTris);
+    const CostModel model{opts};
+    auto emit = [&](const auto& dp, const DpEntry& root) {
+        if (root.valid() && emitCollapse(bnodes, orderedTris, dp, root.makeNodeK, nodes4, triSec)) return true;
+        error = "collapsed 4-wide tree exceeded format depth or sector limits";
+        return false;
+    };
+
+    {
+        DpTable<1> dp(bnodes.size());
+        const auto root = solveCollapse(bnodes, model, dp);
+        if (!root.valid()) {
+            error = "failed to find a valid 4-wide collapse";
+            return false;
+        }
+        if (root.height4 <= kMaxWide4Depth) return emit(dp, root);
+    }
+
+    DpTable<kMaxWide4Depth> dp(bnodes.size());
+    const auto root = solveCollapse(bnodes, model, dp);
+    return emit(dp, root);
 }
 
 template <int W>
@@ -767,35 +621,9 @@ bool collapseToWide4(const TreeFile& binaryTree, const CollapseOptions& opts, Tr
         return false;
     }
 
-    std::vector<BNode> bnodes;
-    std::vector<Triangle> orderedTris;
-    extractBinaryTree(binaryTree, opts.reuse, bnodes, orderedTris);
-    if (bnodes.empty()) {
-        error = "binary tree contained no nodes";
-        return false;
-    }
-
-    const CostModel model{opts};
-    std::vector<std::array<DpEntry, 5>> dp;
-    uint8_t rootK = 0;
-    int rootHeight = 0;
-    if (!solveUnconstrained(bnodes, opts.maxLeafTris, model, dp, rootK, rootHeight)) {
-        error = "failed to find a valid 4-wide collapse";
-        return false;
-    }
-
     std::vector<Node4> nodes4;
     std::vector<unsigned char> triSec;
-    bool emitted = false;
-    if (rootHeight <= kMaxWide4Depth) {
-        emitted = emitUnconstrained(bnodes, orderedTris, dp, rootK, nodes4, triSec);
-    } else {
-        emitted = solveAndEmitBounded(bnodes, orderedTris, opts.maxLeafTris, model, nodes4, triSec);
-    }
-    if (!emitted) {
-        error = "collapsed 4-wide tree exceeded format depth or sector limits";
-        return false;
-    }
+    if (!buildWideNodes(binaryTree, opts, nodes4, triSec, error)) return false;
 
     const float headerTau = opts.kind == TreeKind::MemoryAware ? static_cast<float>(opts.tau)
                                                                : std::numeric_limits<float>::quiet_NaN();

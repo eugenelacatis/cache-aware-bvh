@@ -14,8 +14,10 @@ import numpy as np
 
 if __package__:
     from . import track2
+    from .benchmark_tags import norm_tag, timing_tag
 else:
     import track2
+    from benchmark_tags import norm_tag, timing_tag
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,7 +26,7 @@ RES_5070 = ROOT / "results" / "rtx5070"
 OUT_DIR = ROOT / "docs" / "plots"
 ARCHIVE_5070 = ROOT / "docs" / "data" / "rtx5070"
 FINDINGS_2070 = ROOT / "docs" / "rtx2070s_wsl_findings.md"
-METHOD_FILES = ("harsha_method_timing.csv", "harsha_method_ncu.csv")
+METHOD_FILES = ("method_timing.csv", "method_ncu.csv")
 
 # Colorblind-safe slide palette
 C_BLUE = "#0072B2"
@@ -61,26 +63,12 @@ def setup_style() -> None:
     })
 
 
-def norm_tag(tag: str) -> str:
-    if tag.startswith("mem4_"):
-        _, src, tau = tag.split("_", 2)
-        src = "meas" if src.startswith("meas") else src
-        return f"mem4_{src}_{float(tau):g}"
-    return tag
-
-
 def load_baseline(gpu_dir: Path):
     timing = {}
     with (gpu_dir / "gpu_timing.csv").open() as f:
         for r in csv.DictReader(f):
             if r["ray_kind"] == "bounce" and r["mode"] == "closest":
-                kind = r["kind"]
-                if kind in ("sah2", "sah4", "msah4"):
-                    tag = kind
-                else:
-                    src = "meas" if r["p_source"].startswith("meas") else r["p_source"]
-                    tag = f"mem4_{src}_{float(r['tau']):g}"
-                timing[(r["scene"], tag)] = {
+                timing[(r["scene"], timing_tag(r))] = {
                     "ms": float(r["mean_ms"]),
                     "mib": int(r["tree_bytes"]) / (1024 * 1024),
                     "rays": int(r["rays"]),
@@ -96,7 +84,7 @@ def load_baseline(gpu_dir: Path):
 def load_method(gpu_dir: Path, *, timing_only: bool = False):
     ncu = {}
     if not timing_only:
-        with (gpu_dir / "harsha_method_ncu.csv").open() as f:
+        with (gpu_dir / "method_ncu.csv").open() as f:
             for r in csv.DictReader(f):
                 if r["ray_kind"] != "bounce" or r["mode"] != "closest":
                     continue
@@ -107,7 +95,7 @@ def load_method(gpu_dir: Path, *, timing_only: bool = False):
                     raise ValueError(f"expected base-unit bytes for {key}")
                 ncu[key] = float(r["metric_value"])
     rows = {}
-    with (gpu_dir / "harsha_method_timing.csv").open() as f:
+    with (gpu_dir / "method_timing.csv").open() as f:
         for r in csv.DictReader(f):
             if r.get("ray_kind", "bounce") != "bounce" or r.get("mode", "closest") != "closest":
                 continue
@@ -156,7 +144,8 @@ def load_ablation(gpu_dir: Path):
 
 
 TRACK1_2070 = ROOT / "docs/data/rtx2070s_v2"
-TRACK1_5070 = ROOT / "docs/data/rtx5070_v2"
+# Figure 1 and the published refresh predate the matched fa24b76 rerun in rtx5070_v2.
+TRACK1_5070 = ROOT / "docs/data/rtx5070_pr38"
 SCENE_LABELS = {"t8_small": "T8 small", "t8_large": "T8 large", "sponza": "Sponza",
                 "dragon": "Dragon", "sponza_2x2x1": "Sponza 2×2×1", "bistro": "Bistro",
                 "sponza_large": "Sponza 3×3×2", "dragon_2x2x2": "Dragon 2×2×2"}
@@ -203,7 +192,7 @@ def plot2_track2_2070s() -> None:
     arms = [
         ("stock_msah4", "Stock MSAH4", C_SLATE),
         ("compact_grouped", "Compact + Grouped", C_TEAL),
-        ("harsha_sibling_direct", "Harsha Sibling Direct", C_ORANGE),
+        ("sibling_direct", "Sibling Direct", C_ORANGE),
         ("mem4_sibling_direct", "Mem4 Sibling Direct", C_PURPLE),
     ]
 
@@ -439,9 +428,9 @@ def plot6_matched_pressure_2070s_vs_5070(
     *,
     timing_only: bool = False,
 ) -> bool:
-    files = ["harsha_method_timing.csv"]
+    files = ["method_timing.csv"]
     if not timing_only:
-        files.append("harsha_method_ncu.csv")
+        files.append("method_ncu.csv")
     published = res_2070 == RES_2070 and not any((res_2070 / name).exists() for name in files)
     directories = [res_5070] if published else [res_2070, res_5070]
     for directory in directories:
@@ -453,7 +442,7 @@ def plot6_matched_pressure_2070s_vs_5070(
     turing = track2.published_rows(FINDINGS_2070) if published else load_method(res_2070, timing_only=timing_only)
     blackwell = load_method(res_5070, timing_only=timing_only)
     common = ("stock_msah4", "compact_grouped")
-    all_arms = common + ("sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct")
+    all_arms = common + ("sibling_prepared", "sibling_direct", "mem4_sibling_direct")
     scenes = [
         ("2070S", 4, turing, "dragon", common),
         ("2070S", 4, turing, "sponza_2x2x1", common),

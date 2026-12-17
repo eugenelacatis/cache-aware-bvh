@@ -7,7 +7,7 @@ import numpy as np
 from matplotlib.ticker import PercentFormatter
 
 STOCK, COMPACT = "stock_msah4", "compact_grouped"
-PREP, DIRECT, MEM4 = "sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct"
+PREP, DIRECT, MEM4 = "sibling_prepared", "sibling_direct", "mem4_sibling_direct"
 LAYOUTS = {STOCK: "Stock MSAH4", COMPACT: "Compact + Grouped", PREP: "Sibling Prepared",
            DIRECT: "Sibling Direct", MEM4: "Mem4 Sibling Direct"}
 SCENES = {"dragon": "Dragon", "sponza": "Sponza", "sponza_2x2x1": "Sponza 2×2×1",
@@ -31,10 +31,7 @@ def published_rows(path: Path, *, ablation=False):
     rows = {}
     for cells in table[2:]:
         record = dict(zip(table[0], cells, strict=True))
-        arm = record["Arm"]
-        if ablation and arm == "sibling_direct":
-            arm = DIRECT
-        key = record["Scene"], arm
+        key = record["Scene"], record["Arm"]
         if key in rows:
             raise ValueError(f"Duplicate {title} row for {key}")
         rows[key] = dict(mib=float(record["BVH (MiB)"]), dram=float(record["DRAM (B/ray)"]),
@@ -211,9 +208,9 @@ def report(portable, ablation, blackwell, scenes, out):
         "- The [RTX 2070 Super results](../rtx2070s_wsl_findings.md) include two experiments. "
         "The flag ablation supplies the Prepared and Direct pairs. The portable BVH4 comparison supplies "
         "the stock-relative points. It lacks Prepared, so its stock timings are never paired with ablation timings.",
-        "- The RTX 5070 analysis uses the [timing](../data/rtx5070/harsha_method_timing.csv) and "
-        "[Nsight Compute](../data/rtx5070/harsha_method_ncu.csv) CSVs from the five-layout run. "
-        "Direct means `harsha_sibling_direct` unless labeled Mem4.",
+        "- The RTX 5070 analysis uses the [timing](../data/rtx5070/method_timing.csv) and "
+        "[Nsight Compute](../data/rtx5070/method_ncu.csv) CSVs from the five-layout run. "
+        "Direct means `sibling_direct` unless labeled Mem4.",
         "- Each timing averages 20 launches after five warmups on one million closest-hit bounce rays. "
         "The [runner](../../scripts/run_2070s_method.sh) checks 32,768 separate rays against the CPU. "
         "Nsight measures a separate launch. DRAM bytes per ray divide `dram__bytes_read.sum` by ray count.",

@@ -62,16 +62,6 @@ bool parseGrid(const char* spec, uint32_t& nx, uint32_t& ny, uint32_t& nz) {
     return true;
 }
 
-const char* kindName(TreeKind kind) {
-    switch (kind) {
-        case TreeKind::BinarySah: return "sah2";
-        case TreeKind::SahCollapse: return "sah4";
-        case TreeKind::MsahCostCollapse: return "msah4";
-        case TreeKind::MemoryAware: return "mem4";
-        default: return "test";
-    }
-}
-
 bool appendMetricsCsv(const std::string& csvPath, const std::string& sceneLabel, double evalTau,
                       const TreeMetrics& m, std::string& error) {
     bool writeHeader = false;
@@ -94,7 +84,7 @@ bool appendMetricsCsv(const std::string& csvPath, const std::string& sceneLabel,
     std::snprintf(buf, sizeof(buf),
                   "%s,%s,%s,%.8g,%.8g,%u,%u,%u,%u,%u,%llu,%llu,%.4f,%u,%.4f,%u,"
                   "%u,%u,%u,%u,%u,%u,%.6f,%.6f,%.6f,%.6f,%llu\n",
-                  sceneLabel.c_str(), kindName(m.kind), m.pSource == PSource::Measured ? "measured" : "sa",
+                  sceneLabel.c_str(), treeKindName(m.kind), m.pSource == PSource::Measured ? "measured" : "sa",
                   double(m.tau), evalTau, m.width, m.triCount, m.nodeCount, m.leafCount, m.triSectorCount,
                   (unsigned long long)m.totalSectors, (unsigned long long)m.totalBytes, m.bytesPerTri, m.maxDepth,
                   m.meanLeafTris, m.maxLeafTrisUsed, m.childHist[1], m.childHist[2], m.childHist[3], m.childHist[4],
@@ -371,7 +361,7 @@ int main(int argc, char** argv) {
 
     terminal::printHeading("BVH build");
     std::printf("  Output        %s\n", outputPath.c_str());
-    std::printf("  Layout        %s, %u-wide, depth %u\n", kindName(m.kind), m.width, m.maxDepth);
+    std::printf("  Layout        %s, %u-wide, depth %u\n", treeKindName(m.kind), m.width, m.maxDepth);
     std::printf("  Geometry      %s triangles, %s nodes, %s leaves\n",
                 terminal::formatCount(m.triCount).c_str(), terminal::formatCount(m.nodeCount).c_str(),
                 terminal::formatCount(m.leafCount).c_str());

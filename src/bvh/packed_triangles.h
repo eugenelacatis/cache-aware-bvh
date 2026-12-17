@@ -571,10 +571,12 @@ inline void planMultiSiblingPacking(const std::vector<Node4>& nodes, const unsig
                                     std::vector<std::size_t>* rawSizes, uint32_t minSaving) {
     groupsByLeaf.assign(leaves.size(), kNoMultiSibling);
     for (const Node4& node : nodes) {
-        std::array<std::size_t, 4> slots{};
+        // Missing children sort after all valid slots.
+        std::array<std::size_t, 4> slots;
+        slots.fill(kNoMultiSibling);
         const auto count = siblingSlots(node, leaves, slots);
         if (count < 3) continue;
-        std::sort(slots.begin(), slots.begin() + count);
+        std::sort(slots.begin(), slots.end());
         MultiSiblingGroup best;
         std::size_t bestSaving = 0, bestBytes = 0, bestRawBytes = 0;
         for (uint32_t mask = 0; mask < (1u << count); ++mask) {

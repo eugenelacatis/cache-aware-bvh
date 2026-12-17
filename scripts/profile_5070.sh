@@ -21,6 +21,10 @@ if [[ -f results/refresh5070/status ]] && ! grep -q '^Passed overlap$' results/r
     echo 'Wait for the active timing sweep to finish before running Nsight.' >&2
     exit 1
 fi
+if ! sha256sum --check meshes/SHA256SUMS; then
+    echo 'Check the raw benchmark OBJ files in meshes/ before profiling.' >&2
+    exit 1
+fi
 tools=(ncu nvidia-smi python3)
 if [[ $phase != resume-track1-only ]]; then tools+=(jq cmake); fi
 for tool in "${tools[@]}"; do
@@ -55,7 +59,6 @@ if ! query; then
     query || { tail "$temp/metrics" >&2; exit 1; }
 fi
 python3 scripts/ncu_metrics.py select < "$temp/metrics"
-./scripts/restore_meshes.sh
 if [[ $phase == all ]]; then
     cmake --build "$BUILD_DIR" -j 6
     ./scripts/run_tests.sh

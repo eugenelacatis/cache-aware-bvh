@@ -1013,6 +1013,37 @@ static void testRayGroupReuse() {
     CHECK(!measureRayGroupReuse(tree, header, events, 2, profile, error), "out-of-order rays must be rejected");
 }
 
+static void testHeightBoundedCollapse() {
+    // The falling visit probabilities make an extra box at a parent more
+    // expensive than a separate binary node. The optimal chain is one level
+    // too deep for a 4-wide traversal, so the bounded solver must flatten it.
+    constexpr uint32_t limit = (kMaxStack - 1) / 3;
+    constexpr uint32_t depth = limit + 1;
+    const Box box{{-1, -1, -1}, {1, 1, 1}};
+    std::vector<Node2> nodes(depth);
+    std::vector<unsigned char> triangles((depth + 1) * leafSectors(1) * kSectorBytes);
+    float probability = 1.0f;
+    for (uint32_t i = 0; i < depth; ++i) {
+        probability *= 0.4f;
+        nodes[i].box[0] = nodes[i].box[1] = box;
+        nodes[i].p[0] = nodes[i].p[1] = probability;
+        nodes[i].child[0] = makeLeafRef(i * leafSectors(1), 1);
+        nodes[i].child[1] = i + 1 < depth ? i + 1 : makeLeafRef(depth * leafSectors(1), 1);
+    }
+    const auto binary = makeTree<2>(nodes, triangles, depth + 1, box, TreeKind::BinarySah, PSource::Measured, 0);
+    CollapseOptions options{TreeKind::MsahCostCollapse, 0.01, 1};
+    options.boxTestCost = 10.0;
+    TreeFile wide;
+    std::string error;
+    if (!collapseToWide4(binary, options, wide, error)) {
+        CHECK(false, "%s", error.c_str());
+        return;
+    }
+    const auto metrics = evaluateTree(wide, options.tau);
+    CHECK(metrics.maxDepth == limit && metrics.leafCount == depth + 1,
+          "bounded collapse must preserve every leaf at the stack depth limit");
+}
+
 static void testReferenceCollapseEnumeration() {
     const Box box{{-1, -1, -1}, {1, 1, 1}};
     const float branchP[2] = {0.6f, 0.35f};
@@ -1437,6 +1468,7 @@ int main(int argc, char** argv) {
     testMultiSiblingVertexTraversal();
     testSectorReplay();
     testRayGroupReuse();
+    testHeightBoundedCollapse();
     testReferenceCollapseEnumeration();
     testReplayRefinementCoverage();
     testTreeletRegroup();

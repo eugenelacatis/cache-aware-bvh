@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
     }
 
     std::vector<Ray> rays;
-    const char* label = "isotropic lines";
+    const char* label;
     if (kind == RayKind::IsotropicLines) {
         rays = isotropicLines(tree.header().sceneBox, count, seed);
         label = "isotropic lines";

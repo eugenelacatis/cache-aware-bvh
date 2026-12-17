@@ -5,9 +5,6 @@ build/
 /CMakeUserPresets.json
 /compile_commands.json
 
-# Keep the compressed archives in data/meshes, omit restored OBJ duplicates
-/meshes/*.obj
-
 # Generated geometry, rays, and traces
 *.bvh
 *.rays

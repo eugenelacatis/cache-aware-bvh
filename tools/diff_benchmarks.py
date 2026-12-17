@@ -9,12 +9,10 @@ from pathlib import Path
 from typing import Iterable
 
 
-def norm_tag(tag: str) -> str:
-    if tag.startswith("mem4_"):
-        _, src, tau = tag.split("_", 2)
-        src = "meas" if src.startswith("meas") else src
-        return f"mem4_{src}_{float(tau):g}"
-    return tag
+if __package__:
+    from .benchmark_tags import norm_tag, timing_tag
+else:
+    from benchmark_tags import norm_tag, timing_tag
 
 
 def load_timing_map(csv_path: Path) -> dict[tuple[str, str, str, str], dict[str, float]]:
@@ -23,20 +21,12 @@ def load_timing_map(csv_path: Path) -> dict[tuple[str, str, str, str], dict[str,
         return rows
     with csv_path.open() as f:
         for r in csv.DictReader(f):
-            if ":" in r["scene"] and "kind" not in r:
-                scene, tag = r["scene"].split(":", 1)
-                ray_kind, mode = "bounce", "closest"
-            elif ":" in r["scene"]:
+            if ":" in r["scene"]:
                 scene, tag = r["scene"].split(":", 1)
                 ray_kind, mode = r.get("ray_kind", "bounce"), r.get("mode", "closest")
             else:
                 scene = r["scene"]
-                kind = r["kind"]
-                if kind in ("sah2", "sah4", "msah4"):
-                    tag = kind
-                else:
-                    src = "meas" if r["p_source"].startswith("meas") else r["p_source"]
-                    tag = f"mem4_{src}_{float(r['tau']):g}"
+                tag = timing_tag(r)
                 ray_kind, mode = r["ray_kind"], r["mode"]
             rows[(scene, tag, ray_kind, mode)] = {
                 "mean_ms": float(r["mean_ms"]),
@@ -137,7 +127,7 @@ def run_cli(argv: Iterable[str] | None = None) -> int:
     total_flagged = 0
     for timing_name, ncu_name in [
         ("gpu_timing.csv", "ncu_metrics.csv"),
-        ("harsha_method_timing.csv", "harsha_method_ncu.csv"),
+        ("method_timing.csv", "method_ncu.csv"),
     ]:
         lines, matched, flagged = compare_pair(
             args.old_dir, args.new_dir, timing_name, ncu_name, args.threshold

@@ -29,13 +29,6 @@ void extend(Box& box, const Box& other) {
     }
 }
 
-double surfaceArea(const Box& box) {
-    const double x = double(box.hi[0]) - box.lo[0];
-    const double y = double(box.hi[1]) - box.lo[1];
-    const double z = double(box.hi[2]) - box.lo[2];
-    return 2.0 * (x * y + y * z + z * x);
-}
-
 double overlapArea(const Box& left, const Box& right) {
     Box overlap;
     for (int axis = 0; axis < 3; ++axis) {

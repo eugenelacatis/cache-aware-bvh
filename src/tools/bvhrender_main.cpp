@@ -338,37 +338,35 @@ struct RenderStats {
     uint64_t peak = 0;
 };
 
-template <int W>
-RenderStats render(const TreeFile& tree, const Camera& camera, const Options& options, std::vector<Pixel>& pixels) {
-    const auto& header = tree.header();
-    const auto* nodes = tree.nodes<W>();
-    const auto* leaves = tree.triSection();
+std::vector<Triangle> shadingTriangles(const TreeFile& tree) {
+    auto triangles = treeTriangles(tree);
+    std::sort(triangles.begin(), triangles.end(), [](const Triangle& a, const Triangle& b) { return a.id < b.id; });
+    return triangles;
+}
+
+Vec3 lightDirection(const Camera& camera) {
+    return unit(camera.forward * -0.75 + camera.right * -0.50 + camera.up * 0.65);
+}
+
+template <int W, class LeafRecord, class Node, class Probe>
+RenderStats renderPixels(const TreeFile& tree, const Node* nodes, const unsigned char* leaves,
+                         std::size_t treeBytes, const Probe& initialProbe, const Camera& camera,
+                         const Options& options, std::vector<Pixel>& pixels) {
     const bool shaded = options.mode == Mode::Shaded;
-
-    std::vector<Triangle> triangles;
-    if (shaded) {
-        triangles = treeTriangles(tree);
-        std::sort(triangles.begin(), triangles.end(), [](const Triangle& a, const Triangle& b) { return a.id < b.id; });
-    }
-    const Vec3 light = unit(camera.forward * -0.75 + camera.right * -0.50 + camera.up * 0.65);
-
-    std::optional<SectorCache> cache;
-    if (options.mode == Mode::CacheMisses) {
-        const uint32_t capacity = options.cacheKiB.value_or(256) * (1024 / kSectorBytes);
-        const uint64_t limit = header.triOffset / kSectorBytes + header.triSectorCount;
-        if (capacity > 0 && limit > UINT32_MAX) throw std::runtime_error("tree is too large for cache replay");
-        cache.emplace(capacity > 0 ? uint32_t(limit) : 0, capacity);
-    }
-
-    RenderStats stats;
-    stats.treeBytes = tree.bytes.size();
-    // Keep a single cold-start cache across rays in top-to-bottom, left-to-right order.
+    const auto triangles = shaded ? shadingTriangles(tree) : std::vector<Triangle>{};
+    const Vec3 light = lightDirection(camera);
+    const Box& scene = tree.header().sceneBox;
+    RenderStats stats{treeBytes};
+    // Reset counters per pixel, keeping the same cold-start cache across rays in raster order.
     for (uint32_t y = 0; y < options.height; ++y) {
         for (uint32_t x = 0; x < options.width; ++x) {
             const Ray ray = camera.pixelRay(x, y, options);
-            RenderProbe probe{header, cache ? &*cache : nullptr};
-            const Hit hit = shaded ? traceClosest<W>(nodes, leaves, header.sceneBox, ray)
-                                   : traceClosest<W>(nodes, leaves, header.sceneBox, ray, probe);
+            LocalStack stack;
+            NoProbe noProbe;
+            auto probe = initialProbe;
+            const Hit hit = shaded
+                ? traverseWithStack<W, false, LeafRecord>(nodes, leaves, scene, ray, noProbe, stack)
+                : traverseWithStack<W, false, LeafRecord>(nodes, leaves, scene, ray, probe, stack);
             stats.hits += hit.triId != UINT32_MAX;
             Pixel& pixel = pixels[std::size_t(y) * options.width + x];
             if (shaded) {
@@ -384,41 +382,19 @@ RenderStats render(const TreeFile& tree, const Camera& camera, const Options& op
     return stats;
 }
 
-template <class LeafRecord>
-RenderStats renderCompactLoop(const std::vector<CompactNode4>& encodedNodes, const std::vector<unsigned char>& packedLeaves,
-                              VertexPackingResult vertexLayout, const TreeHeader& header,
-                              const std::vector<Triangle>& triangles, const Camera& camera,
-                              const Options& options, std::vector<Pixel>& pixels) {
-    const bool shaded = options.mode == Mode::Shaded;
-    const Vec3 light = unit(camera.forward * -0.75 + camera.right * -0.50 + camera.up * 0.65);
-    RenderStats stats;
-    stats.treeBytes = encodedNodes.size() * sizeof(CompactNode4) + packedLeaves.size();
-    for (uint32_t y = 0; y < options.height; ++y) {
-        for (uint32_t x = 0; x < options.width; ++x) {
-            const Ray ray = camera.pixelRay(x, y, options);
-            CompactRenderProbe probe{packedLeaves.data(), vertexLayout};
-            LocalStack stack;
-            const Hit hit = shaded
-                ? [&] {
-                      NoProbe noProbe;
-                      return traverseWithStack<4, false, LeafRecord>(
-                          encodedNodes.data(), packedLeaves.data(), header.sceneBox, ray, noProbe, stack);
-                  }()
-                : traverseWithStack<4, false, LeafRecord>(
-                      encodedNodes.data(), packedLeaves.data(), header.sceneBox, ray, probe, stack);
-            stats.hits += hit.triId != UINT32_MAX;
-            Pixel& pixel = pixels[std::size_t(y) * options.width + x];
-            if (shaded) {
-                pixel = shade(triangles, ray, hit, light);
-            } else {
-                const uint64_t value = probe.value(options.mode);
-                stats.total += value;
-                stats.peak = std::max(stats.peak, value);
-                pixel = heatColor(value, options.scaleMax);
-            }
-        }
+template <int W>
+RenderStats renderStock(const TreeFile& tree, const Camera& camera, const Options& options, std::vector<Pixel>& pixels) {
+    const auto& header = tree.header();
+    std::optional<SectorCache> cache;
+    if (options.mode == Mode::CacheMisses) {
+        const uint32_t capacity = options.cacheKiB.value_or(256) * (1024 / kSectorBytes);
+        const uint64_t limit = header.triOffset / kSectorBytes + header.triSectorCount;
+        if (capacity > 0 && limit > UINT32_MAX) throw std::runtime_error("tree is too large for cache replay");
+        cache.emplace(capacity > 0 ? uint32_t(limit) : 0, capacity);
     }
-    return stats;
+
+    return renderPixels<W, Triangle>(tree, tree.nodes<W>(), tree.triSection(), tree.bytes.size(),
+                                     RenderProbe{header, cache ? &*cache : nullptr}, camera, options, pixels);
 }
 
 RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Options& options,
@@ -433,11 +409,10 @@ RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Opt
     VertexPackingResult vertexLayout = VertexPackingResult::ExistingLayout;
 
     if (options.layout == Layout::Sibling || options.layout == Layout::Prepared) {
-        std::size_t siblingPairs = 0;
-        std::size_t siblingGroups = 0;
+        // A non-null tail counter enables tail filling, as in the GPU layout.
         std::size_t filledTails = 0;
         vertexLayout = packSiblingVertexLeaves(remappedNodes, triangleData, triangleBytes,
-                                               &packedLeaves, &siblingPairs, false, 4, &siblingGroups, &filledTails);
+                                               &packedLeaves, nullptr, false, 4, nullptr, &filledTails);
         if (vertexLayout == VertexPackingResult::ExistingLayout) {
             vertexLayout = packVertexDictionaryLeaves(remappedNodes, triangleData, triangleBytes, &packedLeaves);
         }
@@ -464,26 +439,18 @@ RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Opt
         }
     }
 
-    std::vector<Triangle> triangles;
-    if (options.mode == Mode::Shaded) {
-        triangles = treeTriangles(tree);
-        std::sort(triangles.begin(), triangles.end(), [](const Triangle& a, const Triangle& b) { return a.id < b.id; });
-    }
-
+    const auto bytes = encodedNodes.size() * sizeof(CompactNode4) + packedLeaves.size();
+    const CompactRenderProbe probe{packedLeaves.data(), vertexLayout};
+    auto render = [&](auto record) {
+        return renderPixels<4, decltype(record)>(tree, encodedNodes.data(), packedLeaves.data(), bytes,
+                                                 probe, camera, options, pixels);
+    };
     if (vertexLayout == VertexPackingResult::SiblingDictionary) {
-        if (options.layout == Layout::Prepared) {
-            return renderCompactLoop<PreparedSiblingVertexTriangle>(
-                encodedNodes, packedLeaves, vertexLayout, header, triangles, camera, options, pixels);
-        }
-        return renderCompactLoop<SiblingVertexTriangle>(
-            encodedNodes, packedLeaves, vertexLayout, header, triangles, camera, options, pixels);
+        if (options.layout == Layout::Prepared) return render(PreparedSiblingVertexTriangle{});
+        return render(SiblingVertexTriangle{});
     }
-    if (vertexLayout == VertexPackingResult::Dictionary) {
-        return renderCompactLoop<VertexDictionaryTriangle>(
-            encodedNodes, packedLeaves, vertexLayout, header, triangles, camera, options, pixels);
-    }
-    return renderCompactLoop<DenseTriangle>(
-        encodedNodes, packedLeaves, vertexLayout, header, triangles, camera, options, pixels);
+    if (vertexLayout == VertexPackingResult::Dictionary) return render(VertexDictionaryTriangle{});
+    return render(DenseTriangle{});
 }
 
 void writePpm(const char* path, const Options& options, const std::vector<Pixel>& pixels) {
@@ -534,9 +501,8 @@ int main(int argc, char** argv) {
         if (options.idPath) {
             // The geometric-normal shader needs only the winning primitive and the camera direction.
             std::ifstream in(*options.idPath, std::ios::binary);
-            auto triangles = treeTriangles(tree);
-            std::sort(triangles.begin(), triangles.end(), [](const Triangle& a, const Triangle& b) { return a.id < b.id; });
-            const Vec3 light = unit(camera.forward * -0.75 + camera.right * -0.50 + camera.up * 0.65);
+            const auto triangles = shadingTriangles(tree);
+            const Vec3 light = lightDirection(camera);
             for (uint32_t y = 0; y < options.height; ++y) {
                 for (uint32_t x = 0; x < options.width; ++x) {
                     Hit hit{};
@@ -560,8 +526,8 @@ int main(int argc, char** argv) {
         }
         const RenderStats stats = options.layout != Layout::Stock
             ? renderCompact4(tree, camera, options, pixels)
-            : (tree.header().width == 2 ? render<2>(tree, camera, options, pixels)
-                                        : render<4>(tree, camera, options, pixels));
+            : (tree.header().width == 2 ? renderStock<2>(tree, camera, options, pixels)
+                                        : renderStock<4>(tree, camera, options, pixels));
         if (options.layout != Layout::Stock) {
             const double change = 100.0 * (double(stats.treeBytes) / double(tree.bytes.size()) - 1.0);
             const char* layout = options.layout == Layout::Prepared ? "prepared" :

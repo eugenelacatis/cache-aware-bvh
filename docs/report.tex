@@ -40,7 +40,7 @@
 
 \author{Eugene Lacatis \and Harsha Krishnaswamy \and Diego Mateos\\
 \small CMPE 214 --- GPU Architecture, San Jose State University, Fall 2026\\
-\small Interactive 3D BVH Visualizer \& Lossless Comparison: \url{https://cache-aware-bvh.vercel.app}}
+\small Project website: \url{https://cache-aware-bvh.vercel.app}}
 
 \date{December 2026 (Initial Report Draft)}
 
@@ -333,7 +333,7 @@ However, wall-clock speedup does not scale linearly with L2 ratio on older GPUs.
 
 \placeholderbox{Insert Diego's \texttt{validate\_tree.py}, \texttt{lru\_sim.py} (4~MiB and 48~MiB T7 ceiling verification), and \texttt{plot\_results.py} Spearman rank-correlation charts (Issue~\#19).}
 
-To make BVH construction, 4-wide collapse, and ray-traversal order easy to inspect, we deployed an interactive web showcase at \url{https://cache-aware-bvh.vercel.app} combining Harsha's 3D BVH/ray-tracing visualizer with our lossless render comparison slider.
+We also deployed a project website at \url{https://cache-aware-bvh.vercel.app}. It shows a schematic 4-wide traversal animation, per-ray DRAM traffic for Sponza and Dragon on both GPUs and for Bistro on the RTX~2070~Super, and a before/after slider over the stock and compact renders of Dragon, Sponza and Bistro with their pixel counts. The slider's Memory view colors each pixel by the tree bytes its ray requests, as in Figure~\ref{fig:memory-per-pixel}.
 
 \section{Limitations}
 \label{sec:limitations}

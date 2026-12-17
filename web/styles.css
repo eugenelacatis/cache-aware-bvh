@@ -935,6 +935,14 @@ code {
     padding: 40px 0 36px;
   }
 
+  .masthead-links a[href="#figure-1"] {
+    display: none;
+  }
+
+  .masthead-links a {
+    white-space: nowrap;
+  }
+
   .segmented button,
   .btn-outline,
   .btn-accent {

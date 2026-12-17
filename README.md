@@ -154,6 +154,10 @@ python3 scripts/report_5070_refresh.py --archive results/sweep1 --data results/s
 
 For the complete profiled rerun on this workstation, run `./scripts/profile_5070.sh` in a terminal. It checks the required inputs and counter access, builds the binaries, runs both test suites and collects fresh timings and Nsight captures in `results/rtx5070-profiled-<UTC timestamp>/`. When the driver restricts counters, the script requests sudo for Nsight and its profiling targets only. Keep the terminal open for authentication prompts. The three extra sibling passes intentionally measure time only.
 
+The launcher prints live progress, including the current scene, workload and pass when available. Track 1 reports completed timings and Nsight captures separately. During long operations the launcher reports how long the displayed step has been unchanged. The full output still goes to the per-suite logs.
+
+To follow a run from another terminal, run `./scripts/benchmark_progress.py` from the repository root. It follows the latest timestamped profile and switches logs automatically as suites start. Use `--once` for a snapshot or pass a run directory to select a specific sweep. Ctrl+C in the separate viewer leaves the benchmark running.
+
 The `status` file and per-suite logs record progress. On success, the `public/` folder contains portable measurements and `plots/README.md` links to Matplotlib figures. Review and stage those two folders and `comparison.png` separately from working files. Keep the new tag distinct from the existing timing-only data.
 
 ## Profiling

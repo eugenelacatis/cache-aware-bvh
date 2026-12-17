@@ -14,7 +14,7 @@ run_suite() {
     local name=$1
     shift
     echo "Starting $name" | tee -a "$root/status"
-    if "$@" >"$root/$name.log" 2>&1; then
+    if python3 scripts/benchmark_progress.py "$root" --run "$name" "$@"; then
         echo "Passed $name" | tee -a "$root/status"
     else
         echo "Failed $name" | tee -a "$root/status" >&2

@@ -28,6 +28,7 @@
 #include "leaf_split.cuh"
 #include "leaf_treelet.cuh"
 #include "node_placement.cuh"
+#include "packed_triangles.h"
 
 namespace {
 
@@ -333,13 +334,6 @@ void inlineLeafNodes(std::vector<Node4>& nodes, const std::vector<uint32_t>& inl
     compactNodeIndices(nodes, removed);
 }
 
-double boxArea(const Box& box) {
-    const double x = double(box.hi[0]) - box.lo[0];
-    const double y = double(box.hi[1]) - box.lo[1];
-    const double z = double(box.hi[2]) - box.lo[2];
-    return 2.0 * (x * y + y * z + z * x);
-}
-
 uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::vector<uint32_t>& jobs,
                     const thrust::host_vector<LeafEdit>& edits, EditPass pass, std::size_t firstEdit = 0) {
     const bool merging = pass == EditPass::Merge;
@@ -372,10 +366,10 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
         if (splitting) {
             replacements.back().splitRef = &rightNode.child[pair.right];
             replacements.back().splitCount = edit.rightCount;
-            const double area = boxArea(leftNode.box[pair.left]);
+            const double area = surfaceArea(leftNode.box[pair.left]);
             const double probability = leftNode.p[pair.left];
-            leftNode.p[pair.left] = area > 0 ? probability * boxArea(edit.leftBounds) / area : probability;
-            rightNode.p[pair.right] = area > 0 ? probability * boxArea(edit.rightBounds) / area : probability;
+            leftNode.p[pair.left] = area > 0 ? probability * surfaceArea(edit.leftBounds) / area : probability;
+            rightNode.p[pair.right] = area > 0 ? probability * surfaceArea(edit.rightBounds) / area : probability;
         } else {
             replacements.push_back({rightNode.child[pair.right], edit.triangles + edit.leftCount, edit.rightCount});
         }
@@ -398,16 +392,7 @@ uint32_t writeEdits(TreeFile& tree, const std::vector<Pair>& pairs, const std::v
     std::sort(replacements.begin(), replacements.end(), [](const Replacement& a, const Replacement& b) {
         return a.reference < b.reference;
     });
-    std::vector<uint32_t*> leaves;
-    for (auto& node : nodes) {
-        for (uint32_t& ref : node.child) {
-            if (refIsLeaf(ref) && !refIsEmpty(ref)) leaves.push_back(&ref);
-        }
-    }
-    std::sort(leaves.begin(), leaves.end(), [](const uint32_t* a, const uint32_t* b) {
-        if (refLeafSector(*a) != refLeafSector(*b)) return refLeafSector(*a) < refLeafSector(*b);
-        return *a < *b;
-    });
+    const auto leaves = packed_triangle_detail::sortedLeafReferences(nodes);
 
     std::vector<unsigned char> triangles;
     triangles.reserve(std::size_t(header.triSectorCount) * kSectorBytes);
@@ -739,7 +724,7 @@ bool refineTreelets(TreeFile& tree, const std::vector<Ray>& ranking, const std::
     const thrust::host_vector<TreeletMove> moves = selected;
     std::vector<Node4> edited(original, original + header.nodeCount);
     std::vector<uint8_t> removed(header.nodeCount, 0);
-    const double sceneArea = boxArea(header.sceneBox);
+    const double sceneArea = surfaceArea(header.sceneBox);
     uint32_t applied = 0, flattened = 0;
     uint64_t sectors = 0, spills = 0, boxes = 0, triangleTests = 0;
     // Each outer node has only one inner node and only leaves beyond that.
@@ -754,7 +739,7 @@ bool refineTreelets(TreeFile& tree, const std::vector<Ray>& ranking, const std::
             removed[job.child] = 1;
             ++flattened;
         } else if (header.pSource == uint32_t(PSource::SurfaceArea)) {
-            edited[job.parent].p[group] = sceneArea > 0 ? boxArea(edited[job.parent].box[group]) / sceneArea : 1.0;
+            edited[job.parent].p[group] = sceneArea > 0 ? surfaceArea(edited[job.parent].box[group]) / sceneArea : 1.0;
         } else {
             edited[job.parent].p[group] = float(move.childVisits) / validation.size();
         }

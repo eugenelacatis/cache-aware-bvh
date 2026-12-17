@@ -148,16 +148,6 @@ void printUsage(const char* prog) {
                  prog, kTraceBlock, kTraceShortStack);
 }
 
-const char* treeKindStr(uint32_t k) {
-    switch (static_cast<TreeKind>(k)) {
-        case TreeKind::BinarySah: return "sah2";
-        case TreeKind::SahCollapse: return "sah4";
-        case TreeKind::MsahCostCollapse: return "msah4";
-        case TreeKind::MemoryAware: return "mem4";
-        default: return "test";
-    }
-}
-
 const char* rayKindStr(uint32_t k) {
     switch (static_cast<RayKind>(k)) {
         case RayKind::IsotropicLines: return "isotropic";
@@ -800,11 +790,12 @@ int main(int argc, char** argv) {
     CUDA_CHECK(cudaFree(dRays));
     CUDA_CHECK(cudaFree(dHits));
 
+    const char* layoutName = treeKindName(static_cast<TreeKind>(h.treeKind));
     const bool color = terminal::supportsColor();
     terminal::printHeading("GPU traversal", color);
     std::printf("  Device        %s\n", prop.name);
     std::printf("  Tree          %s\n", treePath.c_str());
-    std::printf("  Layout        %s, %u-wide, %s on GPU\n", treeKindStr(h.treeKind), h.width,
+    std::printf("  Layout        %s, %u-wide, %s on GPU\n", layoutName, h.width,
                 terminal::formatBytes(deviceBytes).c_str());
     std::printf("  Workload      %s %s rays, %s\n", terminal::formatCount(rayCount).c_str(),
                 rayKindStr(rh.rayKind), allHit ? "all-hit" : "closest-hit");
@@ -841,7 +832,7 @@ int main(int argc, char** argv) {
         char buf[1024];
         std::snprintf(buf, sizeof(buf),
                       "\"%s\",%d,%s,%s,%s,%s,%.8g,%u,%u,%u,%zu,%s,%s,%u,%d,%d,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f,%u\n",
-                      prop.name, prop.l2CacheSize, sceneLabel.c_str(), treePath.c_str(), treeKindStr(h.treeKind),
+                      prop.name, prop.l2CacheSize, sceneLabel.c_str(), treePath.c_str(), layoutName,
                       h.pSource == uint32_t(PSource::Measured) ? "measured" : "sa", double(h.tau), h.width, h.triCount,
                       h.nodeCount, deviceBytes, rayKindStr(rh.rayKind), allHit ? "all" : "closest", rayCount,
                       warmup, iters, meanMs, minMs, stdMs, mraysPerSec, meanBoxes, meanTris, mismatches);

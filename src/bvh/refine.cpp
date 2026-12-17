@@ -291,13 +291,6 @@ Box regroupedBound(const TreeletFrontier& frontier, uint32_t mask) {
     return bound;
 }
 
-double surfaceArea(const Box& box) {
-    const double x = double(box.hi[0]) - box.lo[0];
-    const double y = double(box.hi[1]) - box.lo[1];
-    const double z = double(box.hi[2]) - box.lo[2];
-    return 2.0 * (x * y + y * z + z * x);
-}
-
 bool contains(const Box& outer, const Box& inner) {
     for (int axis = 0; axis < 3; ++axis) {
         if (!(outer.lo[axis] <= inner.lo[axis] && inner.hi[axis] <= outer.hi[axis])) return false;

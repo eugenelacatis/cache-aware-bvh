@@ -45,6 +45,13 @@ struct Box {
     float hi[3];
 };
 
+inline double surfaceArea(const Box& box) {
+    const double x = double(box.hi[0]) - box.lo[0];
+    const double y = double(box.hi[1]) - box.lo[1];
+    const double z = double(box.hi[2]) - box.lo[2];
+    return 2.0 * (x * y + y * z + z * x);
+}
+
 // Binary node: 56 B of traversal data plus the children's P values = 64 B (2 sectors).
 struct Node2 {
     Box box[2];
@@ -73,6 +80,16 @@ struct Triangle {
 
 enum class PSource : uint32_t { SurfaceArea = 0, Measured = 1 };
 enum class TreeKind : uint32_t { BinarySah = 0, SahCollapse = 1, MsahCostCollapse = 2, MemoryAware = 3, Test = 255 };
+
+inline const char* treeKindName(TreeKind kind) {
+    switch (kind) {
+        case TreeKind::BinarySah: return "sah2";
+        case TreeKind::SahCollapse: return "sah4";
+        case TreeKind::MsahCostCollapse: return "msah4";
+        case TreeKind::MemoryAware: return "mem4";
+        default: return "test";
+    }
+}
 
 struct TreeHeader {
     char magic[8];  // "CABVHTRE"

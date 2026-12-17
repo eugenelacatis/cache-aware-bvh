@@ -209,29 +209,29 @@ Scene & Arm & MiB & B/ray & vs.\ Stock & Time (ms) & vs.\ Stock & L2 Hit & Stall
 \texttt{dragon} & \texttt{stock\_msah4}            &  58.3 & 1266.0 &  +0.00\% & 18.641 &  +0.0\% & 89.1\% & 63.8\% \\
 \texttt{dragon} & \texttt{compact\_grouped}        &  41.8 &  750.5 & -40.72\% & 16.659 & -11.2\% & 90.9\% & 45.9\% \\
 \texttt{dragon} & \texttt{sibling\_prepared}       &  31.3 &  665.8 & -47.41\% & 16.216 & -12.5\% & 91.7\% & 44.9\% \\
-\texttt{dragon} & \texttt{sibling\_direct} &  31.3 &  634.6 & -49.87\% & 20.268 &  +7.2\% & 87.6\% & 20.3\% \\
+\texttt{dragon} & \texttt{harsha\_sibling\_direct} &  31.3 &  634.6 & -49.87\% & 20.268 &  +7.2\% & 87.6\% & 20.3\% \\
 \midrule
 \texttt{sponza} & \texttt{stock\_msah4}            &  17.0 &  882.6 &  +0.00\% & 17.956 &  +0.0\% & 91.2\% & 59.2\% \\
 \texttt{sponza} & \texttt{compact\_grouped}        &  12.4 &  550.1 & -37.67\% & 16.143 & -10.4\% & 92.4\% & 45.0\% \\
 \texttt{sponza} & \texttt{sibling\_prepared}       &   9.6 &  461.1 & -47.75\% & 16.245 &  -7.5\% & 93.1\% & 43.6\% \\
-\texttt{sponza} & \texttt{sibling\_direct} &   9.6 &  420.0 & -52.41\% & 19.998 & +12.9\% & 87.2\% & 23.0\% \\
+\texttt{sponza} & \texttt{harsha\_sibling\_direct} &   9.6 &  420.0 & -52.41\% & 19.998 & +12.9\% & 87.2\% & 23.0\% \\
 \midrule
 \texttt{sponza\_2x2x1} & \texttt{stock\_msah4}            &  68.0 & 1223.0 &  +0.00\% & 20.345 &  +0.0\% & 89.8\% & 62.6\% \\
 \texttt{sponza\_2x2x1} & \texttt{compact\_grouped}        &  49.6 &  784.2 & -35.88\% & 18.629 &  -7.9\% & 91.2\% & 48.1\% \\
 \texttt{sponza\_2x2x1} & \texttt{sibling\_prepared}       &  38.6 &  697.1 & -43.00\% & 18.256 &  -8.1\% & 91.8\% & 46.9\% \\
-\texttt{sponza\_2x2x1} & \texttt{sibling\_direct} &  38.6 &  654.3 & -46.50\% & 22.304 &  +9.9\% & 84.7\% & 24.0\% \\
+\texttt{sponza\_2x2x1} & \texttt{harsha\_sibling\_direct} &  38.6 &  654.3 & -46.50\% & 22.304 &  +9.9\% & 84.7\% & 24.0\% \\
 \midrule
 \texttt{bistro} & \texttt{stock\_msah4}            & 181.4 & 3923.7 &  +0.00\% & 47.981 &  +0.0\% & 82.5\% & 67.9\% \\
 \texttt{bistro} & \texttt{compact\_grouped}        & 133.2 & 2733.6 & -30.33\% & 41.137 & -14.3\% & 85.1\% & 54.7\% \\
 \texttt{bistro} & \texttt{sibling\_prepared}       & 102.6 & 2369.4 & -39.61\% & 43.013 & -12.1\% & 85.9\% & 50.8\% \\
-\texttt{bistro} & \texttt{sibling\_direct} & 102.6 & 2213.7 & -43.58\% & 44.822 &  -8.4\% & 79.4\% & 33.5\% \\
+\texttt{bistro} & \texttt{harsha\_sibling\_direct} & 102.6 & 2213.7 & -43.58\% & 44.822 &  -8.4\% & 79.4\% & 33.5\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \subsection{The Turing Surprise and RTX 5070 Comparison}
 
-On Turing, \texttt{sibling\_direct} cut DRAM reads by 44\% to 52\% and lowered long-scoreboard memory stalls from a 59\% to 68\% range to a 20\% to 34\% range, yet made the kernel 7.2\% to 12.9\% slower than stock on Dragon, Sponza, and \texttt{sponza\_2x2x1} (Figure~\ref{fig:surprise-2070s}). On Bistro it ran 8.4\% faster than stock and still 6.8\% slower than \texttt{compact\_grouped}. An incremental flag ablation (Figure~\ref{fig:ablation}) isolated the entire regression to a single flag, \texttt{--sibling-direct-child-order} (+24.0\% slower on Dragon, +23.5\% on Sponza). Dropping that flag (\texttt{sibling\_prepared}) kept a 40\% to 48\% DRAM reduction, reached the highest L2 hit rate on every scene (85.9\% to 93.1\%), and beat \texttt{stock\_msah4} on runtime by 7.5\% to 12.5\%.
+On Turing, \texttt{harsha\_sibling\_direct} cut DRAM reads by 44\% to 52\% and lowered long-scoreboard memory stalls from a 59\% to 68\% range to a 20\% to 34\% range, yet made the kernel 7.2\% to 12.9\% slower than stock on Dragon, Sponza, and \texttt{sponza\_2x2x1} (Figure~\ref{fig:surprise-2070s}). On Bistro it ran 8.4\% faster than stock and still 6.8\% slower than \texttt{compact\_grouped}. An incremental flag ablation (Figure~\ref{fig:ablation}) isolated the entire regression to a single flag, \texttt{--sibling-direct-child-order} (+24.0\% slower on Dragon, +23.5\% on Sponza). Dropping that flag (\texttt{sibling\_prepared}) kept a 40\% to 48\% DRAM reduction, reached the highest L2 hit rate on every scene (85.9\% to 93.1\%), and beat \texttt{stock\_msah4} on runtime by 7.5\% to 12.5\%.
 
 \begin{figure}[ht]
 \centering
@@ -343,7 +343,7 @@ We also deployed a project website at \url{https://cache-aware-bvh.vercel.app}. 
 \item The five-layout RTX~5070 timings on \texttt{dragon}, \texttt{sponza}, and \texttt{sponza\_2x2x1} come from one run. Their $\pm$ values describe variation across the 20 launches of that run. Only the heavy scenes have repeated passes.
 \item Track~1 has one capture per configuration. The 2070~Super run predates the parallel-ray box test fix in PR~\#22, and the 5070 run includes it. All 96 closest-hit bounce pairs agree on tree size, node count and reported box and triangle tests per ray. Other workloads show small differences.
 \item \texttt{SiblingVertexTriangle} stores leaf offsets in 25 bits of 8-byte units, which caps the triangle buffer at 256~MiB. \texttt{dragon\_3x2x2} and \texttt{dragon\_3x3x2} exceed this limit, so they run only stock and \texttt{compact\_grouped}. The trace and render tools report an error for any scene over the limit.
-\item On \texttt{dragon\_2x2x2}, the \texttt{mem4} collapse ($\tau = 0.1$) produced the same tree as \texttt{msah4} (identical after the file header). Differences between \texttt{mem4\_sibling\_direct} and \texttt{sibling\_direct} on that scene are run-to-run noise.
+\item On \texttt{dragon\_2x2x2}, the \texttt{mem4} collapse ($\tau = 0.1$) produced the same tree as \texttt{msah4} (identical after the file header). Differences between \texttt{mem4\_sibling\_direct} and \texttt{harsha\_sibling\_direct} on that scene are run-to-run noise.
 \end{itemize}
 
 \section{Conclusion}

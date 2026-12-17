@@ -1,16 +1,43 @@
 (function () {
   "use strict";
 
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function positionHighlight(tabs) {
+    const active = tabs.querySelector(".active");
+    if (!active) return;
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = active;
+    tabs.style.setProperty("--tab-x", offsetLeft + "px");
+    tabs.style.setProperty("--tab-y", offsetTop + "px");
+    tabs.style.setProperty("--tab-width", offsetWidth + "px");
+    tabs.style.setProperty("--tab-height", offsetHeight + "px");
+    tabs.classList.add("has-highlight");
+  }
+
+  // Buttons can wrap onto another row or change width when fonts load.
+  const tabResize = new ResizeObserver((entries) => {
+    for (const entry of entries) positionHighlight(entry.target);
+  });
+
+  function selectTab(tabs, matches) {
+    tabs.querySelectorAll("button").forEach((btn, i) => {
+      const active = matches(btn, i);
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    positionHighlight(tabs);
+  }
+
+  const highlightGroups = document.querySelectorAll(".segmented, .floating-dock");
+  highlightGroups.forEach((group) => tabResize.observe(group));
+  document.fonts.ready.then(() => highlightGroups.forEach(positionHighlight));
 
   const clipTabs = document.getElementById("clip-tabs");
   const clipPlayBtn = document.getElementById("clip-play-btn");
-  const clipVideo = document.getElementById("clip-video");
+  let clipVideo = document.getElementById("clip-video");
   const bvhCanvas = document.getElementById("bvh-canvas");
   const stageSceneBadge = document.getElementById("stage-scene-badge");
   const stageTriBadge = document.getElementById("stage-tri-badge");
-  const clipStatusText = document.getElementById("clip-status-text");
-  const stageReadout = document.getElementById("stage-readout");
 
   const rankTabs = document.getElementById("rank-tabs");
   const rankHeading = document.getElementById("rank-heading");
@@ -24,81 +51,133 @@
   const sliderFrame = document.getElementById("slider-frame");
   const clipStock = document.getElementById("clip-stock");
   const sliderHandle = document.getElementById("slider-handle");
-  const imgStock = document.getElementById("img-stock");
-  const imgCompact = document.getElementById("img-compact");
+  let imgStock = document.getElementById("img-stock");
+  let imgCompact = document.getElementById("img-compact");
   const compareLedger = document.getElementById("compare-ledger");
 
   // ---------------------------------------------------------------------------
   // Figure 2: DRAM Traffic Rank Bars (Nsight Compute, 1M bounce rays)
   // ---------------------------------------------------------------------------
+  // Nsight dram__bytes_read.sum for 1M closest-hit bounce rays.
+  // matched: docs/data/{rtx2070s_v2,rtx5070_v2}/ncu_metrics.csv (MSAH4).
+  // Layouts: method_ncu.csv in rtx2070s_v2, rtx5070 and rtx5070-bistro.
+  // Each layout series follows LAYOUTS order and has its own stock capture.
+  const LAYOUTS = ["Stock MSAH4", "Compact + Grouped", "Sibling Prepared", "Sibling Direct"];
   const RANK_DATA = {
     sponza: {
-      heading: "Sponza spills 4 MiB L2 by 4.25x",
-      caption:
-        "On stock 128-byte nodes, the RTX 2070 Super reads 13x to 16x more DRAM per ray than the RTX 5070 (48 MiB L2). Sibling Prepared drops 2070S DRAM by 47.8% and speeds up runtime by 7.5%.",
-      maxVal: 882.6,
-      rows: [
-        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 882.6, kind: "base" },
-        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 550.1, kind: "mid" },
-        { name: "2070S Sibling Prepared", sub: "-47.8% DRAM, -7.5% runtime", val: 461.1, kind: "winner" },
-        { name: "5070 Stock (48 MiB L2)", sub: "Hardware cache reference", val: 60.2, kind: "reference" },
-      ],
+      heading: "Sponza (17.0 MiB stock BVH)",
+      caption: "The original BVH fits within the RTX 5070’s 48 MiB L2 cache but exceeds the 4 MiB available on the RTX 2070 Super. In the matched test, the RTX 2070 Super read 11.9 times as many bytes per ray.",
+      matched: [882717600, 74255360],
+      turing: [882600128, 550143872, 461145952, 419991872],
+      blackwell: [69508608, 52286976, 56995072, 46473472],
     },
     dragon: {
-      heading: "Dragon spills 4 MiB L2 by 14.6x",
-      caption:
-        "Even the RTX 5070 starts spilling on Dragon (58.3 MiB stock). On the 2070 Super, Sibling Prepared cuts DRAM by 47.4% and kernel time by 12.5% (18.64 ms down to 16.22 ms).",
-      maxVal: 1266.0,
-      rows: [
-        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 1266.0, kind: "base" },
-        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 750.5, kind: "mid" },
-        { name: "2070S Sibling Prepared", sub: "-47.4% DRAM, -12.5% runtime", val: 665.8, kind: "winner" },
-        { name: "5070 Stock (48 MiB L2)", sub: "Hardware cache reference", val: 272.8, kind: "reference" },
-      ],
+      heading: "Dragon (58.3 MiB stock BVH)",
+      caption: "Compression reduced the BVH to 31.3 MiB, bringing it within the RTX 5070’s L2 capacity. On that GPU, Sibling Direct reduced DRAM traffic by 75.4%, the largest reduction among the three scenes.",
+      matched: [1265828480, 276439296],
+      turing: [1265976896, 750474240, 665783488, 634619616],
+      blackwell: [274834432, 91998464, 68619520, 67604480],
     },
     bistro: {
-      heading: "Bistro spills 4 MiB L2 by 45.3x",
-      caption:
-        "Bistro's 181.4 MiB tree overflows even the RTX 5070's 48 MiB L2, by 3.8x. On the 2070 Super, Sibling Prepared cuts DRAM by 39.6% and kernel time by 12.1%. RTX 5070 Bistro numbers are not in yet.",
-      maxVal: 3923.7,
-      rows: [
-        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 3923.7, kind: "base" },
-        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 2733.6, kind: "mid" },
-        { name: "2070S Sibling Prepared", sub: "-39.6% DRAM, -12.1% runtime", val: 2369.4, kind: "winner" },
-      ],
+      heading: "Bistro (181.4 MiB stock BVH)",
+      caption: "At 102.6 MiB, the compact BVH still exceeds twice the L2 capacity of the RTX 5070. With Sibling Direct, DRAM reads on that GPU fell from 882.9 to 287.5 bytes per ray.",
+      matched: [4043003104, 884762624],
+      turing: [3923707296, 2733635776, 2369350624, 2213726144],
+      blackwell: [882898688, 435941632, 306398976, 287548160],
     },
   };
 
-  function renderRankBars(sceneKey) {
-    const data = RANK_DATA[sceneKey];
-    rankHeading.textContent = data.heading;
-    rankCaption.textContent = data.caption;
-    rankList.innerHTML = data.rows
-      .map((r) => {
-        const pct = Math.max(4, (r.val / data.maxVal) * 100);
-        return `
-          <div class="rank-row ${r.kind}">
-            <div class="rank-name">
-              ${r.name}
-              <span class="rank-sub">${r.sub}</span>
-            </div>
-            <div class="rank-track"><div class="rank-fill" style="width:${pct.toFixed(1)}%"></div></div>
-            <span class="rank-val">${r.val.toFixed(0)} B/ray</span>
-          </div>
-        `;
-      })
-      .join("");
+  const barFormats = {
+    ray: (v) => v.toFixed(1),
+    mib: (v) => `${(v / 1048576).toFixed(1)} MiB`,
+    bytes: (v) => `${Math.round(v).toLocaleString()} B`,
+  };
 
-    Array.from(rankTabs.querySelectorAll("button")).forEach((btn) => {
-      const active = btn.dataset.scene === sceneKey;
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-selected", String(active));
-    });
+  function animateBars(chart) {
+    if (reducedMotion.matches) return;
+
+    const bars = Array.from(chart.querySelectorAll("[data-bar-value]"), (label) => ({
+      label,
+      fill: label.closest(".rank-row, .ledger-bar").querySelector(".rank-track, .ledger-fill"),
+      savings: label.closest(".rank-row")?.querySelector(".rank-saving"),
+      value: Number(label.dataset.barValue),
+      format: barFormats[label.dataset.format],
+    }));
+    function draw(progress) {
+      for (const { fill, label, savings, value, format } of bars) {
+        if (format === barFormats.ray) fill.style.setProperty("--progress", progress);
+        else fill.style.transform = progress === 1 ? "" : `scaleX(${progress})`;
+        const text = format(value * progress);
+        if (label.textContent !== text) label.textContent = text;
+        if (savings) savings.textContent = (Number(savings.dataset.percent) * progress).toFixed(1);
+      }
+    }
+
+    let frame;
+    draw(0);
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.intersectionRatio >= 0.15)) return;
+      observer.disconnect();
+      const start = performance.now();
+      function tick(now) {
+        const t = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 850));
+        draw(1 - (1 - t) ** 3);
+        if (t < 1) frame = requestAnimationFrame(tick);
+      }
+      frame = requestAnimationFrame(tick);
+    }, { threshold: 0.15 });
+    observer.observe(chart);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }
+
+  let stopRankAnimation;
+  let stopLedgerAnimations = [];
+
+  function rankBar(gpu, total, maximum, baseline) {
+    const value = total / 1e6;
+    const saved = baseline ? (100 * (1 - total / baseline)).toFixed(1) : null;
+    return `
+      <div class="rank-row">
+        <div class="rank-track" style="--share: ${100 * total / maximum}%"></div>
+        <div class="rank-val" role="img" aria-label="${gpu}, ${barFormats.ray(value)} bytes per ray${saved ? ", " + saved + "% less than stock" : ""}">
+          <span class="rank-count" data-bar-value="${value}" data-format="ray">${barFormats.ray(value)}</span> B/ray
+        </div>
+        ${saved ? `<span class="rank-sub" aria-hidden="true">−<span class="rank-saving" data-percent="${saved}">${saved}</span>%</span>` : ""}
+      </div>`;
+  }
+
+  function renderRankBars(sceneKey) {
+    stopRankAnimation?.();
+    const { heading, caption, matched, turing, blackwell } = RANK_DATA[sceneKey];
+    rankHeading.textContent = heading;
+    rankCaption.textContent = caption;
+    const maximum = Math.max(...matched, ...turing, ...blackwell);
+    function pair(label, first, second, showSavings = false) {
+      return `
+        <div class="rank-pair" role="group" aria-label="${label}">
+          <div class="rank-name">${label}</div>
+          <div>
+            ${rankBar("RTX 2070 Super", first, maximum, showSavings && turing[0])}
+            ${rankBar("RTX 5070", second, maximum, showSavings && blackwell[0])}
+          </div>
+        </div>`;
+    }
+    rankList.innerHTML = `
+      <div class="rank-group">
+        <div class="rank-legend"><span>RTX 2070 Super</span><span>RTX 5070</span></div>
+        ${pair("Matched baseline", matched[0], matched[1])}
+        ${LAYOUTS.map((label, i) => pair(label, turing[i], blackwell[i], i > 0)).join("")}
+      </div>`;
+    stopRankAnimation = animateBars(rankList);
+    selectTab(rankTabs, (btn) => btn.dataset.scene === sceneKey);
   }
 
   rankTabs.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-scene]");
-    if (btn) renderRankBars(btn.dataset.scene);
+    if (btn && !btn.classList.contains("active")) renderRankBars(btn.dataset.scene);
   });
 
   // ---------------------------------------------------------------------------
@@ -109,31 +188,24 @@
       name: "Stanford Dragon",
       tris: "871K triangles",
       src: "./public/clips/dragon.mp4",
-      pathHint: "web/public/clips/dragon.mp4",
       seed: 1,
-      depth: 14,
     },
     sponza: {
       name: "Crytek Sponza",
       tris: "262K triangles",
       src: "./public/clips/sponza.mp4",
-      pathHint: "web/public/clips/sponza.mp4",
       seed: 2,
-      depth: 11,
     },
     bistro: {
       name: "Lumberyard Bistro",
-      tris: "2.8M+ triangles",
+      tris: "2.8M triangles",
       src: "./public/clips/bistro.mp4",
-      pathHint: "web/public/clips/bistro.mp4",
       seed: 3,
-      depth: 17,
     },
   };
 
-  let activeClipKey = "dragon";
   let usingVideo = false;
-  let simPlaying = !reducedMotion;
+  let simPlaying = !reducedMotion.matches;
   let simTime = 0;
   let lastFrameTs = 0;
 
@@ -245,6 +317,12 @@
     ctx.stroke();
   }
 
+  let canvasFrame;
+  function scheduleCanvas() {
+    cancelAnimationFrame(canvasFrame);
+    if (!usingVideo) canvasFrame = requestAnimationFrame(renderBvhCanvas);
+  }
+
   function renderBvhCanvas(ts) {
     if (!usingVideo) {
       if (lastFrameTs && simPlaying) {
@@ -256,9 +334,11 @@
       const rect = bvhCanvas.getBoundingClientRect();
       const w = Math.max(320, Math.round(rect.width));
       const h = Math.max(200, Math.round(rect.height));
-      if (bvhCanvas.width !== w * dpr || bvhCanvas.height !== h * dpr) {
-        bvhCanvas.width = w * dpr;
-        bvhCanvas.height = h * dpr;
+      const pixelWidth = Math.round(w * dpr);
+      const pixelHeight = Math.round(h * dpr);
+      if (bvhCanvas.width !== pixelWidth || bvhCanvas.height !== pixelHeight) {
+        bvhCanvas.width = pixelWidth;
+        bvhCanvas.height = pixelHeight;
       }
 
       const ctx = bvhCanvas.getContext("2d");
@@ -322,72 +402,83 @@
       ctx.beginPath();
       ctx.arc(rayEnd[0], rayEnd[1], 4.5, 0, Math.PI * 2);
       ctx.fill();
-
-      const clip = CLIPS[activeClipKey];
-      stageReadout.textContent = `64 B node #${activeLeafIdx} / depth ${clip.depth}`;
     }
 
-    window.requestAnimationFrame(renderBvhCanvas);
+    if (simPlaying && !usingVideo) canvasFrame = requestAnimationFrame(renderBvhCanvas);
   }
 
-  async function selectClip(key) {
-    activeClipKey = key;
+  function syncPlaybackControl() {
+    const playing = usingVideo ? !clipVideo.paused : simPlaying;
+    clipPlayBtn.classList.toggle("is-playing", playing);
+    const label = playing ? "Pause traversal" : "Play traversal";
+    clipPlayBtn.setAttribute("aria-label", label);
+    clipPlayBtn.title = label;
+  }
+
+  let pendingClip;
+  function selectClip(key) {
     const item = CLIPS[key];
-    currentBoxes = makeBvhHierarchy(item.seed);
-    stageSceneBadge.textContent = item.name;
-    stageTriBadge.textContent = item.tris;
+    selectTab(clipTabs, (btn) => btn.dataset.clip === key);
 
-    Array.from(clipTabs.querySelectorAll("button")).forEach((btn) => {
-      const active = btn.dataset.clip === key;
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-selected", String(active));
-    });
+    // Keep the current frame visible until the next clip can paint.
+    const next = document.createElement("video");
+    if (pendingClip) pendingClip.removeAttribute("src");
+    pendingClip = next;
+    next.id = "clip-video";
+    next.className = "clip-video";
+    next.muted = next.loop = next.playsInline = true;
+    next.preload = "auto";
 
-    clipVideo.pause();
-    usingVideo = false;
-
-    try {
-      const resp = await fetch(item.src, { method: "HEAD", cache: "no-store" });
-      if (!resp.ok) throw new Error("missing");
-      clipVideo.src = item.src;
-      clipVideo.classList.remove("hidden");
-      bvhCanvas.classList.add("hidden");
-      usingVideo = true;
-      clipStatusText.innerHTML = `Native <code>bvhview</code> capture loaded from <code>${item.pathHint}</code>`;
-      stageReadout.textContent = "Native MP4 playback";
-      if (!reducedMotion) {
-        clipVideo.play().catch(() => {});
-        clipPlayBtn.textContent = "Pause";
+    function showClip() {
+      if (pendingClip !== next) return;
+      pendingClip = null;
+      stageSceneBadge.textContent = item.name;
+      stageTriBadge.textContent = item.tris;
+      usingVideo = !next.error;
+      clipVideo.pause();
+      if (usingVideo) {
+        clipVideo.replaceWith(next);
+        clipVideo = next;
+        bvhCanvas.classList.add("hidden");
+        next.addEventListener("play", syncPlaybackControl);
+        next.addEventListener("pause", syncPlaybackControl);
+        if (!reducedMotion.matches) next.play().catch(syncPlaybackControl);
       } else {
-        clipPlayBtn.textContent = "Play";
+        clipVideo.classList.add("hidden");
+        bvhCanvas.classList.remove("hidden");
+        currentBoxes = makeBvhHierarchy(item.seed);
+        lastFrameTs = 0;
       }
-    } catch (_) {
-      clipVideo.removeAttribute("src");
-      clipVideo.classList.add("hidden");
-      bvhCanvas.classList.remove("hidden");
-      usingVideo = false;
-      clipStatusText.innerHTML = `Interactive 4-wide traversal preview — awaiting <code>${item.pathHint}</code>`;
-      clipPlayBtn.textContent = simPlaying ? "Pause" : "Play";
+      scheduleCanvas();
+      syncPlaybackControl();
     }
+    next.addEventListener("loadeddata", showClip, { once: true });
+    next.addEventListener("error", showClip, { once: true });
+    next.src = item.src;
   }
+
+  reducedMotion.addEventListener("change", () => {
+    if (!reducedMotion.matches) return;
+    simPlaying = false;
+    clipVideo.pause();
+    syncPlaybackControl();
+  });
 
   clipTabs.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-clip]");
-    if (btn) selectClip(btn.dataset.clip);
+    if (btn && !btn.classList.contains("active")) selectClip(btn.dataset.clip);
   });
 
   clipPlayBtn.addEventListener("click", () => {
-    if (usingVideo) {
-      if (clipVideo.paused) {
-        clipVideo.play();
-        clipPlayBtn.textContent = "Pause";
-      } else {
-        clipVideo.pause();
-        clipPlayBtn.textContent = "Play";
-      }
-    } else {
+    if (!usingVideo) {
       simPlaying = !simPlaying;
-      clipPlayBtn.textContent = simPlaying ? "Pause" : "Play";
+      lastFrameTs = 0;
+      scheduleCanvas();
+      syncPlaybackControl();
+    } else if (clipVideo.paused) {
+      clipVideo.play().catch(syncPlaybackControl);
+    } else {
+      clipVideo.pause();
     }
   });
 
@@ -406,27 +497,36 @@
     sliderHandle.setAttribute("aria-valuenow", String(Math.round(splitPct)));
   }
 
-  function updateView() {
+  let viewRequest = 0;
+  async function updateView() {
     const entry = scenes[activeScene];
-    // Scenes without heatmaps (or the fallback preview) show the render instead.
-    const shown = view === "memory" && !(entry && entry.stockSectorsUrl) ? "render" : view;
-    if (entry) {
-      imgStock.src = shown === "memory" ? entry.stockSectorsUrl : entry.stockUrl;
-      imgCompact.src = shown === "memory" ? entry.compactSectorsUrl : entry.compactUrl;
-    }
-    memoryLegend.classList.toggle("hidden", shown !== "memory");
-    if (shown === "memory") {
+    if (!entry) return;
+    const request = ++viewRequest;
+    const memory = view === "memory" && Boolean(entry.stockSectorsUrl);
+    viewTabs.querySelector('[data-view="memory"]').disabled = !entry.stockSectorsUrl;
+    selectTab(viewTabs, (btn) => btn.dataset.view === (memory ? "memory" : "render"));
+
+    // Decode both sides before replacing either half of the comparison.
+    const stock = imgStock.cloneNode(false);
+    const compact = imgCompact.cloneNode(false);
+    stock.src = memory ? entry.stockSectorsUrl : entry.stockUrl;
+    compact.src = memory ? entry.compactSectorsUrl : entry.compactUrl;
+    const description = memory ? "Memory requests per pixel" : "Rendered image";
+    stock.alt = `${description} for ${entry.label} with the original BVH`;
+    compact.alt = `${description} for ${entry.label} with the compact BVH`;
+    await Promise.allSettled([stock.decode(), compact.decode()]);
+    if (request !== viewRequest) return;
+    imgStock.replaceWith(stock);
+    imgCompact.replaceWith(compact);
+    imgStock = stock;
+    imgCompact = compact;
+    memoryLegend.classList.toggle("hidden", !memory);
+    if (memory) {
       const maxBytes = entry.sectors_scale_max * 32;
       const ticks = [0, maxBytes / 2, maxBytes].map((v) => `${v.toLocaleString()} B`);
       ticks[2] += " or more";
       Array.from(legendTicks.children).forEach((span, i) => (span.textContent = ticks[i]));
     }
-    Array.from(viewTabs.querySelectorAll("button")).forEach((btn) => {
-      const active = btn.dataset.view === shown;
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-selected", String(active));
-      if (btn.dataset.view === "memory") btn.disabled = !(entry && entry.stockSectorsUrl);
-    });
   }
 
   function ledgerBars(title, stock, compact, format) {
@@ -434,26 +534,32 @@
     const row = (name, kind, value) =>
       `<div class="ledger-bar ${kind}"><span>${name}</span>` +
       `<div class="ledger-track"><div class="ledger-fill" style="width:${((value / max) * 100).toFixed(1)}%"></div></div>` +
-      `<strong>${format(value)}</strong></div>`;
+      `<strong data-bar-value="${value}" data-format="${format}">${barFormats[format](value)}</strong></div>`;
     return `<div class="ledger-bars"><h4>${title}</h4>${row("Stock", "stock", stock)}${row("Compact", "compact", compact)}</div>`;
   }
 
   function renderLedger(entry) {
-    const psnr = entry.psnr_db === null ? "Infinity (exact)" : `${entry.psnr_db.toFixed(2)} dB`;
+    stopLedgerAnimations.forEach((stop) => stop?.());
+    if (entry.total_pixels == null) {
+      compareLedger.textContent = "Comparison data unavailable.";
+      return;
+    }
+    const psnr = entry.psnr_db === null ? "∞ (exact match)" : `${entry.psnr_db.toFixed(2)} dB`;
     const passCls = entry.mismatched_pixels === 0 ? "pass" : "";
     compareLedger.innerHTML = [
-      `<div class="ledger-row"><span>Resolution</span><strong>${entry.width} x ${entry.height}</strong></div>`,
+      `<div class="ledger-row"><span>Resolution</span><strong>${entry.width} × ${entry.height}</strong></div>`,
       `<div class="ledger-row"><span>Mismatched pixels</span><strong class="${passCls}">${entry.mismatched_pixels.toLocaleString()} / ${entry.total_pixels.toLocaleString()}</strong></div>`,
-      `<div class="ledger-row"><span>Max channel error</span><strong class="${passCls}">${entry.max_abs_error}</strong></div>`,
+      `<div class="ledger-row"><span>Maximum channel error</span><strong class="${passCls}">${entry.max_abs_error}</strong></div>`,
       `<div class="ledger-row"><span>PSNR</span><strong class="${passCls}">${psnr}</strong></div>`,
       entry.stock_bytes && entry.compact_bytes
-        ? ledgerBars("BVH size", entry.stock_bytes, entry.compact_bytes, (v) => `${(v / 1048576).toFixed(1)} MiB`)
+        ? ledgerBars("BVH size", entry.stock_bytes, entry.compact_bytes, "mib")
         : "",
       entry.stock_sectors_per_pixel && entry.compact_sectors_per_pixel
-        ? ledgerBars("Bytes requested per pixel", entry.stock_sectors_per_pixel * 32,
-            entry.compact_sectors_per_pixel * 32, (v) => `${Math.round(v).toLocaleString()} B`)
+        ? ledgerBars("Average bytes requested per pixel", entry.stock_sectors_per_pixel * 32,
+            entry.compact_sectors_per_pixel * 32, "bytes")
         : "",
     ].join("");
+    stopLedgerAnimations = Array.from(compareLedger.querySelectorAll(".ledger-bars"), animateBars);
   }
 
   function selectScene(index) {
@@ -462,10 +568,7 @@
     sliderFrame.style.aspectRatio = `${entry.width} / ${entry.height}`;
     renderLedger(entry);
     updateView();
-    Array.from(sceneTabs.children).forEach((btn, i) => {
-      btn.classList.toggle("active", i === index);
-      btn.setAttribute("aria-selected", String(i === index));
-    });
+    selectTab(sceneTabs, (_, i) => i === index);
   }
 
   function makeFallbackDataUrl() {
@@ -489,10 +592,10 @@
     ctx.fillStyle = "#f5efe8";
     ctx.font = "400 34px 'Instrument Serif', Georgia, serif";
     ctx.textAlign = "center";
-    ctx.fillText("Awaiting Ubuntu render captures", 480, 205);
+    ctx.fillText("Images unavailable", 480, 205);
     ctx.fillStyle = "#c2b7aa";
     ctx.font = "400 16px 'Source Sans 3', sans-serif";
-    ctx.fillText("Run ./scripts/render_visual_comparison.sh to export PNGs to web/public/comparisons/", 480, 240);
+    ctx.fillText("Reload the page to try again.", 480, 240);
     return canvas.toDataURL("image/png");
   }
 
@@ -513,14 +616,9 @@
       const preview = makeFallbackDataUrl();
       scenes = [
         {
-          label: "Verification Preview",
+          label: "Preview",
           width: 960,
           height: 600,
-          total_pixels: 576000,
-          mismatched_pixels: 0,
-          mismatch_pct: 0,
-          max_abs_error: 0,
-          psnr_db: null,
           stockUrl: preview,
           compactUrl: preview,
         },
@@ -533,7 +631,9 @@
       btn.type = "button";
       btn.role = "tab";
       btn.textContent = s.label;
-      btn.addEventListener("click", () => selectScene(idx));
+      btn.addEventListener("click", () => {
+        if (idx !== activeScene) selectScene(idx);
+      });
       sceneTabs.appendChild(btn);
     });
     selectScene(0);
@@ -544,27 +644,24 @@
     return ((clientX - rect.left) / rect.width) * 100;
   }
 
-  let dragging = false;
   sliderFrame.addEventListener("pointerdown", (e) => {
-    dragging = true;
+    if (!e.isPrimary || e.button !== 0) return;
     sliderFrame.setPointerCapture(e.pointerId);
     setSplit(pointerToPct(e.clientX));
   });
   sliderFrame.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
+    if (!sliderFrame.hasPointerCapture(e.pointerId)) return;
     setSplit(pointerToPct(e.clientX));
   });
-  sliderFrame.addEventListener("pointerup", () => {
-    dragging = false;
-  });
   sliderHandle.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.preventDefault();
     if (e.key === "ArrowLeft") setSplit(splitPct - 2);
     if (e.key === "ArrowRight") setSplit(splitPct + 2);
   });
 
   viewTabs.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-view]");
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || btn.classList.contains("active")) return;
     view = btn.dataset.view;
     updateView();
   });
@@ -572,30 +669,52 @@
   // ---------------------------------------------------------------------------
   // Floating Dock Scrollspy
   // ---------------------------------------------------------------------------
-  const dockLinks = Array.from(document.querySelectorAll(".dock-link[data-dock]"));
-  const sections = ["overview", "figure-1", "figure-2", "figure-3"]
-    .map((id) => document.getElementById(id))
-    .filter(Boolean);
+  const dock = document.querySelector(".floating-dock");
+  const dockLinks = Array.from(dock.querySelectorAll(".dock-link"));
+  const sections = dockLinks.map((link) => document.getElementById(link.dataset.dock));
 
-  if ("IntersectionObserver" in window && sections.length) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const id = entry.target.id;
-            dockLinks.forEach((el) => el.classList.toggle("active", el.dataset.dock === id));
-          }
-        });
-      },
-      { rootMargin: "-35% 0px -50% 0px" }
-    );
-    sections.forEach((sec) => io.observe(sec));
+  function highlightSection(index) {
+    if (dockLinks[index].classList.contains("active")) return;
+    dockLinks.forEach((link, i) => link.classList.toggle("active", i === index));
+    positionHighlight(dock);
   }
+
+  // Glide straight to the clicked link while the page scrolls past other sections.
+  let destination = null;
+  let scrollTimer;
+  function releaseDestination() {
+    destination = null;
+    syncDock();
+  }
+  dockLinks.forEach((link, index) => {
+    link.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(releaseDestination, 200);
+      destination = index;
+      highlightSection(index);
+    });
+  });
+
+  function syncDock() {
+    const marker = window.innerHeight * 0.4;
+    const current = sections.findLastIndex((section) => section.getBoundingClientRect().top <= marker);
+    if (destination !== null && current !== destination) {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(releaseDestination, 200);
+      return;
+    }
+    destination = null;
+    highlightSection(Math.max(0, current));
+  }
+
+  window.addEventListener("scroll", syncDock, { passive: true });
+  window.addEventListener("resize", syncDock);
+  syncDock();
 
   renderRankBars("sponza");
   setSplit(50);
-  updateView();
   selectClip("dragon");
   initComparisons();
-  window.requestAnimationFrame(renderBvhCanvas);
+  new ResizeObserver(scheduleCanvas).observe(bvhCanvas);
 })();

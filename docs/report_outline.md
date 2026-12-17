@@ -132,9 +132,10 @@ Data sources:
   | T8 large | +0.60 |
   | T8 small | n/a, fits in L2 |
 - The model ranks trees well but underpredicts DRAM. Measured DRAM is 1.7x to 3.6x the prediction for msah4 on large scenes, and 20.9x on T8 large.
-- 5070 (December 1 data):
-  - rho is +0.69 to +0.76 on scenes that overflow L2 and -0.16 on Dragon (1.2x L2).
-  - The model predicts almost nothing for trees that fit, while the GPU still reads 35 to 60 B/ray.
+- 5070 (matched December 16 run, `docs/data/rtx5070_v2/`):
+  - rho is +0.71 to +0.91 on the other scenes that overflow L2, including Bistro at +0.85, and -0.28 on Dragon (1.2x L2).
+  - On Dragon, the model predicts the fewest bytes for the three mem4_meas trees, but they read the most (332 to 335 B/ray against 276 for msah4).
+  - The model predicts almost nothing for trees that fit, while the GPU still reads 35 to 74 B/ray.
 - mem4 on hardware:
   - Trees built from 32K-ray measured P (mem4_meas) read 8% to 29% more DRAM than msah4 on every scene except T8 small.
   - Surface-area mem4 trees land within -3% to +6% of msah4 on large scenes.
@@ -142,7 +143,7 @@ Data sources:
   - PR #22 agrees after packing: with Sibling Direct, Mem4 (tau 0.1) changed time by -0.6%, +0.6% and -1.8% against MSAH4 on Dragon, Sponza and Bistro, at nearly the same storage.
 - Do not use the old pooled rho of 0.77. It pooled scenes of different sizes, so it mostly measured scene size.
 - Figure: `results/plots_v2_traces/fidelity_rtx2070s_bounce_closest.png`. Copy it into `docs/plots/` before citing it.
-- Recompute the 5070 model ranks with the December 16 Track 1 archive before citing them.
+- Per-scene values for both GPUs: `docs/data/model_checks/fidelity_traces.txt`.
 - Keep the paragraph about the interactive visualizer.
 
 ## 9. Limitations

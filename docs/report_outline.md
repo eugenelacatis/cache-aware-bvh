@@ -13,7 +13,7 @@ Data sources:
 - Question: can software changes to the BVH cut DRAM reads per ray enough to keep older, small-L2 GPUs useful?
 - Hardware: RTX 2070 Super (Turing, sm_75, 4 MiB L2) and RTX 5070 (Blackwell, sm_120, 48 MiB L2).
 - Headline numbers:
-  - Sponza reads 882.7 B/ray on the 2070S and 60.6 on the 5070. The 14.6× ratio falls to 4.6× on Bistro.
+  - Sponza reads 882.7 B/ray on the 2070S and 74.3 on the 5070. The 11.9× ratio falls to 4.6× on Bistro.
   - The best collapse variants save 1.5% to 2.5% on Dragon, Sponza and Sponza 2×2×1 and 4.0% on Bistro on Turing.
   - Compact nodes plus shared-vertex leaves save 40% to 48% DRAM and run 7.5% to 12.5% faster on the 2070S, with zero pixel error.
   - Direct child order is about 22% slower on Turing and 12% to 13% faster on Blackwell (Dragon and Sponza).
@@ -50,8 +50,9 @@ Data sources:
 
 - Point: L2 capacity sets DRAM per ray. Sponza is 0.35x the 5070's L2 and 4.25x the 2070S's.
 - Evidence: Table 3 (baseline) and Figure 1 (`plot1`).
-- Caveat: DRAM on the 5070 moves between runs when the tree fits in L2 (Sponza: 55.6, 60.2 and 69.5 B/ray).
-- On Bistro the 5070 reads 881.5 B/ray, hits L2 on 92.49% of sectors and averages 17.107 ms. MSAH4 saved 5.39% in reads and 3.53% in time against SAH4.
+- Caveat: DRAM on the 5070 moves between runs when the tree fits in L2 (Sponza: 55.6 to 74.3 B/ray across five runs).
+- The 5070 numbers come from the matched run (`docs/data/rtx5070_v2/`, same code revision as the 2070S).
+- On Bistro the 5070 reads 884.8 B/ray, hits L2 on 92.41% of sectors and averages 17.437 ms. MSAH4 saved 4.99% in reads and 4.10% in time against SAH4.
 
 ### 4.1 Matched spill pressure (5070)
 
@@ -62,7 +63,7 @@ Data sources:
   - Dragon 3x3x2: 25.5% less time, 46.0% less DRAM.
 - On the 2070S, Dragon at 14.6x saves 11.2% time and 40.7% DRAM.
 - The scenes use different tile counts, so this does not isolate the architecture.
-- The 5070 Bistro data covers Track 1 only. Keep the five-layout comparison separate.
+- Bistro, the only untiled scene over the 5070's L2 (3.8x), comes from a separate run at the same code revision as the 2070S. Compact + Grouped cut 50.6% of DRAM and 9.9% of time.
 
 ### 4.2 Scene-size sweep (5070)
 
@@ -87,10 +88,10 @@ Data sources:
 - On the 5070, the same flag saves time:
   - Prepared to Direct is 13.2% faster on Dragon and 11.8% faster on Sponza.
   - Three extra passes on the heavy scenes give a median of 8.8% and 12.6% faster.
-  - A direct-order layout was the fastest on all five scenes.
+  - A direct-order layout was the fastest on all six scenes.
 - Point: the fastest layout depends on the GPU. Choose it by measured time on the target card.
 - The two machines also differ in OS and driver, so cache size alone cannot explain the reversal.
-- Pending: Bistro in the 5070 five-layout run.
+- Bistro on the 5070 (separate run, PR #39): Sibling Direct read 67.4% less DRAM than stock, took 18.5% less time, and beat Compact + Grouped by 9.5%. On the 2070S, Compact + Grouped was 6.8% faster than Direct on Bistro.
 - PR #22 also has 5070 Bistro timing on newer code with the corrected box test: Sibling Direct ran 15.9% faster than stock. It has no DRAM counters.
 
 ## 6. Visual quality (#16): from Harsha's PR #22

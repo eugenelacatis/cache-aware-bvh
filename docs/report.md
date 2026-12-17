@@ -11,7 +11,7 @@ Upgrading a GPU has become expensive as third-party retail and secondary-market 
 
 We test how far software BVH changes alone can cut DRAM reads per ray on real hardware, comparing an RTX 2070 Super (Turing, `sm_75`, 4 MiB L2) against an RTX 5070 (Blackwell, `sm_120`, 48 MiB L2). We build a binary SAH tree, collapse it into 4-wide trees using standard SAH, MSAH-cost, and a cache-aware dynamic program (`mem4`) that we prove optimal inside an independent-ray cache model. We then measure compact node quantization (`CompactNode4`, 64 B) and lossless indexed vertex packing (`SiblingVertexTriangle`) on the same CUDA traversal kernel with Nsight Compute.
 
-On Sponza, the RTX 5070 read 60.6 B/ray and the RTX 2070 Super read 882.7 B/ray. On Bistro, the 181.4 MiB tree exceeds both caches and the ratio fell from 14.6× to 4.6×. On the 2070 Super, compact nodes and shared-vertex leaves reduced reads by 40% to 48% across four scenes with zero pixel error.
+On Sponza, the RTX 5070 read 74.3 B/ray and the RTX 2070 Super read 882.7 B/ray. On Bistro, the 181.4 MiB tree exceeds both caches and the ratio fell from 11.9× to 4.6×. On the 2070 Super, compact nodes and shared-vertex leaves reduced reads by 40% to 48% across four scenes with zero pixel error.
 
 ## 1. Motivation and background
 
@@ -50,18 +50,18 @@ The December 16 [2070 Super](data/rtx2070s_v2/) and [5070](data/rtx5070_v2/) pro
 
 | Scene | Stock BVH (MiB) | 2070S DRAM (B/ray) | 2070S L2 (%) | 2070S (ms) | 5070 DRAM (B/ray) | 5070 L2 (%) | 5070 (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `t8_small` | 0.4 | 82.0 | 96.2 | 4.74 | 30.0 | 97.4 | 1.29 |
-| `t8_large` | 6.6 | 293.9 | 91.9 | 6.60 | 32.5 | 97.3 | 1.80 |
-| `sponza` | 17.0 | 882.7 | 91.2 | 19.30 | 60.6 | 98.7 | 6.54 |
-| `dragon` | 58.3 | 1265.8 | 89.0 | 19.88 | 285.3 | 95.0 | 5.73 |
-| `sponza_2x2x1` | 68.0 | 1223.3 | 90.0 | 22.47 | 303.5 | 95.0 | 7.70 |
-| `bistro` | 181.4 | 4043.0 | 81.3 | 51.39 | 881.5 | 92.5 | 17.11 |
-| `sponza_large` | 305.8 | 1568.7 | 88.8 | 24.65 | 631.6 | 90.9 | 8.14 |
-| `dragon_2x2x2` | 466.6 | 2021.9 | 86.1 | 22.22 | 919.2 | 87.1 | 7.72 |
+| `t8_small` | 0.4 | 82.0 | 96.2 | 4.74 | 35.2 | 97.2 | 1.28 |
+| `t8_large` | 6.6 | 293.9 | 91.9 | 6.60 | 39.5 | 97.1 | 1.80 |
+| `sponza` | 17.0 | 882.7 | 91.2 | 19.30 | 74.3 | 98.3 | 6.62 |
+| `dragon` | 58.3 | 1265.8 | 89.0 | 19.88 | 276.4 | 94.3 | 5.95 |
+| `sponza_2x2x1` | 68.0 | 1223.3 | 90.0 | 22.47 | 298.7 | 94.6 | 7.23 |
+| `bistro` | 181.4 | 4043.0 | 81.3 | 51.39 | 884.8 | 92.4 | 17.44 |
+| `sponza_large` | 305.8 | 1568.7 | 88.8 | 24.65 | 643.6 | 90.7 | 8.26 |
+| `dragon_2x2x2` | 466.6 | 2021.9 | 86.1 | 22.22 | 924.8 | 87.2 | 7.85 |
 
-Sponza fits in the 5070’s L2. Bistro exceeds it by a factor of 3.8 and reads more bytes per ray than the larger tiled Sponza scene. On Bistro, switching from SAH4 to MSAH4 saved 5.39% of DRAM reads and 3.53% of traversal time. Mem4 with surface-area probabilities and τ = 0.1 was slightly faster at 16.82 ms but read 885.8 B/ray. See the [four workloads](plots/refresh5070/README.md).
+Sponza fits in the 5070’s L2. Bistro exceeds it by a factor of 3.8 and reads more bytes per ray than the larger tiled Sponza scene. On Bistro, switching from SAH4 to MSAH4 saved 4.99% of DRAM reads and 4.10% of traversal time. Mem4 with surface-area probabilities and τ = 0.1 took 17.21 ms and read 879.6 B/ray, 1.3% less time and 0.6% fewer reads than MSAH4. See the [four workloads](plots/refresh5070/README.md).
 
-The 2070 Super run predates the PR #22 parallel-ray fix. The 5070 run includes it. All 96 bounce pairs match on reported traversal counts. Other workloads differ slightly, and each configuration has one profile.
+Both GPUs ran the same code revision, from before the PR #22 parallel-ray fix. All 96 trees match byte for byte, and reported traversal counts agree for every isotropic and bounce case. Camera averages differ by at most 0.0003 tests per ray. Each configuration has one profile.
 
 ### Matched L2 spill pressure on the RTX 5070
 

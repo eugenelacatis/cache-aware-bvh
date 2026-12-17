@@ -13,24 +13,25 @@ rtx2070s (L2 4 MiB)
 
 rtx5070 (L2 48 MiB)
   scene           rho(12) msah4 pred     meas meas/pred  pred range over trees
-  dragon            -0.16        7.5    272.8     36.33        4.4-     29.6
-  dragon_2x2x2      +0.69      470.8    937.5      1.99      470.6-    702.4
-  sponza              n/a        0.0     60.2       inf        0.0-      0.0
-  sponza_2x2x1      +0.73       20.0    292.5     14.61       19.9-     45.5
-  sponza_large      +0.76      260.5    645.3      2.48      260.5-    414.7
-  t8_large            n/a        0.0     48.5       inf        0.0-      0.0
-  t8_small            n/a        0.0     34.8       inf        0.0-      0.0
+  bistro            +0.85      268.8    884.8      3.29      267.3-    378.9
+  dragon            -0.28        7.5    276.4     36.82        4.4-     29.6
+  dragon_2x2x2      +0.80      470.8    924.8      1.96      470.6-    702.4
+  sponza              n/a        0.0     74.3       inf        0.0-      0.0
+  sponza_2x2x1      +0.71       20.0    298.7     14.92       19.9-     45.5
+  sponza_large      +0.91      260.5    643.6      2.47      260.5-    414.7
+  t8_large            n/a        0.0     39.5       inf        0.0-      0.0
+  t8_small            n/a        0.0     35.2       inf        0.0-      0.0
 
 rtx5070 dragon per tree (pred, meas):
-  mem4_meas_0.003      4.4   340.6
-  mem4_meas_0.01       4.4   327.9
-  mem4_meas_0.001      4.4   344.0
-  mem4_sa_0.0003       7.5   270.5
-  mem4_sa_0.03         7.5   280.6
-  mem4_sa_0.003        7.5   285.7
-  msah4                7.5   272.8
-  mem4_sa_0.01         7.5   282.6
-  mem4_sa_0.1          7.5   275.6
-  mem4_sa_0.001        7.5   287.9
-  sah4                16.6   292.0
-  sah2                29.6   336.1
+  mem4_meas_0.003      4.4   334.2
+  mem4_meas_0.01       4.4   332.0
+  mem4_meas_0.001      4.4   334.6
+  mem4_sa_0.0003       7.5   278.3
+  mem4_sa_0.03         7.5   282.2
+  mem4_sa_0.003        7.5   276.9
+  msah4                7.5   276.4
+  mem4_sa_0.01         7.5   274.1
+  mem4_sa_0.1          7.5   284.9
+  mem4_sa_0.001        7.5   284.7
+  sah4                16.6   292.3
+  sah2                29.6   331.8

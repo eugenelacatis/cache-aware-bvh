@@ -190,11 +190,11 @@ The [Track 2 analysis](docs/plots/track2_analysis.md) compares [five RTX 5070 la
 
 ![RTX 2070 Super Track 2 DRAM bytes per ray and kernel time for each layout](docs/plots/plot2_track2_dram_and_time_2070s.png)
 
-Run `python3 tools/plot_deck.py --track2` to rebuild all four files. The command reads the [published Turing tables](docs/rtx2070s_wsl_findings.md) and the method CSVs in `results/rtx5070/`. If neither local CSV exists, it uses the [archived RTX 5070 measurements](docs/data/rtx5070/).
+Run `python3 tools/plot_deck.py --track2` to rebuild all four files. The command reads the [published Turing tables](docs/rtx2070s_wsl_findings.md) and the method CSVs in `results/rtx5070/`. If neither local CSV exists, it uses the [archived RTX 5070 measurements](docs/data/rtx5070/) and adds the [separate Bistro run](docs/data/rtx5070-bistro/).
 
 ### RTX 5070 matched-pressure benchmark
 
-The [comparison table](docs/plots/plot6_matched_pressure_2070s_vs_5070.md) and [figure](docs/plots/plot6_matched_pressure_2070s_vs_5070.png) use the original heavy run. Stock Dragon 3×3×2 on the RTX 5070 read 1,206.0 bytes per ray, close to 1,272.9 for Dragon on the RTX 2070 Super. The scenes use different tile counts, so similar DRAM traffic alone cannot isolate the effect of GPU architecture.
+The [comparison table](docs/plots/plot6_matched_pressure_2070s_vs_5070.md) and [figure](docs/plots/plot6_matched_pressure_2070s_vs_5070.png) use the original heavy run and the separate Bistro run. Stock Dragon 3×3×2 on the RTX 5070 read 1,206.0 bytes per ray, close to 1,266.0 for Dragon on the RTX 2070 Super. The scenes use different tile counts, so similar DRAM traffic alone cannot isolate the effect of GPU architecture.
 
 ![Matched-pressure DRAM bytes per ray on the RTX 2070 Super and RTX 5070](docs/plots/plot6_matched_pressure_2070s_vs_5070.png)
 

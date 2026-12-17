@@ -13,7 +13,7 @@ Data sources:
 - Question: can software changes to the BVH cut DRAM reads per ray enough to keep older, small-L2 GPUs useful?
 - Hardware: RTX 2070 Super (Turing, sm_75, 4 MiB L2) and RTX 5070 (Blackwell, sm_120, 48 MiB L2).
 - Headline numbers:
-  - Sponza reads 882.7 B/ray on the 2070S and 60.6 on the 5070. The 14.6× ratio falls to 4.6× on Bistro.
+  - Sponza reads 882.7 B/ray on the 2070S and 74.3 on the 5070. The 11.9× ratio falls to 4.6× on Bistro.
   - The best collapse variants save 1.5% to 2.5% on Dragon, Sponza and Sponza 2×2×1 and 4.0% on Bistro on Turing.
   - Compact nodes plus shared-vertex leaves save 40% to 48% DRAM and run 7.5% to 12.5% faster on the 2070S, with zero pixel error.
   - Direct child order is about 22% slower on Turing and 12% to 13% faster on Blackwell (Dragon and Sponza).
@@ -50,8 +50,9 @@ Data sources:
 
 - Point: L2 capacity sets DRAM per ray. Sponza is 0.35x the 5070's L2 and 4.25x the 2070S's.
 - Evidence: Table 3 (baseline) and Figure 1 (`plot1`).
-- Caveat: DRAM on the 5070 moves between runs when the tree fits in L2 (Sponza: 55.6, 60.2 and 69.5 B/ray).
-- On Bistro the 5070 reads 881.5 B/ray, hits L2 on 92.49% of sectors and averages 17.107 ms. MSAH4 saved 5.39% in reads and 3.53% in time against SAH4.
+- Caveat: DRAM on the 5070 moves between runs when the tree fits in L2 (Sponza: 55.6 to 74.3 B/ray across five runs).
+- The 5070 numbers come from the matched run (`docs/data/rtx5070_v2/`, same code revision as the 2070S).
+- On Bistro the 5070 reads 884.8 B/ray, hits L2 on 92.41% of sectors and averages 17.437 ms. MSAH4 saved 4.99% in reads and 4.10% in time against SAH4.
 
 ### 4.1 Matched spill pressure (5070)
 
@@ -62,7 +63,7 @@ Data sources:
   - Dragon 3x3x2: 25.5% less time, 46.0% less DRAM.
 - On the 2070S, Dragon at 14.6x saves 11.2% time and 40.7% DRAM.
 - The scenes use different tile counts, so this does not isolate the architecture.
-- The 5070 Bistro data covers Track 1 only. Keep the five-layout comparison separate.
+- Bistro, the only untiled scene over the 5070's L2 (3.8x), comes from a separate run at the same code revision as the 2070S. Compact + Grouped cut 50.6% of DRAM and 9.9% of time.
 
 ### 4.2 Scene-size sweep (5070)
 
@@ -87,10 +88,10 @@ Data sources:
 - On the 5070, the same flag saves time:
   - Prepared to Direct is 13.2% faster on Dragon and 11.8% faster on Sponza.
   - Three extra passes on the heavy scenes give a median of 8.8% and 12.6% faster.
-  - A direct-order layout was the fastest on all five scenes.
+  - A direct-order layout was the fastest on all six scenes.
 - Point: the fastest layout depends on the GPU. Choose it by measured time on the target card.
 - The two machines also differ in OS and driver, so cache size alone cannot explain the reversal.
-- Pending: Bistro in the 5070 five-layout run.
+- Bistro on the 5070 (separate run, PR #39): Sibling Direct read 67.4% less DRAM than stock, took 18.5% less time, and beat Compact + Grouped by 9.5%. On the 2070S, Compact + Grouped was 6.8% faster than Direct on Bistro.
 - PR #22 also has 5070 Bistro timing on newer code with the corrected box test: Sibling Direct ran 15.9% faster than stock. It has no DRAM counters.
 
 ## 6. Visual quality (#16): from Harsha's PR #22
@@ -131,9 +132,10 @@ Data sources:
   | T8 large | +0.60 |
   | T8 small | n/a, fits in L2 |
 - The model ranks trees well but underpredicts DRAM. Measured DRAM is 1.7x to 3.6x the prediction for msah4 on large scenes, and 20.9x on T8 large.
-- 5070 (December 1 data):
-  - rho is +0.69 to +0.76 on scenes that overflow L2 and -0.16 on Dragon (1.2x L2).
-  - The model predicts almost nothing for trees that fit, while the GPU still reads 35 to 60 B/ray.
+- 5070 (matched December 16 run, `docs/data/rtx5070_v2/`):
+  - rho is +0.71 to +0.91 on the other scenes that overflow L2, including Bistro at +0.85, and -0.28 on Dragon (1.2x L2).
+  - On Dragon, the model predicts the fewest bytes for the three mem4_meas trees, but they read the most (332 to 335 B/ray against 276 for msah4).
+  - The model predicts almost nothing for trees that fit, while the GPU still reads 35 to 74 B/ray.
 - mem4 on hardware:
   - Trees built from 32K-ray measured P (mem4_meas) read 8% to 29% more DRAM than msah4 on every scene except T8 small.
   - Surface-area mem4 trees land within -3% to +6% of msah4 on large scenes.
@@ -141,7 +143,7 @@ Data sources:
   - PR #22 agrees after packing: with Sibling Direct, Mem4 (tau 0.1) changed time by -0.6%, +0.6% and -1.8% against MSAH4 on Dragon, Sponza and Bistro, at nearly the same storage.
 - Do not use the old pooled rho of 0.77. It pooled scenes of different sizes, so it mostly measured scene size.
 - Figure: `results/plots_v2_traces/fidelity_rtx2070s_bounce_closest.png`. Copy it into `docs/plots/` before citing it.
-- Recompute the 5070 model ranks with the December 16 Track 1 archive before citing them.
+- Per-scene values for both GPUs: `docs/data/model_checks/fidelity_traces.txt`.
 - Keep the paragraph about the interactive visualizer.
 
 ## 9. Limitations

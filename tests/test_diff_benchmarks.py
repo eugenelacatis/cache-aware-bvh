@@ -10,6 +10,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import diff_benchmarks
 
 
+def test_mem4_layout_and_numeric_tree_tags_are_distinct():
+    assert diff_benchmarks.norm_tag("mem4_sibling_direct") == "mem4_sibling_direct"
+    assert diff_benchmarks.norm_tag("mem4_sa_0.010") == "mem4_sa_0.01"
+    row = {"kind": "mem4", "p_source": "measured", "tau": "1e-3"}
+    assert diff_benchmarks.timing_tag(row) == diff_benchmarks.norm_tag("mem4_meas_0.0010") == "mem4_meas_0.001"
+
+
 def write_method(gpu_dir: Path, ms: float, dram_bpr: float) -> None:
     gpu_dir.mkdir(parents=True, exist_ok=True)
     rays = 1_000_000

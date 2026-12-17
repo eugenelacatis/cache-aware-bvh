@@ -14,8 +14,10 @@ import numpy as np
 
 if __package__:
     from . import track2
+    from .benchmark_tags import norm_tag, timing_tag
 else:
     import track2
+    from benchmark_tags import norm_tag, timing_tag
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,26 +63,12 @@ def setup_style() -> None:
     })
 
 
-def norm_tag(tag: str) -> str:
-    if tag.startswith("mem4_"):
-        _, src, tau = tag.split("_", 2)
-        src = "meas" if src.startswith("meas") else src
-        return f"mem4_{src}_{float(tau):g}"
-    return tag
-
-
 def load_baseline(gpu_dir: Path):
     timing = {}
     with (gpu_dir / "gpu_timing.csv").open() as f:
         for r in csv.DictReader(f):
             if r["ray_kind"] == "bounce" and r["mode"] == "closest":
-                kind = r["kind"]
-                if kind in ("sah2", "sah4", "msah4"):
-                    tag = kind
-                else:
-                    src = "meas" if r["p_source"].startswith("meas") else r["p_source"]
-                    tag = f"mem4_{src}_{float(r['tau']):g}"
-                timing[(r["scene"], tag)] = {
+                timing[(r["scene"], timing_tag(r))] = {
                     "ms": float(r["mean_ms"]),
                     "mib": int(r["tree_bytes"]) / (1024 * 1024),
                     "rays": int(r["rays"]),

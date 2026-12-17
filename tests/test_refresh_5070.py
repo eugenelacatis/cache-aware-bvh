@@ -6,6 +6,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import report_5070_refresh as report
+import plot_deck
 
 
 def test_track1_coverage():
@@ -45,6 +46,23 @@ def test_grouping_skips_only_identical_inputs():
     for key in ("tree_sha256", "flags", "rays_sha256"):
         with pytest.raises(ValueError):
             report.verify_aliases([*arms[:2], dict(arms[2], **{key: "changed"})], 3)
+
+
+def test_bistro_track2_matches_2070s_workloads_and_has_all_counters():
+    folder = ROOT / "docs/data/rtx5070-bistro"
+    measured = plot_deck.load_method(folder)
+    reference = plot_deck.load_method(ROOT / "docs/data/rtx2070s_v2")
+    assert set(measured) == {("bistro", arm) for arm in report.ARMS}
+    for key, row in measured.items():
+        for field in ("rays", "warmup", "iters", "mib", "boxes", "tris"):
+            assert row[field] == reference[key][field]
+
+    counters = report.rows(folder / "harsha_method_ncu.csv")
+    metrics = (*report.DRAM_METRICS, *report.OTHER_METRICS)
+    assert len(counters) == len(measured) * len(metrics)
+    assert {(r["scene"], r["tree_tag"], r["metric_name"]) for r in counters} == {
+        (scene, arm, metric) for scene, arm in measured for metric in metrics
+    }
 
 
 def test_track1_profile_includes_bistro_and_rejects_incomplete_capture(tmp_path):

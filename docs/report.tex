@@ -8,6 +8,7 @@
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{xcolor}
+\usepackage[round,authoryear]{natbib}
 \usepackage{hyperref}
 \usepackage{caption}
 
@@ -59,18 +60,30 @@ On Crytek Sponza, the 17.0~MiB stock MSAH4 tree fits in the RTX~5070's 48~MiB L2
 
 Incoherent secondary rays (diffuse bounces, ambient occlusion, path tracing) lose warp coherence after the first hit. Each thread in a warp walks a different branch of the bounding volume hierarchy (BVH), turning traversal into a stream of scattered 32-byte L2 sector fetches.
 
-Previous work addresses this problem in two ways. Haydel et al.\ (HPG~2026) define a memory-based surface area heuristic (MSAH) that weights each node and leaf by its byte size and uses the Ylitie et al.\ (HPG~2017) dynamic program to collapse a binary BVH into a wide tree. Treelet and layout papers (Yoon and Manocha~2006, Aila and Karras~2010, Chou et al.~2023, 2025) reorder or prefetch nodes without changing tree topology. Our project adds a cache-residency term to the 4-wide collapse DP, proves its optimality inside a stated cache model, and measures both collapse and data-representation changes on real Turing and Blackwell GPUs with Nsight Compute.
+Previous work addresses this problem in two ways. \citet{haydel2026} define a memory-based surface area heuristic (MSAH) that weights each node and leaf by its byte size and uses the dynamic program of \citet{ylitie2017} to collapse a binary BVH into a wide tree. Treelet and layout papers \citep{yoon2006,aila2010,chou2023,chou2025} reorder or prefetch nodes without changing tree topology. Our project adds a cache-residency term to the 4-wide collapse DP, proves its optimality inside a stated cache model, and measures both collapse and data-representation changes on real Turing and Blackwell GPUs with Nsight Compute.
 
 \section{Formal Cache Model and Theorems}
 
-We model a single cache of capacity $C = \texttt{l2CacheSize} / 32$ sectors (32~bytes per sector) under an independent-ray model where each ray draws its set of visited sectors independently and touches each sector at most once. For any visit probabilities $P(n)$ (either Crofton surface-area ratios $\text{SA}(n) / \text{SA}(\text{root})$ or frequencies measured from a low-resolution trace) and threshold $\tau$, our memory-aware collapse minimizes:
+% DRAFT wording for issue #29: rewrite by hand before submission.
+We use a simple model of the GPU's L2 cache. The cache holds $C = \lfloor \texttt{l2CacheSize} / 32 \rfloor$ sectors, and each sector is 32~bytes. Rays run one at a time. Each ray visits some set of sectors, reads each one at most once, and does not depend on the other rays. For each node $n$ we need two numbers: its size $s(n)$ in sectors, and the probability $P(n)$ that a ray visits it. Every sector $x$ of a node has the same probability as the node, so $P(x) = P(n)$. We get $P(n)$ either from surface area, $\text{SA}(n)/\text{SA}(\text{root})$, or by counting visits in a low-resolution trace.
+
+Our method builds the 4-wide tree $T$ with the lowest cost
 \begin{equation}
 E_{\text{mem}}(T, \tau) = \sum_{n \in T} s(n)\,\min\!\big(P(n),\, \tau\big)
-= \sum_{P(n) < \tau} P(n)\,s(n) \;+\; \tau \sum_{P(n) \ge \tau} s(n),
+= \sum_{P(n) < \tau} P(n)\,s(n) \;+\; \tau \sum_{P(n) \ge \tau} s(n).
 \end{equation}
-where $s(n)$ is the sector count of node $n$. Nodes with $P(n) \ge \tau$ pay $\tau\,s(n)$ (the Lagrangian cost of occupying cache space), and uncached nodes pay $P(n)\,s(n)$ in expected DRAM fetches. Setting $\tau > 1$ reduces $E_{\text{mem}}$ to sector-counted MSAH.
+The threshold $\tau > 0$ works like rent for one sector of cache space. A popular node, with $P(n) \ge \tau$, is worth keeping in the cache and pays $\tau$ per sector. An unpopular node stays in DRAM and pays $P(n)$ per sector, which is how often we expect to fetch it. If $\tau \ge 1$, no node pays less than $P(n)$, and the cost is MSAH counted in sectors.
 
-Full proofs of T1 (child-count byte bound), T1b (lexicographic tie-break), T3 (parent-child visit monotonicity), T4' (optimality of top-$C$ policy $A_0$ under independent rays), T5 (sector collapse condition $\text{SA}(c_1) + \text{SA}(c_2) > \text{SA}(p)$), T6 (exact DP optimality), and T8 (constructive strict gap over SAH and MSAH), along with cited remarks T2, T6b (Everett), and T7 (Sleator--Tarjan LRU bound), appear in Appendix~A.
+The best cache policy in this model is also simple. We call it $A_0$: keep the $C$ sectors with the largest $P$ in the cache and never replace them. Theorem~T4$'$ shows that no policy that loads sectors only when they are needed can beat $A_0$ once its sectors are loaded. A real cache does not know $P$ ahead of time, so we also look at LRU, which replaces the sector that was used least recently. Let $F_{\text{LRU}}(\sigma; C)$ and $F_{A_0}(\sigma; C)$ be the number of misses of each policy with $C$ sectors on a list of accesses $\sigma$. Remark~T7 uses a result of \citet{sleator1985} to show that
+\begin{equation}
+F_{\text{LRU}}(\sigma; C) \le \frac{C}{C-h+1}\big( F_{A_0}(\sigma; h-1) + h - 1 \big) + h,
+\qquad h = \lfloor C/2 \rfloor,\; C \ge 2 .
+\end{equation}
+The fraction in front is less than 2. So, apart from the small added terms, LRU has less than twice the misses of $A_0$ with about half the space. This is true for our simulator, but not for a real GPU cache, which works differently.
+
+Our tree builder, \texttt{mem4}, finds the tree with the lowest $E_{\text{mem}}$ (Theorem~T6). This needs two conditions. First, the $P$ of each binary node must stay the same no matter which tree we build. Second, our traversal stack allows at most 21 levels. If the best tree is deeper than that, we get the best tree within the limit instead. Theorem~T8 gives a scene where \texttt{mem4} has a strictly lower cost than both the SAH and MSAH trees. All of this is proven only inside the model. It does not prove that a real GPU reads less memory, which is the question for Section~\ref{sec:fidelity}.
+
+The full proofs are in Appendix~\ref{app:proofs}. It also covers the smallest possible number of nodes (T1), how we break ties (T1b), why surface area gives $P$ (T2), why a child is never visited more than its parent (T3), when merging nodes helps (T5), and why $\tau$ can stand in for a cache size limit (T6b).
 
 \section{Experimental Setup}
 
@@ -330,6 +343,7 @@ Shrinking the BVH by 43\% to 46\% raises L2 hit rates and halves per-node transf
 However, wall-clock speedup does not scale linearly with L2 ratio on older GPUs. Our Turing ablation proved that halving DRAM traffic and cutting memory stalls from 45.1\% to 23.0\% still slowed runtime by 23.5\% when decode and register pressure took over. Moving backward to Pascal, Maxwell, Kepler (64K registers split across 192 cores/SM), and Fermi (32K registers/SM, 64~KiB split L1/shared), tighter register files, smaller instruction/decode caches, and missing L2 persistence favor lightweight layouts (\texttt{compact\_grouped}, \texttt{sibling\_prepared}) over decode-heavy schemes. The RTX~5070 shows that this trade-off depends on the architecture. The direct child order that slowed Turing was the fastest order on Blackwell, so the layout should be chosen by measured kernel time on the target GPU.
 
 \section{Model Fidelity, LRU Simulation, and Interactive Visualizer}
+\label{sec:fidelity}
 
 \placeholderbox{Insert Diego's \texttt{validate\_tree.py}, \texttt{lru\_sim.py} (4~MiB and 48~MiB T7 ceiling verification), and \texttt{plot\_results.py} Spearman rank-correlation charts (Issue~\#19).}
 
@@ -349,6 +363,9 @@ We also deployed a project website at \url{https://cache-aware-bvh.vercel.app}. 
 \section{Conclusion}
 
 Cutting ray-tracing DRAM traffic can extend the useful life of older, smaller-L2 GPUs. On our RTX~2070~Super (4~MiB L2), compact 64-byte conservative nodes and lossless shared-vertex leaves cut DRAM traffic by 40\% to 48\% and sped up traversal by 7.5\% to 12.5\% with zero visual loss. On Turing, pushing decode complexity further reverses those runtime gains once register and decode pressure replace memory stalls. The RTX~5070 does not show that limit. Compact nodes saved time at every scene size we tested, and the direct child order that slowed Turing was the fastest order on Blackwell. The fastest layout depends on the GPU, so it should be chosen by measured kernel time on the target card. On older GPUs, a light decoder lets the card punch above its L2 size without a hardware upgrade.
+
+\bibliographystyle{plainnat}
+\bibliography{appendix_refs}
 
 \appendix
 \input{appendix_proofs}

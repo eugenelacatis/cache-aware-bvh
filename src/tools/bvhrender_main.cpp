@@ -36,6 +36,7 @@ struct Options {
     bool interior = false;
     double azimuth = -25.0;
     double elevation = 14.0;
+    std::optional<std::array<double, 3>> eye, target;
     uint32_t scaleMax = 0;
     std::optional<uint32_t> cacheKiB;
 };
@@ -51,6 +52,8 @@ void usage(FILE* stream, const char* prog) {
                  "  --width N --height N                     Image dimensions (default: 960 by 600)\n"
                  "  --orbit AZIMUTH ELEVATION                Exterior camera angles in degrees\n"
                  "  --interior                               Look along the room from inside the scene\n"
+                 "  --eye FX FY FZ --target FX FY FZ         Place the camera; each value is a fraction of\n"
+                 "                                           the scene bounds (0 = minimum, 1 = maximum)\n"
                  "  --scale-max N                            Count at the brightest heatmap color\n"
                  "  --cache-kib N                            LRU capacity for cache-misses (default: 256)\n",
                  prog);
@@ -74,6 +77,18 @@ double parseAngle(const char* value) {
         throw std::invalid_argument("--orbit expects two finite angles in degrees");
     }
     return angle;
+}
+
+std::array<double, 3> parsePoint(std::string_view flag, const std::array<const char*, 3>& values) {
+    std::array<double, 3> point{};
+    for (int a = 0; a < 3; ++a) {
+        char* end = nullptr;
+        point[a] = std::strtod(values[a], &end);
+        if (end == values[a] || *end != '\0' || !std::isfinite(point[a])) {
+            throw std::invalid_argument(std::string(flag) + " expects three finite numbers");
+        }
+    }
+    return point;
 }
 
 uint32_t defaultScale(Mode mode) {
@@ -128,6 +143,9 @@ Options parseOptions(int argc, char** argv) {
             hasOrbit = true;
         } else if (arg == "--interior") {
             options.interior = true;
+        } else if (arg == "--eye" || arg == "--target") {
+            const std::array<const char*, 3> values{next(), next(), next()};
+            (arg == "--eye" ? options.eye : options.target) = parsePoint(arg, values);
         } else if (arg == "--scale-max") {
             options.scaleMax = parseInteger(next(), arg, 1, UINT32_MAX);
         } else if (arg == "--cache-kib") {
@@ -140,6 +158,15 @@ Options parseOptions(int argc, char** argv) {
                            options.rayPath || options.statsPath))
         throw std::invalid_argument("--shade-ids requires shaded mode without layout, ray or stats options");
     if (options.interior && hasOrbit) throw std::invalid_argument("choose either --interior or --orbit");
+    if (options.eye.has_value() != options.target.has_value()) {
+        throw std::invalid_argument("--eye and --target must be given together");
+    }
+    if (options.eye && (options.interior || hasOrbit)) {
+        throw std::invalid_argument("choose one of --eye/--target, --interior or --orbit");
+    }
+    if (options.eye && *options.eye == *options.target) {
+        throw std::invalid_argument("--eye and --target must differ");
+    }
     if (options.mode == Mode::Shaded && options.scaleMax) {
         throw std::invalid_argument("--scale-max requires a heatmap mode");
     }
@@ -177,10 +204,21 @@ Camera makeCamera(const Box& box, const Options& options) {
     const Vec3 center = (vec(box.lo) + vec(box.hi)) * 0.5;
     const Vec3 half = (vec(box.hi) - vec(box.lo)) * 0.5;
     Camera camera{};
-    camera.halfHeight = std::tan((options.interior ? 30.0 : 22.5) * pi / 180.0);
+    const bool placed = options.interior || options.eye;
+    camera.halfHeight = std::tan((placed ? 30.0 : 22.5) * pi / 180.0);
     camera.halfWidth = camera.halfHeight * double(options.width) / options.height;
 
-    if (options.interior) {
+    if (options.eye) {
+        const Vec3 lo = vec(box.lo);
+        const Vec3 size = vec(box.hi) - lo;
+        auto scenePoint = [&](const std::array<double, 3>& f) {
+            return Vec3{lo.x + size.x * f[0], lo.y + size.y * f[1], lo.z + size.z * f[2]};
+        };
+        camera.eye = scenePoint(*options.eye);
+        const Vec3 look = scenePoint(*options.target) - camera.eye;
+        if (!(dot(look, look) > 0.0)) throw std::runtime_error("--eye and --target map to the same scene point");
+        camera.forward = unit(look);
+    } else if (options.interior) {
         const Vec3 along = half.x >= half.z ? Vec3{half.x, 0, 0} : Vec3{0, 0, half.z};
         const Vec3 rise{0, half.y * 0.15, 0};
         camera.eye = center - along * 0.35 - rise;
@@ -195,7 +233,7 @@ Camera makeCamera(const Box& box, const Options& options) {
     camera.right = unit(cross(camera.forward, worldUp));
     camera.up = cross(camera.right, camera.forward);
 
-    if (!options.interior) {
+    if (!placed) {
         // Fit the projected scene box at the selected aspect ratio and angle.
         const double radius = std::sqrt(dot(half, half));
         double distance = radius > 0.0 ? radius * 1.05 : 1.0;

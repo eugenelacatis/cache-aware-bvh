@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tag=${1:?Usage: scripts/run_5070_refresh.sh NEW_TAG [core|experiments|all]}
 phase=${2:-all}
-[[ $tag =~ ^[A-Za-z0-9_-]+$ && $phase =~ ^(core|experiments|all|resume-track1)$ ]] || exit 2
+[[ $tag =~ ^[A-Za-z0-9_-]+$ && $phase =~ ^(core|experiments|all|resume-track1|resume-track1-only)$ ]] || exit 2
 export RUN_NCU=${RUN_NCU:-0} STUDY_TAG="$tag/study"
 [[ $RUN_NCU == 0 || $RUN_NCU == 1 ]] || exit 2
 root="results/$tag"
@@ -24,7 +24,7 @@ run_suite() {
 }
 failed=0
 if [[ $phase != experiments ]]; then
-    if [[ $phase == resume-track1 ]]; then
+    if [[ $phase == resume-track1 || $phase == resume-track1-only ]]; then
         if [[ $RUN_NCU != 1 || ! -d $BUILD_DIR/bench_work || ! -f $root/status ]] ||
            ! grep -qx 'Starting track1' "$root/status" ||
            grep -qvE '^(Starting|Failed) track1$' "$root/status"; then
@@ -36,6 +36,10 @@ if [[ $phase != experiments ]]; then
         echo "Saved original checkpoint in $backup"
         run_suite track1 scripts/run_benchmarks.sh "$tag/track1" --resume
         if (( failed )); then exit 1; fi
+        if [[ $phase == resume-track1-only ]]; then
+            touch "$root/track1-only.complete"
+            exit 0
+        fi
     else
         mkdir -p results
         mkdir "$root" "$BUILD_DIR"

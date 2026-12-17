@@ -135,6 +135,8 @@ def watch(root, once=False):
                     return 1
             else:
                 display.update(status[-1])
+                if suite == "track1" and (root / "track1-only.complete").exists():
+                    return 0
                 if suite == "overlap":
                     return int(any(line.startswith("Failed ") for line in status))
         if once:

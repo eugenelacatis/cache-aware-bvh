@@ -158,7 +158,7 @@ The launcher prints live progress, including the current scene, workload and pas
 
 To follow a run from another terminal, run `./scripts/benchmark_progress.py` from the repository root. It follows the latest timestamped profile and switches logs automatically as suites start. Use `--once` for a snapshot or pass a run directory to select a specific sweep. Ctrl+C in the separate viewer leaves the benchmark running.
 
-If a timestamped profile stops during Track 1 after tree construction, use `./scripts/profile_5070.sh --resume RUN_TAG` with the tag printed by the viewer. This backs up Track 1, checks the saved rows and input sizes, reuses completed timings and captures, then runs the remaining suites. Keep the original build and inputs in place. Resume requires a consistent checkpoint and does not cover later suites.
+If a timestamped profile stops during Track 1 after tree construction, use `./scripts/profile_5070.sh --resume RUN_TAG` with the tag printed by the viewer. This backs up Track 1, checks the saved rows and input sizes, reuses completed timings and captures, then runs the remaining suites. Keep the original build and inputs in place. Resume requires a consistent checkpoint and does not cover later suites. Append `--track1-only` to the resume command to finish through Bistro and stop before Track 2. The CSVs stay under `results/RUN_TAG/track1/`.
 
 The `status` file and per-suite logs record progress. On success, the `public/` folder contains portable measurements and `plots/README.md` links to Matplotlib figures. Review and stage those two folders and `comparison.png` separately from working files. Keep the new tag distinct from the existing timing-only data.
 

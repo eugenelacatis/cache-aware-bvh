@@ -39,3 +39,36 @@ def test_resume_preserves_unpaired_timing_and_rejects_partial_capture(tmp_path):
     save(tmp_path / "ncu_metrics.csv", metrics[:-1])
     with pytest.raises(ValueError, match="Partial Nsight"):
         checkpoint(tmp_path, tmp_path)
+
+
+def test_track1_only_stops_before_method_and_full_report(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    tag = "rtx5070-profiled-20261216-235540"
+    run = tmp_path / "results" / tag
+    (run / "track1").mkdir(parents=True)
+    (run / "status").write_text("Starting track1\n")
+    (run / "track1.log").write_text("previous log\n")
+    build = tmp_path / "build"
+    (build / tag / "bench_work").mkdir(parents=True)
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for name in ("profile_5070.sh", "run_5070_refresh.sh", "benchmark_progress.py", "ncu_metrics.py"):
+        shutil.copy(ROOT / "scripts" / name, scripts)
+    for name, body in {
+        "ncu": "echo dram__bytes_read.sum; echo dram__sectors_read.sum",
+        "nvidia-smi": "exit 0",
+        "restore_meshes.sh": "exit 0",
+        "run_benchmarks.sh": f'[[ $1 == {tag}/track1 && $2 == --resume ]]',
+    }.items():
+        path = scripts / name
+        path.write_text("#!/bin/bash\n" + body + "\n")
+        path.chmod(0o755)
+    monkeypatch.setenv("BUILD_DIR", str(build))
+    monkeypatch.setenv("PATH", str(scripts), prepend=":")
+    subprocess.run(["./scripts/profile_5070.sh", "--resume", tag, "--track1-only"],
+                   cwd=tmp_path, check=True)
+    assert (run / "status").read_text().splitlines() == ["Starting track1", "Starting track1", "Passed track1"]
+    assert (run / "track1-only.complete").exists()
+    assert (run / "track1.log").read_text() == "previous log\n"

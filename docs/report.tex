@@ -284,11 +284,20 @@ A natural concern when shrinking a BVH by 42.8\% to 46.3\% is whether quantizati
 
 Because triangle geometry stays exact, every ray hits at the same distance as with the stock tree. Against the uncompressed CPU tree, each GPU layout returned a different closest triangle on 0 Dragon, 33 Sponza and 17 Bistro rays out of 172,800 camera rays and 32,768 bounce rays per scene. In every such case both triangles hit at the same FP32 depth, and the stock GPU layout had the same counts. Our CPU/GPU \texttt{--verify} check reported 0 mismatches across all tested arms, and side-by-side renders with a $10\times$ amplified pixel-difference map confirm 0 mismatched pixels and infinite PSNR (also inspectable via the interactive before/after slider at \url{https://cache-aware-bvh.vercel.app}).
 
+Figure~\ref{fig:memory-per-pixel} shows where the savings fall in the image. For each pixel, \texttt{bvhrender --mode sectors} counts the 32-byte sectors that the pixel's ray requests from the tree, before any caching, so these counts are not the DRAM bytes in Table~\ref{tab:track2-2070s}. On the Sponza view, the mean drops from 2,983 to 1,554 bytes per pixel (47.9\%). The cut covers the whole frame, and the floor clutter and vaulted ceiling, which cost the most under the stock tree, lose the most bytes.
+
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=0.85\linewidth]{plots/plot5_visual_quality_comparison.png}
 \caption{Stock \texttt{msah4} vs.\ compact nodes with \texttt{sibling\_prepared} leaves on Dragon, Sponza and Bistro at $1920\times1080$, with the same camera rays in each pair. The $10\times$ difference images are black: 0 of 6,220,800 pixels differ, and PSNR is infinite.}
 \label{fig:visual-quality}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\linewidth]{plots/plot7_memory_per_pixel.png}
+\caption{Tree bytes requested per pixel on the Sponza interior view at $1920\times1080$: stock \texttt{msah4} (left) and compact nodes with \texttt{sibling\_prepared} leaves (right), on one color scale. Counts are 32-byte sectors requested before caching, not measured DRAM traffic. Both trees render identical pixels (Figure~\ref{fig:visual-quality}).}
+\label{fig:memory-per-pixel}
 \end{figure}
 
 \section{Scaling Across NVIDIA GPU Generations (500 to 5000 Series)}

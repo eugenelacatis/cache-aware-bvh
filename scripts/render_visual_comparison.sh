@@ -9,6 +9,7 @@ MESH_DIR="${MESH_DIR:-${ROOT_DIR}/meshes}"
 WIDTH="${WIDTH:-1920}"
 HEIGHT="${HEIGHT:-1080}"
 OUT_FIG="${OUT_FIG:-${ROOT_DIR}/docs/plots/plot5_visual_quality_comparison.png}"
+HEAT_FIG="${HEAT_FIG:-${ROOT_DIR}/docs/plots/plot7_memory_per_pixel.png}"
 WEB_DIR="${WEB_DIR:-${ROOT_DIR}/web/public/comparisons}"
 
 for bin in bvhbuild bvhrender; do
@@ -77,21 +78,41 @@ elif [[ ! -f "${MESH_DIR}/bistro.obj" ]]; then
     exit 1
 fi
 
+# Sector heatmaps for the website's memory view, drawn with the same camera as each website render.
+HEAT=()
+render_heat() {
+    local label="$1" tree="$2"
+    shift 2
+    local prefix="${WORK_DIR}/${label,,}_sectors"
+    local layout
+    for layout in stock prepared; do
+        "${BUILD_DIR}/bvhrender" "${tree}" "${prefix}_${layout}.ppm" --mode sectors \
+            --width "${WIDTH}" --height "${HEIGHT}" --layout "${layout}" --stats "${prefix}_${layout}.json" "$@"
+    done
+    HEAT+=(--heat "${label}:${prefix}_stock.ppm:${prefix}_prepared.ppm")
+}
+
 render_scene dragon dragon
+# The dragon covers a small part of the frame, so a lower color scale keeps it readable.
+render_heat Dragon "${WORK_DIR}/dragon_msah4.bvh" --scale-max 128
 render_scene sponza sponza --interior
+render_heat Sponza "${WORK_DIR}/sponza_msah4.bvh" --interior
 WEB_PAIRS=("${PAIRS[@]}")
 render_scene bistro "${bistro}" --orbit 270 32
 
 # The website shows Bistro from street level so its fine geometry is visible; the figure keeps the overview.
 street="${WORK_DIR}/bistro_street"
+street_camera=(--eye 0.256 0.2 0.452 --target 0.742 0.235 0.666)
 for layout in stock prepared; do
     "${BUILD_DIR}/bvhrender" "${WORK_DIR}/${bistro}_msah4.bvh" "${street}_${layout}.ppm" \
         --width "${WIDTH}" --height "${HEIGHT}" --layout "${layout}" --stats "${street}_${layout}.json" \
-        --eye 0.256 0.2 0.452 --target 0.742 0.235 0.666
+        "${street_camera[@]}"
 done
 WEB_PAIRS+=(--pair "Bistro:${street}_stock.ppm:${street}_prepared.ppm")
+render_heat Bistro "${WORK_DIR}/${bistro}_msah4.bvh" "${street_camera[@]}"
 
 python3 "${ROOT_DIR}/tools/compare_renders.py" \
     "${PAIRS[@]}" --render-stats --out "${OUT_FIG}" --require-lossless
 python3 "${ROOT_DIR}/tools/compare_renders.py" \
-    "${WEB_PAIRS[@]}" --render-stats --out "${WORK_DIR}/web_comparison.png" --web-dir "${WEB_DIR}" --require-lossless
+    "${WEB_PAIRS[@]}" "${HEAT[@]}" --render-stats --out "${WORK_DIR}/web_comparison.png" --web-dir "${WEB_DIR}" \
+    --heat-figure "Sponza:${HEAT_FIG}" --require-lossless

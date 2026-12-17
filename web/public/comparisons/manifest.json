@@ -16,7 +16,12 @@
     "diff_gain": 10,
     "stock_image": "dragon_stock.png",
     "compact_image": "dragon_compact.png",
-    "diff_image": "dragon_diff10x.png"
+    "diff_image": "dragon_diff10x.png",
+    "stock_sectors_per_pixel": 12.12,
+    "compact_sectors_per_pixel": 6.31,
+    "sectors_scale_max": 128,
+    "stock_sectors_image": "dragon_stock_sectors.png",
+    "compact_sectors_image": "dragon_compact_sectors.png"
   },
   {
     "label": "Sponza",
@@ -35,7 +40,12 @@
     "diff_gain": 10,
     "stock_image": "sponza_stock.png",
     "compact_image": "sponza_compact.png",
-    "diff_image": "sponza_diff10x.png"
+    "diff_image": "sponza_diff10x.png",
+    "stock_sectors_per_pixel": 93.21,
+    "compact_sectors_per_pixel": 48.57,
+    "sectors_scale_max": 256,
+    "stock_sectors_image": "sponza_stock_sectors.png",
+    "compact_sectors_image": "sponza_compact_sectors.png"
   },
   {
     "label": "Bistro",
@@ -54,6 +64,11 @@
     "diff_gain": 10,
     "stock_image": "bistro_stock.png",
     "compact_image": "bistro_compact.png",
-    "diff_image": "bistro_diff10x.png"
+    "diff_image": "bistro_diff10x.png",
+    "stock_sectors_per_pixel": 156.57,
+    "compact_sectors_per_pixel": 81.35,
+    "sectors_scale_max": 256,
+    "stock_sectors_image": "bistro_stock_sectors.png",
+    "compact_sectors_image": "bistro_compact_sectors.png"
   }
 ]

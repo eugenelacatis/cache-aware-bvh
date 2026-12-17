@@ -173,8 +173,8 @@ Options parseOptions(int argc, char** argv) {
     if (options.cacheKiB && options.mode != Mode::CacheMisses) {
         throw std::invalid_argument("--cache-kib requires --mode cache-misses");
     }
-    if (options.layout != Layout::Stock && (options.mode == Mode::Sectors || options.mode == Mode::CacheMisses)) {
-        throw std::invalid_argument("--layout compact|sibling|prepared supports --mode shaded or --mode nodes");
+    if (options.layout != Layout::Stock && options.mode == Mode::CacheMisses) {
+        throw std::invalid_argument("--layout compact|sibling|prepared supports --mode shaded, nodes or sectors");
     }
     if (options.scaleMax == 0) options.scaleMax = defaultScale(options.mode);
     return options;
@@ -313,6 +313,24 @@ struct RenderProbe {
     }
 };
 
+// Counts the sectors a compact layout requests: two per 64-byte node, plus each
+// packed leaf's footprint, so stock and compact heatmaps share one scale.
+struct CompactRenderProbe {
+    const unsigned char* payload;
+    VertexPackingResult layout;
+    uint64_t nodes = 0;
+    uint64_t sectors = 0;
+
+    void node(uint32_t, int) {
+        ++nodes;
+        sectors += sizeof(CompactNode4) / kSectorBytes;
+    }
+    void leaf(uint32_t ref) {
+        visitPackedLeafSectors(payload, ref, layout, [&](uint32_t) { ++sectors; });
+    }
+    uint64_t value(Mode mode) const { return mode == Mode::Nodes ? nodes : sectors; }
+};
+
 struct RenderStats {
     std::size_t treeBytes = 0;
     uint64_t hits = 0;
@@ -368,7 +386,8 @@ RenderStats render(const TreeFile& tree, const Camera& camera, const Options& op
 
 template <class LeafRecord>
 RenderStats renderCompactLoop(const std::vector<CompactNode4>& encodedNodes, const std::vector<unsigned char>& packedLeaves,
-                              const TreeHeader& header, const std::vector<Triangle>& triangles, const Camera& camera,
+                              VertexPackingResult vertexLayout, const TreeHeader& header,
+                              const std::vector<Triangle>& triangles, const Camera& camera,
                               const Options& options, std::vector<Pixel>& pixels) {
     const bool shaded = options.mode == Mode::Shaded;
     const Vec3 light = unit(camera.forward * -0.75 + camera.right * -0.50 + camera.up * 0.65);
@@ -377,7 +396,7 @@ RenderStats renderCompactLoop(const std::vector<CompactNode4>& encodedNodes, con
     for (uint32_t y = 0; y < options.height; ++y) {
         for (uint32_t x = 0; x < options.width; ++x) {
             const Ray ray = camera.pixelRay(x, y, options);
-            RenderProbe probe{header, nullptr};
+            CompactRenderProbe probe{packedLeaves.data(), vertexLayout};
             LocalStack stack;
             const Hit hit = shaded
                 ? [&] {
@@ -454,14 +473,17 @@ RenderStats renderCompact4(const TreeFile& tree, const Camera& camera, const Opt
     if (vertexLayout == VertexPackingResult::SiblingDictionary) {
         if (options.layout == Layout::Prepared) {
             return renderCompactLoop<PreparedSiblingVertexTriangle>(
-                encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
+                encodedNodes, packedLeaves, vertexLayout, header, triangles, camera, options, pixels);
         }
-        return renderCompactLoop<SiblingVertexTriangle>(encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
+        return renderCompactLoop<SiblingVertexTriangle>(
+            encodedNodes, packedLeaves, vertexLayout, header, triangles, camera, options, pixels);
     }
     if (vertexLayout == VertexPackingResult::Dictionary) {
-        return renderCompactLoop<VertexDictionaryTriangle>(encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
+        return renderCompactLoop<VertexDictionaryTriangle>(
+            encodedNodes, packedLeaves, vertexLayout, header, triangles, camera, options, pixels);
     }
-    return renderCompactLoop<DenseTriangle>(encodedNodes, packedLeaves, header, triangles, camera, options, pixels);
+    return renderCompactLoop<DenseTriangle>(
+        encodedNodes, packedLeaves, vertexLayout, header, triangles, camera, options, pixels);
 }
 
 void writePpm(const char* path, const Options& options, const std::vector<Pixel>& pixels) {
@@ -550,7 +572,11 @@ int main(int argc, char** argv) {
         writePpm(argv[2], options, pixels);
         if (options.statsPath) {
             std::ofstream out(*options.statsPath);
-            out << "{\"hits\": " << stats.hits << ", \"tree_bytes\": " << stats.treeBytes << "}\n";
+            out << "{\"hits\": " << stats.hits << ", \"tree_bytes\": " << stats.treeBytes;
+            if (options.mode != Mode::Shaded) {
+                out << ", \"total\": " << stats.total << ", \"scale_max\": " << options.scaleMax;
+            }
+            out << "}\n";
             out.close();
             if (!out) throw std::runtime_error("cannot write " + *options.statsPath);
         }

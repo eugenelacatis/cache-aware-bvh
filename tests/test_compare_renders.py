@@ -145,14 +145,18 @@ def test_render_script_prepared_layout_and_bistro_selection(tmp_path, mesh):
 
     web = tmp_path / "web"
     env = dict(os.environ, MESH_DIR=str(tmp_path), WEB_DIR=str(web), OUT_FIG=str(tmp_path / "figure.png"),
-               WIDTH="96", HEIGHT="54")
+               HEAT_FIG=str(tmp_path / "heat.png"), WIDTH="96", HEIGHT="54")
     subprocess.run([root / "scripts/render_visual_comparison.sh", tmp_path], env=env, check=True)
     entries = json.loads((web / "manifest.json").read_text())
     assert [e["slug"] for e in entries] == ["dragon", "sponza", "bistro"]
+    assert (tmp_path / "heat.png").is_file()
     for e in entries:
         assert e["hit_pixels"] > 0 and e["stock_bytes"] > e["compact_bytes"] > 0
         assert e["mismatched_pixels"] == 0 and e["psnr_db"] is None
         assert (web / e["stock_image"]).read_bytes() == (web / e["compact_image"]).read_bytes()
+        assert 0 < e["compact_sectors_per_pixel"] < e["stock_sectors_per_pixel"]
+        assert e["sectors_scale_max"] == (128 if e["slug"] == "dragon" else 256)
+        assert (web / e["stock_sectors_image"]).is_file() and (web / e["compact_sectors_image"]).is_file()
 
 
 def test_bvhrender_places_camera_from_scene_fractions(tmp_path):
@@ -183,3 +187,30 @@ def test_bvhrender_places_camera_from_scene_fractions(tmp_path):
                            (["--eye", "0", "x", "0", "--target", "1", "1", "1"], "three finite numbers")]:
         result = subprocess.run(base + extra, capture_output=True, text=True)
         assert result.returncode != 0 and message in result.stderr
+
+
+def test_heat_pairs_need_web_dir_matching_label_and_hits(tmp_path):
+    def image(name, hits, total=100):
+        path = tmp_path / f"{name}.ppm"
+        write_p6(path, np.zeros((2, 2, 3), dtype=np.uint8))
+        path.with_suffix(".json").write_text(
+            json.dumps({"tree_bytes": 256, "hits": hits, "total": total, "scale_max": 256}))
+        return str(path)
+
+    pair = ["--pair", f"View:{image('s', 4)}:{image('c', 4)}", "--render-stats", "--out", str(tmp_path / "out.png")]
+    web = ["--web-dir", str(tmp_path / "web")]
+    with pytest.raises(SystemExit):
+        run_cli(pair + ["--heat", f"View:{image('hs', 4)}:{image('hc', 4)}"])
+    with pytest.raises(ValueError, match="same pixels"):
+        run_cli(pair + web + ["--heat", f"View:{image('hs', 4)}:{image('hc', 3)}"])
+    with pytest.raises(ValueError, match="no matching --pair"):
+        run_cli(pair + web + ["--heat", f"Other:{image('hs', 4)}:{image('hc', 4)}"])
+    with pytest.raises(ValueError, match="--heat-figure needs"):
+        run_cli(pair + web + ["--heat", f"View:{image('hs', 4)}:{image('hc', 4)}", "--heat-figure", "Other:x.png"])
+    figure = tmp_path / "heat.png"
+    assert run_cli(pair + web + ["--heat", f"View:{image('hs', 4, 800)}:{image('hc', 4, 400)}",
+                                 "--heat-figure", f"View:{figure}"]) == 0
+    assert figure.is_file()
+    entry = json.loads((tmp_path / "web" / "manifest.json").read_text())[0]
+    assert (entry["stock_sectors_per_pixel"], entry["compact_sectors_per_pixel"]) == (200, 100)
+    assert (tmp_path / "web" / entry["compact_sectors_image"]).is_file()

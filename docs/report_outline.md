@@ -99,6 +99,7 @@ Data sources:
 
 - CompactNode4 rounds child-box bounds outward (floor for lower bounds, ceil for upper bounds), so it never clips a triangle. SiblingVertexTriangle keeps every vertex in full fp32.
 - PR #22 adds `docs/plots/plot5_visual_quality_comparison.png`: Dragon, Sponza and Bistro at 1920x1080, 6,220,800 pixels in total, 0 different, infinite PSNR. Bistro uses an exterior camera (`--orbit 270 32`).
+- Memory per pixel (#28): `docs/plots/plot7_memory_per_pixel.png` shows the tree bytes each Sponza pixel's ray requests, counted in 32-byte sectors before caching. The mean drops from 2,983 to 1,554 bytes per pixel (47.9%). These are requested bytes, not the DRAM bytes Nsight measures.
 - Triangle IDs are not always identical. PR #22 checked 172,800 camera rays and 32,768 bounce rays per scene against the uncompressed CPU tree. Every GPU layout, stock included, returned a different triangle ID on 0 Dragon rays, 33 Sponza rays and 17 Bistro rays. In each case both triangles hit at the same FP32 depth, and the rendered images still matched CPU Stock byte for byte (`docs/plots/compression_study.md`, Correctness section).
 - Storage saved at each stage (PR #22): compact nodes alone 12.9% to 13.8%, plus dense grouped leaves 27.0% to 28.8%, plus shared fp32 vertices 42.8% to 46.3%.
 - BVH sizes, stock to compact:

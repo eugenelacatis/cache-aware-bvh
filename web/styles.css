@@ -326,6 +326,11 @@ code {
   color: var(--accent-ink);
 }
 
+.segmented button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 /* Figure 1: Clip & Canvas Stage */
 .plate-frame {
   margin: 0;
@@ -569,10 +574,6 @@ code {
   clip-path: inset(0 50% 0 0);
 }
 
-.diff-layer {
-  z-index: 4;
-}
-
 .slider-handle {
   position: absolute;
   top: 0;
@@ -707,6 +708,93 @@ code {
 
 .ledger-row strong.pass {
   color: var(--pass);
+}
+
+.ledger-bars {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.ledger-bars h4 {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.ledger-bar {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 84px;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+
+.ledger-bar + .ledger-bar {
+  margin-top: 6px;
+}
+
+.ledger-bar span {
+  color: var(--ink-secondary);
+}
+
+.ledger-track {
+  height: 10px;
+  background: var(--track);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.ledger-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--bar-base);
+}
+
+.ledger-bar.compact .ledger-fill {
+  background: var(--accent);
+}
+
+.ledger-bar strong {
+  text-align: right;
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-bar.compact strong {
+  color: var(--accent);
+}
+
+.memory-legend {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 14px;
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+}
+
+/* Same stops as heatColor() in src/tools/bvhrender_main.cpp. */
+.legend-ramp {
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #0c121c, #382b6f 25%, #903376 50%, #e06447 75%, #ffe68b);
+}
+
+.legend-ticks {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-ticks span:nth-child(2) {
+  text-align: center;
+}
+
+.legend-ticks span:nth-child(3) {
+  text-align: right;
 }
 
 .ledger-note {
@@ -864,6 +952,14 @@ code {
     min-height: 38px;
     padding: 0 10px;
     font-size: 0.8rem;
+  }
+
+  .memory-legend {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .legend-ticks {
+    grid-column: 1;
   }
 }
 

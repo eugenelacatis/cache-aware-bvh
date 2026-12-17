@@ -2,7 +2,9 @@
 
 This run used [fa24b76](https://github.com/eugenelacatis/cache-aware-bvh/commit/fa24b767df05737c934756d0f36d1e591917a956)
 to match the [RTX 2070 Super measurements](../rtx2070s_v2/) before the ray-box change in #22.
-The [previous #38 run](../rtx5070_pr38/) used the newer traversal code.
+For links from the published benchmark refresh and its figures, use the
+[original #38 archive](../rtx5070_pr38/). That run used the newer traversal code
+and recorded 17.1071 ms for Bistro MSAH4 bounce rays. This matched run recorded 17.4365 ms.
 
 - Hardware and software were an RTX 5070 with 48 MiB L2 and 64 B maximum L2 fetch
   granularity, driver 620.73.04, CUDA 13.4.92 and Nsight Compute 2026.3.1.

@@ -142,7 +142,9 @@ Run `python3 scripts/analyze_compression.py` to regenerate the [layout chart](do
 
 ## RTX 5070 benchmark refresh
 
-The [RTX 5070 report](docs/plots/refresh5070/README.md) uses the [December 16 Track 1 profiles](docs/data/rtx5070_v2/) for all 384 timings and Nsight captures, including 48 Bistro cases. The [earlier timing archive](results/rtx5070-refresh/) supplies the remaining suites. Run `python3 scripts/report_5070_refresh.py` and `python3 tools/plot_deck.py --track1` with NumPy and Matplotlib to reproduce the [DRAM heatmap](docs/plots/refresh5070/track1_dram.png) and [cross-GPU figure](docs/plots/plot1_l2_regime_2070s_vs_5070.png) without GPU access. The `results/` directory is tracked. Use a separate run tag and stage the portable outputs explicitly.
+For comparisons with the RTX 2070 Super on the same code revision (`fa24b76`), use the [matched Track 1 profiles](docs/data/rtx5070_v2/) and [Bistro Track 2 measurements](docs/data/rtx5070-bistro/).
+
+The [published RTX 5070 refresh](docs/plots/refresh5070/README.md) uses the [original Track 1 profiles from PR #38](docs/data/rtx5070_pr38/) for all 384 timings and Nsight captures, including 48 Bistro cases. The [earlier timing archive](results/rtx5070-refresh/) supplies the remaining suites. Run `python3 scripts/report_5070_refresh.py` and `python3 tools/plot_deck.py --track1` with NumPy and Matplotlib to reproduce the [DRAM heatmap](docs/plots/refresh5070/track1_dram.png) and [cross-GPU figure](docs/plots/plot1_l2_regime_2070s_vs_5070.png) without GPU access. The `results/` directory is tracked. Use a separate run tag and stage the portable outputs explicitly.
 
 For a new run, use a unique tag such as `sweep1`. These commands assume a Release build in `build-rtx5070` with CUDA architecture 120. The default runner uses CUDA events and omits Nsight. Set `RUN_NCU=1` on a counter-enabled machine to collect the separate profiles with a new tag.
 

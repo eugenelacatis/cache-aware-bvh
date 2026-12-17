@@ -15,6 +15,15 @@ def test_track1_coverage():
     assert sum(scene == "bistro" for scene, _, _ in timings) == 48
 
 
+def test_published_refresh_uses_original_bistro_baseline():
+    # The matched fa24b76 run has the same tree, but different timings and counters.
+    timings = report.track1_timings(report.TRACK1_5070)
+    baseline, counters = plot_deck.load_baseline(plot_deck.TRACK1_5070)
+    assert timings["bistro", "msah4", ("bounce", "closest")] == 17.107098
+    assert baseline["bistro", "msah4"]["ms"] == 17.107098
+    assert counters["bistro", "msah4", "dram__bytes_read.sum"] == 881_530_368
+
+
 @pytest.mark.parametrize("field,value", [
     ("mean_ms", "nan"), ("mean_ms", "0"), ("mismatches", "1"),
     ("tree_bytes", "0"), ("rays", "12"), ("gpu_name", "other"),

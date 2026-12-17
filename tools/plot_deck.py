@@ -144,7 +144,8 @@ def load_ablation(gpu_dir: Path):
 
 
 TRACK1_2070 = ROOT / "docs/data/rtx2070s_v2"
-TRACK1_5070 = ROOT / "docs/data/rtx5070_v2"
+# Figure 1 and the published refresh predate the matched fa24b76 rerun in rtx5070_v2.
+TRACK1_5070 = ROOT / "docs/data/rtx5070_pr38"
 SCENE_LABELS = {"t8_small": "T8 small", "t8_large": "T8 large", "sponza": "Sponza",
                 "dragon": "Dragon", "sponza_2x2x1": "Sponza 2×2×1", "bistro": "Bistro",
                 "sponza_large": "Sponza 3×3×2", "dragon_2x2x2": "Dragon 2×2×2"}

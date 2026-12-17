@@ -23,6 +23,7 @@ from study_compression import write_rows
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import analyze_5070_study as sizes
+from plot_deck import TRACK1_5070
 
 SCENES = ("t8_small", "t8_large", "dragon", "dragon_2x2x2", "sponza",
           "sponza_2x2x1", "sponza_large", "bistro")
@@ -447,4 +448,4 @@ if __name__ == "__main__":
         archive(args.archive, args.data)
     # The published refresh combines a later Track 1 profile with the earlier timing suites.
     published = not args.archive and args.data.resolve() == ROOT / "results/rtx5070-refresh"
-    report(args.data, args.out, ROOT / "docs/data/rtx5070_v2" if published else None)
+    report(args.data, args.out, TRACK1_5070 if published else None)

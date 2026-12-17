@@ -745,7 +745,7 @@ def main():
     parser.add_argument("--leaf-cap", nargs="+", type=int, choices=(4, 8), default=(4, 8))
     parser.add_argument("--tau", nargs="+", choices=TAUS, default=TAUS)
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--profile-rounds", type=int)
+    parser.add_argument("--profile-rounds", type=int, help="Set to 0 for CUDA timings without Nsight")
     parser.add_argument("--rays", type=int, default=1_000_000)
     parser.add_argument("--training-seed", type=int, default=104729)
     parser.add_argument("--reuse-ray-count", type=int,
@@ -779,8 +779,8 @@ def main():
         parser.error("use a positive refinement ray count")
     if args.profile_rounds is None:
         args.profile_rounds = args.rounds
-    if not 1 <= args.profile_rounds <= args.rounds:
-        parser.error("profile rounds must be between one and the number of timing rounds")
+    if not 0 <= args.profile_rounds <= args.rounds:
+        parser.error("profile rounds must be between zero and the number of timing rounds")
     args.variants = list(variants(args.leaf_cap, args.tau, args.compact))
     args.regroup_starts = {}
     frozen_regroup = False
@@ -895,11 +895,15 @@ def main():
     gpu = run("nvidia-smi", "--query-gpu=name,driver_version,clocks.sm,clocks.mem", "--format=csv")
     if "RTX 5070," not in gpu:
         parser.error(f"expected an RTX 5070, got {gpu.strip()}")
-    available = run("ncu", "--query-metrics", "--devices", "0", "--query-metrics-mode", "all")
-    available_lines = available.splitlines()
-    metric = select_metrics(available_lines)[0]
-    supported = {parts[0] for line in available_lines if (parts := line.split())}
-    metrics = (metric, *(item for item in DIAGNOSTIC_METRICS if args.diagnostics and item in supported))
+    metric, metrics = None, ()
+    if args.diagnostics and not args.profile_rounds:
+        parser.error("--diagnostics requires profiling rounds")
+    if args.profile_rounds:
+        available = run("ncu", "--query-metrics", "--devices", "0", "--query-metrics-mode", "all")
+        available_lines = available.splitlines()
+        metric = select_metrics(available_lines)[0]
+        supported = {parts[0] for line in available_lines if (parts := line.split())}
+        metrics = (metric, *(item for item in DIAGNOSTIC_METRICS if args.diagnostics and item in supported))
     (args.output / "run.json").write_text(json.dumps({
         "gpu": gpu.strip(), "metric": metric, "normalized_metric": ALIASES.get(metric, metric),
         "profiling_metrics": metrics, "ray_kind": args.ray_kind, "record_clocks": args.record_clocks,

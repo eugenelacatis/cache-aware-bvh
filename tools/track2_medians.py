@@ -14,8 +14,12 @@ import argparse
 from pathlib import Path
 from statistics import median
 
-import plot_deck
-from track2 import COMPACT, DIRECT, MEM4, PREP, STOCK
+if __package__:
+    from . import plot_deck
+    from .track2 import COMPACT, DIRECT, MEM4, PREP, STOCK
+else:
+    import plot_deck
+    from track2 import COMPACT, DIRECT, MEM4, PREP, STOCK
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "docs" / "data" / "rtx2070s_v2"

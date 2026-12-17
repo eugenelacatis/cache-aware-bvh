@@ -13,8 +13,8 @@ case "${1:-}" in
         scenes="sponza sponza_2x1x1 sponza_3x1x1 sponza_2x2x1"
         scenes+=" dragon dragon_2x1x1 dragon_2x2x1 dragon_3x2x1 dragon_3x2x2 ${heavy}"
         case "${RUN_NCU:-1}" in
-            0) tag=rtx5070-study/timing ;;
-            1) tag=rtx5070-study/profiled ;;
+            0) tag=${STUDY_TAG:-rtx5070-study}/timing ;;
+            1) tag=${STUDY_TAG:-rtx5070-study}/profiled ;;
             *) echo "RUN_NCU must be 0 or 1" >&2; exit 1 ;;
         esac
         ;;
@@ -22,14 +22,14 @@ case "${1:-}" in
         export PAIR_ONLY=0 RUN_NCU=0
         count=3
         scenes="${heavy}"
-        tag=rtx5070-study/siblings
+        tag=${STUDY_TAG:-rtx5070-study}/siblings
         ;;
     *) echo "Usage: $0 [--siblings]" >&2; exit 1 ;;
 esac
 
 # Serialize both modes on this GPU and keep the original #14 results separate.
 mkdir -p "${ROOT}/results/${tag}"
-exec 8<"${ROOT}/results/rtx5070-study"
+exec 8<"${ROOT}/results"
 flock 8
 out="${ROOT}/results/${tag}"
 rm -f "${out}/complete"

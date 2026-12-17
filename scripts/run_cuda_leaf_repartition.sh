@@ -34,6 +34,8 @@ joint_node_reuse=${CUDA_LEAF_JOINT_NODE_REUSE_GROUPS:-$placement_reuse}
 score_neighbors=${CUDA_LEAF_SCORE_NEIGHBORS:-false}
 indexed_neighbor_min_visits=${CUDA_LEAF_INDEXED_NEIGHBOR_MIN_VISITS:-2}
 indexed_neighbor_group_warps=${CUDA_LEAF_INDEXED_NEIGHBOR_GROUP_WARPS:-1}
+run_ncu=${RUN_NCU:-1}
+[[ $run_ncu == 0 || $run_ncu == 1 ]] || { echo "RUN_NCU must be 0 or 1" >&2; exit 2; }
 profile_mode=${CUDA_LEAF_PROFILE_MODE:-kernel}
 profile_launches=${CUDA_LEAF_PROFILE_LAUNCHES:-1}
 layout_first=false
@@ -101,9 +103,12 @@ esac
 [[ $reuse =~ ^[1-9][0-9]*$ ]]
 cd "$(dirname "$0")/.."
 reference=${CUDA_LEAF_REFERENCE:-results/rtx5070-bvh4-leaf-sector-4096}
+if [[ -z ${CUDA_LEAF_REFERENCE:-} && ! -d $reference ]]; then
+    reference="$build/calibration/rtx5070-bvh4-leaf-sector-4096"
+fi
 trace_bin=build/bvh4-spill-refine
 tracer="$trace_bin/bvhtrace"
-if [[ $persist_kib != 0 || $profile_mode == range ]]; then tracer="$build/bvhtrace"; fi
+if [[ $persist_kib != 0 || $profile_mode == range || $run_ncu == 0 || ${CUDA_LEAF_CURRENT_TRACER:-0} == 1 ]]; then tracer="$build/bvhtrace"; fi
 if [[ -n $vertex_tracer ]]; then
     [[ $vertex_window_kib =~ ^[1-9][0-9]*$ ]]
     vertex_tracer=$(realpath "$vertex_tracer")
@@ -242,6 +247,11 @@ if [[ $gpu != 'NVIDIA GeForce RTX 5070,'* ]]; then
 fi
 export CUDA_VISIBLE_DEVICES=0
 check_digest "$trace_bin/bvhtrace" "$(jq -r .bvhtrace_sha256 "$reference/run.json")"
+if [[ $run_ncu == 0 ]]; then
+    metric=""
+    profile_mode=disabled
+    profile_launches=0
+fi
 mkdir -p "$work"
 mkdir "$out"
 jq -n \
@@ -480,6 +490,10 @@ PY
         for (( i=0; i<${#arms[@]}; ++i )); do
             arm=${arms[(scene_index + 2*round + ${#arms[@]} - i) % ${#arms[@]}]}
             trace_flags_for "$arm"
+            if [[ $run_ncu == 0 ]]; then
+                printf '%s,%s,%s,,%s,%s,\n' "$scene" "$round" "$arm" "${times[$arm]}" "${order[$arm]}" >>"$out/matched.csv"
+                continue
+            fi
             ncu "${ncu_flags[@]}" "$tracer" "$job/$arm.bvh" "$rays" "${trace_flags[@]}" "${profile_flags[@]}" \
                 >"$job/$arm-ncu-$round.log" 2>&1
             samples=$(awk -F '","' -v metric="$metric" -v expected="$profile_rows" \

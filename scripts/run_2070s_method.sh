@@ -14,6 +14,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-${ROOT_DIR}/build}"
+BISTRO_OBJ="${ROOT_DIR}/meshes/bistro_exterior.obj"
+if [[ ! -f "${BISTRO_OBJ}" ]]; then
+    BISTRO_OBJ="${ROOT_DIR}/meshes/bistro.obj"
+fi
 RAY_COUNT="${RAY_COUNT:-1000000}"
 VERIFY_RAYS="${VERIFY_RAYS:-32768}"
 RUN_NCU="${RUN_NCU:-1}"
@@ -22,7 +26,7 @@ HEAVY_5070="${HEAVY_5070:-0}"
 if [[ "${HEAVY_5070}" == "1" ]]; then
     GPU_TAG="${1:-rtx5070}"
     DEFAULT_SCENES="dragon sponza sponza_2x2x1 dragon_2x2x2 sponza_4x4x2 dragon_3x3x2"
-    if [[ -f "${ROOT_DIR}/meshes/bistro.obj" ]]; then
+    if [[ -f "${BISTRO_OBJ}" ]]; then
         DEFAULT_SCENES+=" bistro"
     fi
 else
@@ -137,7 +141,7 @@ run_scene() {
             grid_flags=(--grid "${scene#sponza_}")
             ;;
         bistro)
-            mesh="${ROOT_DIR}/meshes/bistro.obj"
+            mesh="${BISTRO_OBJ}"
             ;;
         *)
             echo "error: unknown scene '${scene}'" >&2

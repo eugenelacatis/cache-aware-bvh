@@ -41,7 +41,7 @@ cmake --build build -j
 
 Run `./scripts/run_tests.sh` to see the CTest and pytest results together in the terminal. The Python reader tests need NumPy and the binaries from the CMake build. Set `BUILD_DIR` to use a different build directory.
 
-Keep local mesh inputs in the Git-ignored `meshes/` directory. For the Stanford Dragon, convert `dragon_vrip.ply` from the reconstruction archive to a triangulated `meshes/dragon.obj`. [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/)
+Run `./scripts/restore_meshes.sh` to unpack the three [benchmark inputs](data/meshes/) into `meshes/` and check their SHA-256 hashes. The script preserves existing OBJ files and reports any differences. For the Stanford Dragon, convert `dragon_vrip.ply` from the reconstruction archive to a triangulated `meshes/dragon.obj`. [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/)
 
 Build a 2-wide SAH tree from the OBJ, generate rays, and compare CPU traversal with brute force on the GPU:
 
@@ -132,6 +132,36 @@ The [matched experiment](docs/plots/compression_study.md) compares SAH4, MSAH4 a
 
 Run `python3 scripts/analyze_compression.py` to regenerate the [layout chart](docs/plots/compression_tradeoffs.png), [collapse chart](docs/plots/compression_collapse.png) and [paired results](docs/plots/compression_summary.csv) from archived data.
 
+## RTX 5070 benchmark refresh
+
+The [RTX 5070 report](docs/plots/refresh5070/README.md) uses the [December 16 Track 1 profiles](docs/data/rtx5070_v2/) for all 384 timings and Nsight captures, including 48 Bistro cases. The [earlier timing archive](results/rtx5070-refresh/) supplies the remaining suites. Run `python3 scripts/report_5070_refresh.py` and `python3 tools/plot_deck.py --track1` with NumPy and Matplotlib to reproduce the [DRAM heatmap](docs/plots/refresh5070/track1_dram.png) and [cross-GPU figure](docs/plots/plot1_l2_regime_2070s_vs_5070.png) without GPU access. The `results/` directory is tracked. Use a separate run tag and stage the portable outputs explicitly.
+
+For a new run, use a unique tag such as `sweep1`. These commands assume a Release build in `build-rtx5070` with CUDA architecture 120. The default runner uses CUDA events and omits Nsight. Set `RUN_NCU=1` on a counter-enabled machine to collect the separate profiles with a new tag.
+
+```sh
+./scripts/restore_meshes.sh
+cmake --build build-rtx5070 -j 6
+BUILD_DIR=build-rtx5070 ./scripts/run_tests.sh
+./scripts/run_5070_refresh.sh sweep1 core
+```
+
+The core run covers Track 1, the heavy method comparison, the size sweep, sibling repeats and the compression study. The experiments phase adds the full-resolution image checks, matched BVH4, CUDA leaf repartitioning and all four triangle-grouping experiments. The latter experiments require local calibration artifacts. The grouping runner verifies the archived ray and tree hashes in `rtx5070-bvh4-grouped-tau-confirm-105269` and `rtx5070-bvh4-treelet-regroup-calibration`. Repartitioning also requires `rtx5070-bvh4-leaf-sector-4096`, its original toolchain under `build/bvh4-spill-refine`, and jq. The runners look for those archive directories under `results/` first and then `build-rtx5070/calibration/`. Keep their original work trees available. A fresh checkout can reproduce the figures and run the core suites from the included mesh archives.
+
+```sh
+./scripts/run_5070_refresh.sh sweep1 experiments
+python3 scripts/report_5070_refresh.py --archive results/sweep1 --data results/sweep1/public --out results/sweep1/plots
+```
+
+For the complete profiled rerun on this workstation, run `./scripts/profile_5070.sh` in a terminal. It checks the required inputs and counter access, builds the binaries, runs both test suites and collects fresh timings and Nsight captures in `results/rtx5070-profiled-<UTC timestamp>/`. When the driver restricts counters, the script requests sudo for Nsight and its profiling targets only. Keep the terminal open for authentication prompts. The three extra sibling passes intentionally measure time only.
+
+The launcher prints live progress, including the current scene, workload and pass when available. Track 1 reports completed timings and Nsight captures separately. During long operations the launcher reports how long the displayed step has been unchanged. The full output still goes to the per-suite logs.
+
+To follow a run from another terminal, run `./scripts/benchmark_progress.py` from the repository root. It follows the latest timestamped profile and switches logs automatically as suites start. Use `--once` for a snapshot or pass a run directory to select a specific sweep. Ctrl+C in the separate viewer leaves the benchmark running.
+
+If a timestamped profile stops during Track 1 after tree construction, use `./scripts/profile_5070.sh --resume RUN_TAG` with the tag printed by the viewer. This backs up Track 1, checks the saved rows and input sizes, reuses completed timings and captures, then runs the remaining suites. Keep the original build and inputs in place. Resume requires a consistent checkpoint and does not cover later suites. Append `--track1-only` to the resume command to finish through Bistro and stop before Track 2. The CSVs stay under `results/RUN_TAG/track1/`.
+
+The `status` file and per-suite logs record progress. On success, the `public/` folder contains portable measurements and `plots/README.md` links to Matplotlib figures. Review and stage those two folders and `comparison.png` separately from working files. Keep the new tag distinct from the existing timing-only data.
+
 ## Profiling
 
 Run the full matrix (`sah2`, `sah4`, `msah4`, and `mem4` tau sweep across scenes and ray types) with `./scripts/run_benchmarks.sh`. To profile one tree directly with Nsight Compute and a warm L2 cache (skipping the warm-up launch):
@@ -167,7 +197,7 @@ python3 tools/plot_deck.py --matched-pressure
 
 The RTX 5070 launcher prefers `build-rtx5070/` when it contains `bvhtrace`, falls back to `build/`, and accepts a `BUILD_DIR` override. On Linux systems that restrict GPU counters to administrators, run `NCU_SUDO=1 ./scripts/run_5070_method.sh`. Only Nsight Compute and its profiling targets run through `sudo`.
 
-The heavy tier runs all five layouts on Dragon 2×2×2 and Sponza 4×4×2. Dragon 3×3×2 uses stock and compact grouped because sibling offsets address at most 256 MiB. The runner also covers the three smaller scenes and includes Bistro when `meshes/bistro.obj` exists. Each layout gets a separate 32,768-ray CPU check before the 1M-ray timing and profiling passes.
+The heavy tier runs all five layouts on Dragon 2×2×2 and Sponza 4×4×2. Dragon 3×3×2 uses stock and compact grouped because sibling offsets address at most 256 MiB. The runner also covers the three smaller scenes and includes Bistro when `meshes/bistro_exterior.obj` or `meshes/bistro.obj` exists. Both tracks prefer the exterior filename. Each layout gets a separate 32,768-ray CPU check before the 1M-ray timing and profiling passes.
 
 The runner writes `harsha_method_{timing,ncu}.csv` in `results/rtx5070/`. The plot command writes a Markdown table and PNG to `docs/plots/`. When the RTX 2070 Super method CSVs are absent, it uses the [published portable BVH4 measurements](docs/rtx2070s_wsl_findings.md#1m-ray-portable-bvh4-comparison). For a timing preview, set `RUN_NCU=0` and add `--timing-only` to the plot command.
 

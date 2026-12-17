@@ -155,69 +155,44 @@ def load_ablation(gpu_dir: Path):
     return rows
 
 
+TRACK1_2070 = ROOT / "docs/data/rtx2070s_v2"
+TRACK1_5070 = ROOT / "docs/data/rtx5070_v2"
+SCENE_LABELS = {"t8_small": "T8 small", "t8_large": "T8 large", "sponza": "Sponza",
+                "dragon": "Dragon", "sponza_2x2x1": "Sponza 2×2×1", "bistro": "Bistro",
+                "sponza_large": "Sponza 3×3×2", "dragon_2x2x2": "Dragon 2×2×2"}
+
+
 def plot1_l2_regime() -> None:
-    t2070, n2070 = load_baseline(RES_2070)
-    t5070, n5070 = load_baseline(RES_5070)
-
-    scenes = ["t8_small", "t8_large", "sponza", "dragon", "sponza_2x2x1", "sponza_large", "dragon_2x2x2"]
-    labels = ["t8_small\n(0.4 MiB)", "t8_large\n(6.6 MiB)", "sponza\n(17 MiB)", "dragon\n(58 MiB)",
-              "sponza_2x2\n(68 MiB)", "sponza_lg\n(306 MiB)", "dragon_2x2x2\n(467 MiB)"]
-
-    mibs = [t2070[(s, "msah4")]["mib"] for s in scenes]
-    d2070 = [n2070[(s, "msah4", "dram__bytes_read.sum")] / t2070[(s, "msah4")]["rays"] for s in scenes]
-    d5070 = [n5070[(s, "msah4", "dram__bytes_read.sum")] / t5070[(s, "msah4")]["rays"] for s in scenes]
-    l2_2070 = [n2070[(s, "msah4", "lts__t_sector_hit_rate.pct")] for s in scenes]
-    l2_5070 = [n5070[(s, "msah4", "lts__t_sector_hit_rate.pct")] for s in scenes]
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.2))
-    x = np.arange(len(scenes))
-    w = 0.38
-
-    b1 = ax1.bar(x - w / 2, d2070, w, label="RTX 2070 Super (4 MiB L2)", color=C_ORANGE)
-    b2 = ax1.bar(x + w / 2, d5070, w, label="RTX 5070 (48 MiB L2)", color=C_BLUE)
-    ax1.set_xticks(x)
-    ax1.set_xticklabels(labels, fontsize=9)
-    ax1.set_ylabel("DRAM Reads (Bytes / ray)")
-    ax1.set_title("DRAM Traffic Across 7 Scenes (MSAH4, 1M Bounce Rays)")
-    ax1.set_ylim(0, 2350)
-    ax1.legend(loc="upper left")
-
-    for bar in b1:
-        h = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + 30, f"{h:.0f}", ha="center", va="bottom", fontsize=8.5, color="#7C2D12", fontweight="bold")
-    for bar in b2:
-        h = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + 30, f"{h:.0f}", ha="center", va="bottom", fontsize=8.5, color="#0C4A6E")
-
-    # Callout on sponza 14.8x
-    ax1.annotate(
-        "14.8x more DRAM/ray\n(17 MiB spills 4 MiB L2,\nfits 48 MiB L2)",
-        xy=(2 - w / 2, d2070[2] + 110),
-        xytext=(0.42, 1540),
-        arrowprops=dict(arrowstyle="->", color=C_RED, lw=1.4),
-        fontsize=9.5,
-        fontweight="bold",
-        color=C_RED,
-        bbox=dict(boxstyle="round,pad=0.35", facecolor="#FEF2F2", edgecolor=C_RED, lw=0.9),
-    )
-
-    ax2.plot(mibs, l2_2070, "o-", color=C_ORANGE, lw=2.3, ms=7, label="RTX 2070 Super (4 MiB L2)")
-    ax2.plot(mibs, l2_5070, "s-", color=C_BLUE, lw=2.3, ms=7, label="RTX 5070 (48 MiB L2)")
-    ax2.axvline(4.0, color=C_ORANGE, ls=":", lw=1.6, alpha=0.85)
-    ax2.axvline(48.0, color=C_BLUE, ls=":", lw=1.6, alpha=0.85)
-    ax2.text(4.4, 99.1, "2070S L2 (4 MiB)", color=C_ORANGE, fontsize=9, fontweight="bold", va="center")
-    ax2.text(53.0, 99.1, "5070 L2 (48 MiB)", color=C_BLUE, fontsize=9, fontweight="bold", va="center")
-
-    ax2.set_xscale("log")
-    ax2.set_xlabel("BVH Footprint (MiB, log scale)")
-    ax2.set_ylabel("L2 Sector Hit Rate (%)")
-    ax2.set_title("L2 Hit Rate Drop vs. BVH Footprint")
-    ax2.set_ylim(84, 100.8)
-    ax2.legend(loc="lower left")
-
-    fig.suptitle("Cross-GPU Cache Regime: 4 MiB L2 (Turing) vs. 48 MiB L2 (Blackwell)", fontsize=14.5, fontweight="bold", y=0.99)
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
-    fig.savefig(OUT_DIR / "plot1_l2_regime_2070s_vs_5070.png", dpi=300)
+    profiles = [load_baseline(folder) for folder in (TRACK1_2070, TRACK1_5070)]
+    timing = profiles[0][0]
+    scenes = sorted(SCENE_LABELS, key=lambda s: timing[s, "msah4"]["mib"])
+    keys = [(s, "msah4") for s in scenes]
+    y = np.arange(len(keys))
+    fig, (reads, hits) = plt.subplots(1, 2, figsize=(12, 5.7), sharey=True, width_ratios=[1.65, 1])
+    fig.subplots_adjust(left=.20, right=.975, top=.81, bottom=.10, wspace=.10)
+    for (times, counters), name, color, offset in zip(
+            profiles, ("RTX 2070 Super  ·  4 MiB L2", "RTX 5070  ·  48 MiB L2"),
+            (C_BLUE, C_ORANGE), (-.19, .19)):
+        if any(times[k]["mib"] != timing[k]["mib"] or times[k]["rays"] != 1_000_000 for k in keys):
+            raise ValueError("Unmatched Track 1 baseline")
+        dram = [counters[k[0], k[1], "dram__bytes_read.sum"] / times[k]["rays"] for k in keys]
+        l2 = [counters[k[0], k[1], "lts__t_sector_hit_rate.pct"] for k in keys]
+        bars = reads.barh(y + offset, dram, .33, color=color, label=name)
+        reads.bar_label(bars, fmt="%.1f", padding=4, fontsize=10)
+        hits.scatter(l2, y + offset, color=color, s=45)
+    reads.set_yticks(y, [f"{SCENE_LABELS[s]}   {timing[s, 'msah4']['mib']:.1f} MiB" for s in scenes])
+    reads.set_ylim(len(y)-.5, -.5)
+    reads.margins(x=.16)
+    hits.set_xlim(80, 100)
+    hits.set_xticks([80, 85, 90, 95, 100])
+    for ax, title in zip((reads, hits), ("DRAM bytes read per ray", "L2 sector hit rate (%)")):
+        ax.set_title(title, loc="left", pad=10)
+        ax.axhspan(scenes.index("bistro")-.5, scenes.index("bistro")+.5, color="#f0f3f7", zorder=0)
+        ax.grid(False, axis="y")
+        ax.tick_params(length=0, pad=7)
+        ax.spines[:].set_visible(False)
+    fig.legend(loc="upper center", ncols=2, frameon=False, fontsize=12)
+    fig.savefig(OUT_DIR / "plot1_l2_regime_2070s_vs_5070.png", dpi=220)
     plt.close(fig)
 
 
@@ -337,85 +312,46 @@ def plot3_turing_ablation() -> None:
 
 
 def plot4_collapse_vs_representation() -> None:
-    t2070, n2070 = load_baseline(RES_2070)
-    meth = load_method(RES_2070)
-    ab = load_ablation(RES_2070)
+    if __package__:
+        from .track2_medians import load_runs, paired
+    else:
+        from track2_medians import load_runs, paired
 
-    # Compare vs SAH4 baseline on dragon and sponza
-    scenes = ["dragon", "sponza"]
-    stages = [
-        ("MSAH4\n(Collapse)", C_SLATE),
-        ("Best Mem4\n(Collapse)", C_AMBER),
-        ("Compact +\nGrouped", C_BLUE),
-        ("Sibling\nPrepared", C_TEAL),
-    ]
-
-    dram_red = {s: [] for s in scenes}
-    time_red = {s: [] for s in scenes}
-    best_mem = {"dragon": "mem4_sa_0.03", "sponza": "mem4_sa_0.1"}
-
-    for s in scenes:
-        sah4_d = n2070[(s, "sah4", "dram__bytes_read.sum")] / t2070[(s, "sah4")]["rays"]
-        sah4_t = t2070[(s, "sah4")]["ms"]
-        msah4_d = n2070[(s, "msah4", "dram__bytes_read.sum")] / t2070[(s, "msah4")]["rays"]
-        msah4_t = t2070[(s, "msah4")]["ms"]
-        mem_d = n2070[(s, best_mem[s], "dram__bytes_read.sum")] / t2070[(s, best_mem[s])]["rays"]
-        mem_t = t2070[(s, best_mem[s])]["ms"]
-
-        # Track 2 vs stock_msah4 combined with msah4 vs sah4 (or direct vs stock_msah4)
-        stock_d = meth[(s, "stock_msah4")]["dram"]
-        stock_t = meth[(s, "stock_msah4")]["ms"]
-        cmp_d = meth[(s, "compact_grouped")]["dram"]
-        cmp_t = meth[(s, "compact_grouped")]["ms"]
-        # Prefer Sibling Prepared from the same run as stock; older runs only have it in the ablation.
-        sib = meth.get((s, "sibling_prepared")) or ab[(s, "sibling_prepared")]
-        sib_d = sib["dram"]
-        sib_t = sib["ms"]
-
-        dram_red[s] = [
-            (1.0 - msah4_d / sah4_d) * 100.0,
-            (1.0 - mem_d / sah4_d) * 100.0,
-            (1.0 - cmp_d / stock_d) * 100.0,
-            (1.0 - sib_d / stock_d) * 100.0,
-        ]
-        time_red[s] = [
-            (1.0 - msah4_t / sah4_t) * 100.0,
-            (1.0 - mem_t / sah4_t) * 100.0,
-            (1.0 - cmp_t / stock_t) * 100.0,
-            (1.0 - sib_t / stock_t) * 100.0,
-        ]
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 5.0))
-    x = np.arange(len(stages))
-    w = 0.38
-
-    b1 = ax1.bar(x - w / 2, dram_red["dragon"], w, label="dragon (871K tris)", color=C_BLUE)
-    b2 = ax1.bar(x + w / 2, dram_red["sponza"], w, label="sponza (262K tris)", color=C_TEAL)
-    for bar in list(b1) + list(b2):
-        h = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + 1.0, f"-{h:.1f}%", ha="center", va="bottom", fontsize=8.8, fontweight="bold")
-    ax1.set_xticks(x)
-    ax1.set_xticklabels([st[0] for st in stages])
-    ax1.set_ylabel("DRAM Traffic Reduction (%, higher is better)")
-    ax1.set_title("DRAM Savings: Collapse Only vs. Representation")
-    ax1.set_ylim(0, 56)
-    ax1.legend(loc="upper left")
-
-    b3 = ax2.bar(x - w / 2, time_red["dragon"], w, label="dragon (871K tris)", color=C_BLUE)
-    b4 = ax2.bar(x + w / 2, time_red["sponza"], w, label="sponza (262K tris)", color=C_TEAL)
-    for bar in list(b3) + list(b4):
-        h = bar.get_height()
-        ax2.text(bar.get_x() + bar.get_width() / 2, h + 0.45, f"-{h:.1f}%", ha="center", va="bottom", fontsize=9.5, fontweight="bold")
-    ax2.set_xticks(x)
-    ax2.set_xticklabels([st[0] for st in stages])
-    ax2.set_ylabel("Kernel Time Reduction (%, higher is better)")
-    ax2.set_title("Speedup: Collapse Only vs. Representation")
-    ax2.set_ylim(0, 20)
-    ax2.legend(loc="upper left")
-
-    fig.suptitle("RTX 2070 Super Takeaway: Compact Nodes & Shared Vertices Deliver 20x Larger DRAM Cuts Than Collapse Alone", fontsize=13.2, fontweight="bold", y=0.99)
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
-    fig.savefig(OUT_DIR / "plot4_collapse_vs_representation.png", dpi=300)
+    timing, counters = load_baseline(TRACK1_2070)
+    methods, runs = load_runs(TRACK1_2070)
+    scenes = ("dragon", "sponza", "sponza_2x2x1", "bistro")
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5.1))
+    fig.subplots_adjust(top=.77, bottom=.11, left=.13, right=.96, wspace=.11)
+    styles = [("MSAH4", C_SLATE), ("Lowest-read Mem4", C_AMBER),
+              ("Compact + Grouped", C_BLUE), ("Sibling Prepared", C_TEAL)]
+    changes = []
+    for scene in scenes:
+        reads = {t: counters[s, t, "dram__bytes_read.sum"] for s, t in timing if s == scene}
+        best = min((t for t in reads if t.startswith("mem4")), key=reads.get)
+        stock = methods[scene, "stock_msah4"]
+        values = [(100 * (1 - reads[t] / reads["sah4"]),
+                   100 * (1 - timing[scene, t]["ms"] / timing[scene, "sah4"]["ms"]))
+                  for t in ("msah4", best)]
+        values += [(100 * (1 - methods[scene, arm]["dram"] / stock["dram"]),
+                    -np.median(paired(runs, scene, arm, "stock_msah4")))
+                   for arm in ("compact_grouped", "sibling_prepared")]
+        changes.append(values)
+    y = np.arange(len(scenes))
+    for i, (ax, title) in enumerate(zip(axes, ("DRAM reads saved (%)", "Traversal time saved (%)"))):
+        for j, (label, color) in enumerate(styles):
+            bars = ax.barh(y + (j - 1.5)*.2, np.array(changes)[:, j, i], .18, color=color, label=label)
+            ax.bar_label(bars, fmt="%.1f", padding=3, fontsize=9)
+        ax.set_yticks(y, [SCENE_LABELS[s] if i == 0 else "" for s in scenes])
+        ax.set_ylim(len(y)-.5, -.5)
+        ax.axvline(0, color=C_SLATE, lw=.9)
+        ax.set_title(title, loc="left", pad=10)
+        ax.grid(False, axis="y")
+        ax.tick_params(length=0)
+        ax.margins(x=.14)
+        ax.spines[:].set_visible(False)
+    axes[0].legend(loc="upper center", bbox_to_anchor=(.5, .99), bbox_transform=fig.transFigure,
+                   ncols=4, frameon=False, fontsize=11)
+    fig.savefig(OUT_DIR / "plot4_collapse_vs_representation.png", dpi=220)
     plt.close(fig)
 
 
@@ -595,12 +531,19 @@ def main() -> None:
                         help="Generate only the matched-pressure table and figure.")
     parser.add_argument("--timing-only", action="store_true",
                         help="Generate a separate matched-pressure timing preview without Nsight data.")
+    parser.add_argument("--track1", action="store_true", help="Rebuild figures 1 and 4 from the archived profiles.")
     parser.add_argument("--track2", action="store_true", help="Generate the three Track 2 charts and analysis.")
     args = parser.parse_args()
+    if args.track1 and (args.track2 or args.matched_pressure or args.timing_only):
+        parser.error("--track1 must be used by itself")
     if args.track2 and (args.matched_pressure or args.timing_only):
         parser.error("--track2 cannot be combined with matched-pressure options")
     setup_style()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if args.track1:
+        plot1_l2_regime()
+        plot4_collapse_vs_representation()
+        return
     if args.matched_pressure or args.timing_only:
         try:
             generated = plot6_matched_pressure_2070s_vs_5070(timing_only=args.timing_only)
@@ -620,17 +563,12 @@ def main() -> None:
     if args.track2:
         return
 
-    # The original deck requires local Turing CSVs. Keep its published PNGs
-    # intact when only the portable results and the 5070 profiles are available.
-    baseline = ("gpu_timing.csv", "ncu_metrics.csv")
-    if all((folder / f).is_file() for folder in (RES_2070, RES_5070) for f in baseline):
-        plot1_l2_regime()
+    plot1_l2_regime()
+    plot4_collapse_vs_representation()
     if all((RES_2070 / f).is_file() for f in METHOD_FILES):
         plot2_track2_2070s()
     if (RES_2070 / "turing_ablation.csv").is_file():
         plot3_turing_ablation()
-        if all((RES_2070 / f).is_file() for f in (*baseline, *METHOD_FILES)):
-            plot4_collapse_vs_representation()
     plot6_matched_pressure_2070s_vs_5070(res_5070=source)
 
 

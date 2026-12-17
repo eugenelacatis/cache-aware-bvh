@@ -5,8 +5,8 @@ build/
 /CMakeUserPresets.json
 /compile_commands.json
 
-# Local mesh inputs
-/meshes/
+# Keep the compressed archives in data/meshes, omit restored OBJ duplicates
+/meshes/*.obj
 
 # Generated geometry, rays, and traces
 *.bvh
@@ -17,9 +17,6 @@ build/
 *.ppm
 *.ncu-rep
 *.nsys-rep
-
-# Local benchmark results
-/results/
 
 # Local paper and reproduction bundle
 /output/pdf/cache-aware-bvh.pdf

@@ -2,7 +2,7 @@
 
 These results measure CUDA traversal on one RTX 5070. Positive savings mean less time or storage. Tree size measures storage, so it cannot establish a change in DRAM traffic.
 
-This timing-only run contains no DRAM or cache measurements.
+Track 1 includes 384 separate Nsight Compute captures. The other suites in this refresh use timings only.
 
 ## Track 1
 
@@ -14,10 +14,27 @@ All 384 timings cover one million rays each. Each cell compares a tree with the 
 
 | Workload | MSAH4 ms | Lowest observed ms | Tree |
 |---|---:|---:|---|
-| Isotropic · all hits | 12.6131 | 12.6131 | msah4 |
-| Isotropic · closest | 3.3734 | 3.3455 | SA 0.1 |
-| Bounce · closest | 17.8598 | 17.7740 | SA 0.1 |
-| Camera · closest | 0.7726 | 0.7245 | SA 0.03 |
+| Isotropic · all hits | 11.9407 | 11.9407 | msah4 |
+| Isotropic · closest | 3.2174 | 3.2108 | SA 0.1 |
+| Bounce · closest | 17.1071 | 16.8192 | SA 0.1 |
+| Camera · closest | 0.7694 | 0.7209 | SA 0.03 |
+
+### Nsight Compute
+
+The [Track 1 archive](../../data/rtx5070_v2/) contains the timings and counters. Each 32-byte DRAM sector count agrees with the byte counter. L2 and long-scoreboard stall rates are percentages. Each case has one capture.
+
+![DRAM read savings across eight scenes and four workloads](track1_dram.png)
+
+Bistro Exterior with stock MSAH4
+
+| Workload | B/ray | L2 hit | Long scoreboard | Lowest B/ray | Tree |
+|---|---:|---:|---:|---:|---|
+| Isotropic · all hits | 187.58 | 95.16% | 59.37% | 186.93 | SA 0.003 |
+| Isotropic · closest | 59.65 | 95.61% | 58.58% | 56.71 | sah4 |
+| Bounce · closest | 881.53 | 92.49% | 67.99% | 881.53 | msah4 |
+| Camera · closest | 35.99 | 94.38% | 52.06% | 34.94 | SA 0.003 |
+
+On Bistro bounce rays, switching from SAH4 to MSAH4 reduced DRAM reads by 5.39% and time by 3.53%. Small differences need repeated runs.
 
 ## Track 2
 

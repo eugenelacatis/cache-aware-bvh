@@ -11,7 +11,7 @@ Upgrading a GPU has become expensive as third-party retail and secondary-market 
 
 We test how far software BVH changes alone can cut DRAM reads per ray on real hardware, comparing an RTX 2070 Super (Turing, `sm_75`, 4 MiB L2) against an RTX 5070 (Blackwell, `sm_120`, 48 MiB L2). We build a binary SAH tree, collapse it into 4-wide trees using standard SAH, MSAH-cost, and a cache-aware dynamic program (`mem4`) that we prove optimal inside an independent-ray cache model. We then measure compact node quantization (`CompactNode4`, 64 B) and lossless indexed vertex packing (`SiblingVertexTriangle`) on the same CUDA traversal kernel with Nsight Compute.
 
-On Crytek Sponza (17.0 MiB stock MSAH4), the RTX 5070 fits the tree inside its 48 MiB L2 (98.8% hit rate, 60.2 B/ray), while the RTX 2070 Super spills its 4 MiB L2 and reads 888.2 B/ray (14.8x more DRAM traffic). Tree collapse alone cuts DRAM by only 1.7% to 2.5% on large scenes. Compact 64-byte nodes and shared-vertex leaves cut DRAM traffic by 47% to 53% on the 2070 Super with zero pixel error, and our Turing flag ablation shows why cutting DRAM alone is not enough when register and decode pressure take over.
+On Sponza, the RTX 5070 read 60.6 B/ray and the RTX 2070 Super read 882.7 B/ray. On Bistro, the 181.4 MiB tree exceeds both caches and the ratio fell from 14.6× to 4.6×. On the 2070 Super, compact nodes and shared-vertex leaves reduced reads by 40% to 48% across four scenes with zero pixel error.
 
 ## 1. Motivation and background
 
@@ -38,25 +38,30 @@ All CUDA traversal runs on shader cores (without RT cores) using a shared short-
 | Hardware | Architecture | Compute capability | L2 cache | Max L2 fetch granularity |
 | --- | --- | --- | ---: | ---: |
 | RTX 2070 Super | Turing | `sm_75` | 4 MiB | 64 B |
-| RTX 5070 | Blackwell | `sm_120` | 48 MiB | `[PLACEHOLDER: confirm 5070 value]` |
+| RTX 5070 | Blackwell | `sm_120` | 48 MiB | 64 B |
 
 Scenes cover synthetic T8 (`t8_small`, `t8_large`), Crytek Sponza (262,267 triangles), Stanford Dragon (871,414 triangles), Amazon Lumberyard Bistro (2.8M+ triangles, real architectural geometry), and distinct-geometry tiled grids (`sponza_2x2x1`, `sponza_large`, `dragon_2x2x2`, `sponza_4x4x2`, and `dragon_3x3x2`) to cross both the 4 MiB and 48 MiB L2 thresholds.
 
 ## 4. Baseline L2 cache regime: RTX 2070 Super vs. RTX 5070
 
-Across 1,000,000 closest-hit bounce rays on stock `msah4` trees, L2 capacity drives the gap between the two cards (`docs/plots/plot1_l2_regime_2070s_vs_5070.png`).
+The December 16 [2070 Super](data/rtx2070s_v2/) and [5070](data/rtx5070_v2/) profiles cover 384 cases per GPU. The table compares stock MSAH4 on one million closest-hit bounce rays. Each time averages five launches after two warmups. Nsight measured counters separately.
+
+![DRAM reads and L2 hit rates](plots/plot1_l2_regime_2070s_vs_5070.png)
 
 | Scene | Stock BVH (MiB) | 2070S DRAM (B/ray) | 2070S L2 (%) | 2070S (ms) | 5070 DRAM (B/ray) | 5070 L2 (%) | 5070 (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `t8_small` | 0.4 | 84.6 | 96.2 | 4.70 | 34.8 | 97.2 | 1.28 |
-| `t8_large` | 6.6 | 297.8 | 91.6 | 6.60 | 48.5 | 97.7 | 1.80 |
-| `sponza` | 17.0 | 888.2 | 91.1 | 20.30 | 60.2 | 98.8 | 5.90 |
-| `dragon` | 58.3 | 1270.7 | 88.3 | 19.89 | 272.8 | 94.4 | 6.21 |
-| `sponza_2x2x1` | 68.0 | 1231.7 | 89.8 | 22.48 | 292.5 | 95.5 | 6.88 |
-| `sponza_large` | 305.8 | 1578.1 | 88.7 | 23.44 | 645.3 | 91.2 | 7.81 |
-| `dragon_2x2x2` | 466.6 | 2025.8 | 85.9 | 24.02 | 937.5 | 87.2 | 8.01 |
+| `t8_small` | 0.4 | 82.0 | 96.2 | 4.74 | 30.0 | 97.4 | 1.29 |
+| `t8_large` | 6.6 | 293.9 | 91.9 | 6.60 | 32.5 | 97.3 | 1.80 |
+| `sponza` | 17.0 | 882.7 | 91.2 | 19.30 | 60.6 | 98.7 | 6.54 |
+| `dragon` | 58.3 | 1265.8 | 89.0 | 19.88 | 285.3 | 95.0 | 5.73 |
+| `sponza_2x2x1` | 68.0 | 1223.3 | 90.0 | 22.47 | 303.5 | 95.0 | 7.70 |
+| `bistro` | 181.4 | 4043.0 | 81.3 | 51.39 | 881.5 | 92.5 | 17.11 |
+| `sponza_large` | 305.8 | 1568.7 | 88.8 | 24.65 | 631.6 | 90.9 | 8.14 |
+| `dragon_2x2x2` | 466.6 | 2021.9 | 86.1 | 22.22 | 919.2 | 87.1 | 7.72 |
 
-On `sponza`, the 17.0 MiB tree fits comfortably inside the 5070's 48 MiB L2 (0.35x L2) but overflows the 2070 Super's 4 MiB L2 by 4.25x, causing 14.8x more DRAM traffic per ray on Turing.
+Sponza fits in the 5070’s L2. Bistro exceeds it by a factor of 3.8 and reads more bytes per ray than the larger tiled Sponza scene. On Bistro, switching from SAH4 to MSAH4 saved 5.39% of DRAM reads and 3.53% of traversal time. Mem4 with surface-area probabilities and τ = 0.1 was slightly faster at 16.82 ms but read 885.8 B/ray. See the [four workloads](plots/refresh5070/README.md).
+
+The 2070 Super run predates the PR #22 parallel-ray fix. The 5070 run includes it. All 96 bounce pairs match on reported traversal counts. Other workloads differ slightly, and each configuration has one profile.
 
 ### Matched L2 spill pressure on the RTX 5070
 
@@ -64,9 +69,11 @@ Because Sponza and single Dragon barely stress the 5070's 48 MiB L2, we also tes
 
 ## 5. Collapse alone vs. compact data representation
 
-On the RTX 2070 Super, changing only the collapse objective (`sah4` to `msah4` or `mem4`) on stock 128-byte nodes gives 5.9% to 13.9% DRAM savings on small synthetic scenes (`t8_large`, `t8_small`), where the tree sits near the cache boundary, but only 1.1% to 2.5% on large scenes (`sponza`, `dragon`, `sponza_2x2x1`) that heavily overflow 4 MiB L2.
+On the RTX 2070 Super, the largest DRAM reduction from switching SAH4 to MSAH4 or Mem4 was 5.0% to 10.8% on the two synthetic scenes, 1.5% to 2.5% on Dragon, Sponza and Sponza 2×2×1, and 4.0% on Bistro.
 
-Shrinking the node and triangle layout produces roughly 20x larger DRAM reductions (`docs/plots/plot4_collapse_vs_representation.png`):
+![Collapse versus representation on the RTX 2070 Super](plots/plot4_collapse_vs_representation.png)
+
+The figure compares collapse variants against SAH4 and compact layouts against Track 2 stock MSAH4. It uses the December 16 measurements and five-run paired medians for Track 2. The earlier Track 2 table below uses a separate run.
 
 | Scene | Arm | BVH (MiB) | DRAM (B/ray) | DRAM vs. stock | Time (ms) | Time vs. stock | L2 hit (%) | Long-scoreboard stall (%) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

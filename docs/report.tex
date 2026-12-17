@@ -52,7 +52,7 @@ Upgrading a GPU has become expensive as third-party retail and secondary-market 
 
 We test how far software BVH changes alone can cut DRAM reads per ray on real hardware, comparing an RTX~2070~Super (Turing, \texttt{sm\_75}, 4~MiB L2) against an RTX~5070 (Blackwell, \texttt{sm\_120}, 48~MiB L2). We build a binary SAH tree, collapse it into 4-wide trees using standard SAH, MSAH-cost, and a cache-aware dynamic program (\texttt{mem4}) that we prove optimal inside an independent-ray cache model. We then measure compact node quantization (\texttt{CompactNode4}, 64~B) and lossless indexed vertex packing (\texttt{SiblingVertexTriangle}) on the same CUDA traversal kernel with Nsight Compute.
 
-On Crytek Sponza (17.0~MiB stock MSAH4), the RTX~5070 fits the tree inside its 48~MiB L2 and reads 56 to 70~B/ray across three runs, while the RTX~2070~Super spills its 4~MiB L2 and reads 888.2~B/ray (13$\times$ to 16$\times$ more DRAM traffic). Tree collapse alone cuts DRAM by 1.4\% to 2.5\% on large scenes. Compact 64-byte nodes and shared-vertex leaves cut DRAM traffic by 40\% to 48\% across four scenes on the 2070~Super and made traversal 7.5\% to 12.5\% faster, with zero pixel error, and our Turing flag ablation shows why cutting DRAM alone is not enough when register and decode pressure take over. On the RTX~5070, compact nodes saved kernel time at all 12 scene sizes we tested, including trees that fit in L2, and the direct child order that slowed Turing traversal by about 22\% on Dragon and Sponza made Blackwell traversal 12\% to 13\% faster on the same scenes.
+On Crytek Sponza, the 17.0~MiB stock MSAH4 tree fits in the RTX~5070's 48~MiB L2. The RTX~5070 read 60.6~B/ray, compared with 882.7~B/ray on the RTX~2070~Super. On Bistro, the 181.4~MiB tree exceeds both caches and the traffic ratio narrows from $14.6\times$ to $4.6\times$. Compact 64-byte nodes and shared-vertex leaves cut DRAM traffic by 40\% to 48\% across four scenes on the 2070~Super and made traversal 7.5\% to 12.5\% faster, with zero pixel error, and our Turing flag ablation shows why cutting DRAM alone is not enough when register and decode pressure take over. On the RTX~5070, compact nodes saved kernel time at all 12 scene sizes we tested, including trees that fit in L2, and the direct child order that slowed Turing traversal by about 22\% on Dragon and Sponza made Blackwell traversal 12\% to 13\% faster on the same scenes.
 \end{abstract}
 
 \section{Motivation and Background}
@@ -84,7 +84,7 @@ All CUDA traversal runs on shader cores (without RT cores) using a shared short-
 Hardware & Architecture & Compute & L2 Cache & Max L2 Fetch Granularity \\
 \midrule
 RTX 2070 Super & Turing & \texttt{sm\_75} & 4~MiB & 64~B \\
-RTX 5070 & Blackwell & \texttt{sm\_120} & 48~MiB & \textit{[pending: Harsha]} \\
+RTX 5070 & Blackwell & \texttt{sm\_120} & 48~MiB & 64~B \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -99,7 +99,7 @@ RTX 5070 & Blackwell & \texttt{sm\_120} & 48~MiB & \textit{[pending: Harsha]} \\
 Hardware & Operating system & Driver & CUDA \\
 \midrule
 RTX 2070 Super & Ubuntu 24.04.3 LTS (WSL2, Windows host) & 610.88 & 13.3 \\
-RTX 5070 & Ubuntu 26.04.1 LTS (native) & \textit{[pending: Harsha]} & \textit{[pending: Harsha]} \\
+RTX 5070 & Ubuntu 26.04.1 LTS (native) & 620.73.04 & 13.4 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -110,36 +110,37 @@ Scenes cover synthetic T8 (\texttt{t8\_small}, \texttt{t8\_large}), Crytek Sponz
 
 \section{Baseline L2 Cache Regime: RTX 2070 Super vs.\ RTX 5070}
 
-Across 1,000,000 closest-hit bounce rays on stock \texttt{msah4} trees, L2 capacity drives the gap between the two cards (Figure~\ref{fig:l2-regime} and Table~\ref{tab:baseline}). On \texttt{sponza}, the 17.0~MiB tree fits inside the 5070's 48~MiB L2 ($0.35\times$~L2) but overflows the 2070~Super's 4~MiB L2 by $4.25\times$, causing $13\times$ to $16\times$ more DRAM traffic per ray on Turing. The RTX~5070 Sponza value varies between runs (60.2~B/ray in Table~\ref{tab:baseline}, 55.6 and 69.5~B/ray in two later runs), so we report the ratio as a range.
+The December 16 Track~1 runs cover eight scenes, twelve trees per scene and four workloads. Figure~\ref{fig:l2-regime} and Table~\ref{tab:baseline} compare stock \texttt{msah4} on one million closest-hit bounce rays. Sponza occupies $0.35\times$ the 5070's L2 capacity and $4.25\times$ the 2070~Super's. Turing read $14.6\times$ as many bytes per ray on Sponza and $4.6\times$ as many on Bistro.
 
 \begin{figure}[ht]
 \centering
 \includegraphics[width=\linewidth]{plots/plot1_l2_regime_2070s_vs_5070.png}
-\caption{Cross-GPU L2 cache regime across 7 scenes (stock \texttt{msah4}, 1M bounce rays).}
+\caption{Stock MSAH4 DRAM reads and L2 sector hit rates for eight scenes ordered by tree size. The shaded row marks Bistro Exterior.}
 \label{fig:l2-regime}
 \end{figure}
 
 \begin{table}[ht]
 \centering
-\caption{7-scene baseline sweep (\texttt{msah4}, 1M bounce rays, closest-hit).}
+\caption{Stock MSAH4 on one million closest-hit bounce rays. Times average five CUDA launches after two warmups. Nsight Compute measured counters separately.}
 \label{tab:baseline}
 \small
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
 Scene & BVH (MiB) & 2070S B/ray & 2070S L2 & 2070S ms & 5070 B/ray & 5070 L2 & 5070 ms \\
 \midrule
-\texttt{t8\_small}     &   0.4 &   84.6 & 96.2\% &  4.70 &  34.8 & 97.2\% & 1.28 \\
-\texttt{t8\_large}     &   6.6 &  297.8 & 91.6\% &  6.60 &  48.5 & 97.7\% & 1.80 \\
-\texttt{sponza}        &  17.0 &  888.2 & 91.1\% & 20.30 &  60.2 & 98.8\% & 5.90 \\
-\texttt{dragon}        &  58.3 & 1270.7 & 88.3\% & 19.89 & 272.8 & 94.4\% & 6.21 \\
-\texttt{sponza\_2x2x1} &  68.0 & 1231.7 & 89.8\% & 22.48 & 292.5 & 95.5\% & 6.88 \\
-\texttt{sponza\_large} & 305.8 & 1578.1 & 88.7\% & 23.44 & 645.3 & 91.2\% & 7.81 \\
-\texttt{dragon\_2x2x2} & 466.6 & 2025.8 & 85.9\% & 24.02 & 937.5 & 87.2\% & 8.01 \\
+\texttt{t8\_small} & 0.4 & 82.0 & 96.2\% & 4.74 & 30.0 & 97.4\% & 1.29 \\
+\texttt{t8\_large} & 6.6 & 293.9 & 91.9\% & 6.60 & 32.5 & 97.3\% & 1.80 \\
+\texttt{sponza} & 17.0 & 882.7 & 91.2\% & 19.30 & 60.6 & 98.7\% & 6.54 \\
+\texttt{dragon} & 58.3 & 1265.8 & 89.0\% & 19.88 & 285.3 & 95.0\% & 5.73 \\
+\texttt{sponza\_2x2x1} & 68.0 & 1223.3 & 90.0\% & 22.47 & 303.5 & 95.0\% & 7.70 \\
+\texttt{bistro} & 181.4 & 4043.0 & 81.3\% & 51.39 & 881.5 & 92.5\% & 17.11 \\
+\texttt{sponza\_large} & 305.8 & 1568.7 & 88.8\% & 24.65 & 631.6 & 90.9\% & 8.14 \\
+\texttt{dragon\_2x2x2} & 466.6 & 2021.9 & 86.1\% & 22.22 & 919.2 & 87.1\% & 7.72 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\placeholderbox{Waiting on Harsha: RTX~5070 Track~1 rerun on current \texttt{main} with Bistro. It adds a Bistro row to Table~\ref{tab:baseline} and Figure~\ref{fig:l2-regime}, and the RTX~5070 half of the model-fidelity check. The RTX~5070 columns above come from the December~1 run.}
+On the RTX~5070, Bistro read 881.5~B/ray versus 631.6~B/ray for the larger tiled Sponza tree. Tree size alone therefore cannot predict DRAM traffic. Bistro also separates traffic from execution time. Moving from SAH4 to MSAH4 reduced reads by 5.39\% and time by 3.53\%. The fastest observed Mem4 tree (surface area, $\tau=0.1$) took 16.82~ms and read 885.8~B/ray, slightly more than MSAH4. One profile per case leaves small differences uncertain.
 
 \subsection{Matched L2 Spill Pressure on the RTX 5070}
 
@@ -172,7 +173,7 @@ GPU & Scene & Stock BVH / L2 & Stock B/ray & Compact B/ray & Stock ms & Compact 
 \end{tabular}
 \end{table}
 
-\placeholderbox{Waiting on Harsha: Bistro on the RTX~5070 (stock BVH 181~MiB, $3.8\times$~L2), the only non-tiled scene that overflows the 5070's L2. Run \texttt{./scripts/run\_5070\_method.sh} with \texttt{meshes/bistro.obj} in place.}
+The Bistro result in Table~\ref{tab:baseline} measures Track~1. The separate RTX~5070 Track~2 profile lacks a matching Bistro comparison for the compact layout.
 
 \subsection{Scene-Size Sweep on the RTX 5070}
 
@@ -187,12 +188,12 @@ To look for the size where compaction starts to pay off on Blackwell, we swept s
 
 \section{Collapse Alone vs.\ Compact Data Representation}
 
-On the RTX~2070~Super, changing only the collapse objective (\texttt{sah4} to \texttt{msah4} or \texttt{mem4}) on stock 128-byte nodes gives 5.9\% to 13.9\% DRAM savings on small synthetic scenes (\texttt{t8\_large}, \texttt{t8\_small}) near the cache boundary, but only 1.4\% to 2.5\% on large scenes (\texttt{sponza}, \texttt{dragon}, \texttt{sponza\_2x2x1}) that heavily overflow 4~MiB L2. Shrinking the node and triangle representation produces roughly $20\times$ larger DRAM reductions (Figure~\ref{fig:collapse-vs-rep} and Table~\ref{tab:track2-2070s}).
+On the RTX~2070~Super, we compared SAH4 with MSAH4 and the nine Mem4 variants using stock 128-byte nodes. The largest observed DRAM reductions were 5.0\% to 10.8\% on the two synthetic scenes, 1.5\% to 2.5\% on Dragon, Sponza and tiled Sponza ($2\times2\times1$), and 4.0\% on Bistro. Sibling Prepared reduced Bistro reads by 39.6\% relative to its own Track~2 baseline (Table~\ref{tab:track2-2070s}).
 
 \begin{figure}[ht]
 \centering
 \includegraphics[width=\linewidth]{plots/plot4_collapse_vs_representation.png}
-\caption{Collapse-only savings vs.\ compact 64-byte nodes and shared-vertex representation on RTX~2070~Super.}
+\caption{RTX~2070~Super savings. MSAH4 and the Mem4 variant with the fewest reads per scene use SAH4 as the baseline. Grouped and Prepared use stock MSAH4 from Track~2, with median paired time savings over five runs. Negative values indicate a slowdown.}
 \label{fig:collapse-vs-rep}
 \end{figure}
 
@@ -272,7 +273,6 @@ GPU & Scene & DRAM (B/ray) & Time (ms) & L2 Hit & Stall \\
 \end{tabular}
 \end{table}
 
-\placeholderbox{Waiting on Harsha: Bistro in the RTX~5070 five-layout comparison (Figure~\ref{fig:track2-5070}). It comes from the same Bistro run as the matched-pressure section.}
 
 \section{Visual Quality Verification: Why Compaction Is Lossless}
 
@@ -341,14 +341,14 @@ We also deployed a project website at \url{https://cache-aware-bvh.vercel.app}. 
 \begin{itemize}
 \item The two GPUs run in different software environments (Table~\ref{tab:software}). The RTX~2070~Super runs under WSL2 on a Windows host, and the RTX~5070 runs on native Ubuntu with a different driver. Cross-GPU differences therefore mix architecture with OS and driver effects.
 \item The five-layout RTX~5070 timings on \texttt{dragon}, \texttt{sponza}, and \texttt{sponza\_2x2x1} come from one run. Their $\pm$ values describe variation across the 20 launches of that run. Only the heavy scenes have repeated passes.
-\item On scenes that fit in the 5070's L2, DRAM reads vary between runs (stock Sponza: 55.6 to 69.5~B/ray), so small-scene RTX~5070 DRAM percentages are approximate.
+\item Track~1 has one capture per configuration. The 2070~Super run predates the parallel-ray box test fix in PR~\#22, and the 5070 run includes it. All 96 closest-hit bounce pairs agree on tree size, node count and reported box and triangle tests per ray. Other workloads show small differences.
 \item \texttt{SiblingVertexTriangle} stores leaf offsets in 25 bits of 8-byte units, which caps the triangle buffer at 256~MiB. \texttt{dragon\_3x2x2} and \texttt{dragon\_3x3x2} exceed this limit, so they run only stock and \texttt{compact\_grouped}. The trace and render tools report an error for any scene over the limit.
 \item On \texttt{dragon\_2x2x2}, the \texttt{mem4} collapse ($\tau = 0.1$) produced the same tree as \texttt{msah4} (identical after the file header). Differences between \texttt{mem4\_sibling\_direct} and \texttt{harsha\_sibling\_direct} on that scene are run-to-run noise.
 \end{itemize}
 
 \section{Conclusion}
 
-Cutting ray-tracing DRAM traffic can extend the useful life of older, smaller-L2 GPUs. On our RTX~2070~Super (4~MiB L2), compact 64-byte conservative nodes and lossless shared-vertex leaves cut DRAM traffic by 40\% to 48\% and sped up traversal by 7.5\% to 12.5\% with zero visual loss, roughly $20\times$ more DRAM reduction than changing the collapse heuristic alone. On Turing, pushing decode complexity further reverses those runtime gains once register and decode pressure replace memory stalls. The RTX~5070 does not show that limit. Compact nodes saved time at every scene size we tested, and the direct child order that slowed Turing was the fastest order on Blackwell. The fastest layout depends on the GPU, so it should be chosen by measured kernel time on the target card. On older GPUs, a light decoder lets the card punch above its L2 size without a hardware upgrade.
+Cutting ray-tracing DRAM traffic can extend the useful life of older, smaller-L2 GPUs. On our RTX~2070~Super (4~MiB L2), compact 64-byte conservative nodes and lossless shared-vertex leaves cut DRAM traffic by 40\% to 48\% and sped up traversal by 7.5\% to 12.5\% with zero visual loss. On Turing, pushing decode complexity further reverses those runtime gains once register and decode pressure replace memory stalls. The RTX~5070 does not show that limit. Compact nodes saved time at every scene size we tested, and the direct child order that slowed Turing was the fastest order on Blackwell. The fastest layout depends on the GPU, so it should be chosen by measured kernel time on the target card. On older GPUs, a light decoder lets the card punch above its L2 size without a hardware upgrade.
 
 \appendix
 \input{appendix_proofs}

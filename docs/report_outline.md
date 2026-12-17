@@ -5,17 +5,16 @@ This outline follows the section order of `docs/report.tex`. Each section lists 
 Data sources:
 
 - 2070S Track 2: medians of five runs from December 16 (`results/rtx2070s_wsl_v2*`, not in git).
-- 2070S Track 1: December 1 run. The December 16 rerun built identical trees with identical traversal counts, and DRAM agreed within about 1% (median 0.7%).
+- The December 16 Track 1 archives cover eight scenes and 384 cases per GPU in `docs/data/rtx2070s_v2/` and `docs/data/rtx5070_v2/`.
 - 5070 Track 2 and size sweep: Harsha's December 16 runs (`docs/data/rtx5070/`, `docs/plots/*5070*`).
-- 5070 Track 1: December 1 run. A rerun on current `main` with Bistro is pending.
 
 ## Title and abstract
 
 - Question: can software changes to the BVH cut DRAM reads per ray enough to keep older, small-L2 GPUs useful?
 - Hardware: RTX 2070 Super (Turing, sm_75, 4 MiB L2) and RTX 5070 (Blackwell, sm_120, 48 MiB L2).
 - Headline numbers:
-  - Sponza reads 888.2 B/ray on the 2070S and 56 to 70 B/ray on the 5070, 13x to 16x more DRAM on Turing.
-  - Changing only the collapse heuristic saves 1.4% to 2.5% DRAM on large scenes.
+  - Sponza reads 882.7 B/ray on the 2070S and 60.6 on the 5070. The 14.6× ratio falls to 4.6× on Bistro.
+  - The best collapse variants save 1.5% to 2.5% on Dragon, Sponza and Sponza 2×2×1 and 4.0% on Bistro on Turing.
   - Compact nodes plus shared-vertex leaves save 40% to 48% DRAM and run 7.5% to 12.5% faster on the 2070S, with zero pixel error.
   - Direct child order is about 22% slower on Turing and 12% to 13% faster on Blackwell (Dragon and Sponza).
 - Write the abstract last, after the sections settle.
@@ -45,14 +44,14 @@ Data sources:
   - Nsight Compute runs with base clocks and no cache flush.
   - DRAM per ray is `dram__bytes_read.sum` divided by the ray count.
 - Scenes: T8 synthetic, Sponza, Dragon, Bistro, tiled grids, and the extra 5070 sweep sizes.
-- Pending from Harsha: the 5070 max L2 fetch granularity, driver version, and CUDA version.
+- The 5070 reports 64 B maximum L2 fetch granularity, driver 620.73.04 and CUDA 13.4.
 
 ## 4. Baseline L2 regime (Track 1)
 
 - Point: L2 capacity sets DRAM per ray. Sponza is 0.35x the 5070's L2 and 4.25x the 2070S's.
 - Evidence: Table 3 (baseline) and Figure 1 (`plot1`).
 - Caveat: DRAM on the 5070 moves between runs when the tree fits in L2 (Sponza: 55.6, 60.2 and 69.5 B/ray).
-- Pending: the 5070 Track 1 rerun with Bistro adds a Bistro row. Update the 2070S columns from the December 16 rerun at the same time.
+- On Bistro the 5070 reads 881.5 B/ray, hits L2 on 92.49% of sectors and averages 17.107 ms. MSAH4 saved 5.39% in reads and 3.53% in time against SAH4.
 
 ### 4.1 Matched spill pressure (5070)
 
@@ -63,7 +62,7 @@ Data sources:
   - Dragon 3x3x2: 25.5% less time, 46.0% less DRAM.
 - On the 2070S, Dragon at 14.6x saves 11.2% time and 40.7% DRAM.
 - The scenes use different tile counts, so this does not isolate the architecture.
-- Pending: Bistro on the 5070 (181 MiB stock, 3.8x L2), the only real scene that overflows the 5070's L2.
+- The 5070 Bistro data covers Track 1 only. Keep the five-layout comparison separate.
 
 ### 4.2 Scene-size sweep (5070)
 
@@ -73,8 +72,7 @@ Data sources:
 
 ## 5. Collapse alone vs. compact representation
 
-- Changing only the collapse heuristic: 5.9% to 13.9% DRAM on small synthetic scenes and 1.4% to 2.5% on large ones (December 1 Track 1, Figure `plot4`).
-- Caveat: Track 1 DRAM drifts by a median of 0.7% between runs (90th percentile about 4%), which is close to the large-scene savings. The December 16 rerun gives 1.5% to 2.5% on large scenes and 5.0% to 10.8% on small ones.
+- Caveat: Track 1 DRAM drifts by a median of 0.7% between runs (90th percentile about 4%), which is close to the large-scene savings. The December 16 rerun gives 1.5% to 2.5% on Dragon, Sponza and Sponza 2×2×1 and 5.0% to 10.8% on small ones.
 - Representation changes save 36% to 48% DRAM on the same scenes (Table 4, now four scenes including Bistro).
 - Compact + Grouped and Sibling Prepared tie on time: Prepared is 1.0% to 3.2% slower in median paired time. Prepared still reads 11% to 16% less DRAM than Compact.
 
@@ -114,7 +112,7 @@ Data sources:
 - Ampere's L2 persistence (`cudaAccessPolicyWindow`) is available on GeForce Ampere (sm_86).
 - This section extrapolates from two GPUs. Say so in Limitations.
 
-## 8. Model fidelity and LRU simulation (#19): 2070S ready, 5070 waiting on Harsha
+## 8. Model fidelity and LRU simulation (#19)
 
 - `validate_tree.py`: all 112 trees pass (96 from Track 1, 16 from Track 2).
 - `lru_sim.py` T7 check: 32 of 32 pass (sah2 and msah4, 8 scenes, 4 and 48 MiB) on 32,768-ray traces.
@@ -143,7 +141,7 @@ Data sources:
   - PR #22 agrees after packing: with Sibling Direct, Mem4 (tau 0.1) changed time by -0.6%, +0.6% and -1.8% against MSAH4 on Dragon, Sponza and Bistro, at nearly the same storage.
 - Do not use the old pooled rho of 0.77. It pooled scenes of different sizes, so it mostly measured scene size.
 - Figure: `results/plots_v2_traces/fidelity_rtx2070s_bounce_closest.png`. Copy it into `docs/plots/` before citing it.
-- Pending: after Harsha's Track 1 rerun, run `tools/plot_results.py --traces-dir build/fidelity_work/bounce_1m` again for the 5070 half and Bistro.
+- Recompute the 5070 model ranks with the December 16 Track 1 archive before citing them.
 - Keep the paragraph about the interactive visualizer.
 
 ## 9. Limitations

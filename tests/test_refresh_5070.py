@@ -45,3 +45,17 @@ def test_grouping_skips_only_identical_inputs():
     for key in ("tree_sha256", "flags", "rays_sha256"):
         with pytest.raises(ValueError):
             report.verify_aliases([*arms[:2], dict(arms[2], **{key: "changed"})], 3)
+
+
+def test_track1_profile_includes_bistro_and_rejects_incomplete_capture(tmp_path):
+    folder = ROOT / "docs/data/rtx5070_v2"
+    timings = report.track1_timings(folder)
+    counters = report.track1_counters(folder, timings)
+    assert len(counters) == 384
+    assert sum(s == "bistro" for s, _, _ in counters) == 48
+    assert counters["bistro", "msah4", ("bounce", "closest")]["dram__bytes_read.sum"] == 881530368
+    (tmp_path / "tree_metrics.csv").write_bytes((folder / "tree_metrics.csv").read_bytes())
+    lines = (folder / "ncu_metrics.csv").read_text().splitlines(keepends=True)
+    (tmp_path / "ncu_metrics.csv").write_text("".join(lines[:-1]))
+    with pytest.raises(ValueError, match="Incomplete"):
+        report.track1_counters(tmp_path, timings)

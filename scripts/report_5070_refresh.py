@@ -15,6 +15,8 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
 import numpy as np
 
+from ncu_metrics import DRAM_METRICS, OTHER_METRICS
+from track1_checkpoint import tag
 import analyze_compression
 from study_compression import write_rows
 
@@ -123,13 +125,17 @@ def kind(r):
 
 
 def track1(data):
+    return track1_timings(data / "track1")
+
+
+def track1_timings(folder):
     timings, trees = {}, {}
-    for r in rows(data / "track1/tree_metrics.csv"):
+    for r in rows(folder / "tree_metrics.csv"):
         key = r["scene"], kind(r)
         if key in trees:
             raise ValueError(f"Duplicate tree {key}")
         trees[key] = int(r["total_bytes"])
-    for r in rows(data / "track1/gpu_timing.csv"):
+    for r in rows(folder / "gpu_timing.csv"):
         check(r)
         scene, variant = r["scene"], kind(r)
         key = scene, variant, (r["ray_kind"], r["mode"])
@@ -155,24 +161,42 @@ def heat(ax, values, columns, labels, limit):
                 color="white" if abs(value) > .74*limit else COLOR)
 
 
-def plot_track1(data, out):
-    timings = track1(data)
+def track1_counters(folder, timings):
+    variants = {tag(r): kind(r) for r in rows(folder / "tree_metrics.csv")}
+    counters = {key: {} for key in timings}
+    units = dict(zip((*DRAM_METRICS, *OTHER_METRICS), ("byte", "sector", "%", "%")))
+    for row in rows(folder / "ncu_metrics.csv"):
+        key = row["scene"], variants.get(row["tree_tag"]), (row["ray_kind"], row["mode"])
+        name, value = row["metric_name"], float(row["metric_value"])
+        if (key not in counters or name in counters[key] or units.get(name) != row["metric_unit"]
+                or not np.isfinite(value) or value < 0 or (units[name] == "%" and value > 100)):
+            raise ValueError(f"Invalid or duplicate Nsight measurement {key} {name}")
+        counters[key][name] = value
+    for key, metrics in counters.items():
+        if metrics.keys() != units.keys() or metrics[DRAM_METRICS[0]] != 32 * metrics[DRAM_METRICS[1]]:
+            raise ValueError(f"Incomplete or inconsistent Nsight capture {key}")
+    return counters
+
+
+def plot_track1(timings, out, *, dram=False):
     fig, axes = plt.subplots(2, 2, figsize=(16, 11))
     fig.subplots_adjust(left=.10, right=.98, top=.85, bottom=.10, wspace=.25, hspace=.38)
-    fig.text(.035, .955, "Track 1    /    Traversal time saved against MSAH4", weight="bold", fontsize=21)
-    fig.text(.035, .918, "RTX 5070   •   1 million rays per cell   •   Mean of 5 launches after 2 warmups"
-             "   •   Positive values indicate less time (%)", fontsize=12)
+    metric = "DRAM reads" if dram else "Traversal time"
+    source = "Nsight Compute   •   Positive values indicate fewer bytes read" if dram else (
+        "Mean of 5 launches after 2 warmups   •   Positive values indicate less time")
+    fig.text(.035, .955, f"Track 1    /    {metric} saved against MSAH4", weight="bold", fontsize=21)
+    fig.text(.035, .918, f"RTX 5070   •   1 million rays per cell   •   {source} (%)", fontsize=12)
     variants = [v for v in KINDS if v != "msah4"]
     for ax, (work, title) in zip(axes.flat, WORK.items()):
         values = np.array([[100*(1-timings[s, v, work]/timings[s, "msah4", work])
                             for s in SCENES] for v in variants])
         heat(ax, values, LABELS, variants, 10)
         ax.set_title(title, weight="bold", loc="left", pad=12)
-    fig.text(.035, .021, "Teal = faster    /    Orange = slower    /    Color saturates at ±10%.    "
+    legend = "Teal = fewer bytes    /    Orange = more bytes" if dram else "Teal = faster    /    Orange = slower"
+    fig.text(.035, .021, legend + "    /    Color saturates at ±10%.    "
              "SA and Measured use Mem4 with the indicated τ and probability source.", fontsize=11)
-    fig.savefig(out / "track1.png", dpi=150)
+    fig.savefig(out / ("track1_dram.png" if dram else "track1.png"), dpi=150)
     plt.close(fig)
-    return timings
 
 
 def methods(data, out):
@@ -308,10 +332,17 @@ def plot_experiments(summary, out):
     plt.close(fig)
 
 
-def report(data, out):
+def report(data, out, track1_dir=None):
     out.mkdir(parents=True, exist_ok=True)
     plt.rcParams.update({"text.color": COLOR, "xtick.color": COLOR, "ytick.color": COLOR})
-    timings = plot_track1(data, out)
+    folder = track1_dir or data / "track1"
+    timings = track1_timings(folder)
+    counters = {}
+    if track1_dir or ((folder / "ncu_metrics.csv").exists() and rows(folder / "ncu_metrics.csv")):
+        counters = track1_counters(folder, timings)
+        dram = {key: metrics[DRAM_METRICS[0]] / 1e6 for key, metrics in counters.items()}
+        plot_track1(dram, out, dram=True)
+    plot_track1(timings, out)
     sibling_lines = methods(data, out)
     profiled = (data / "study/profiled/complete").is_file()
     sweep = "profiled" if profiled else "timing"
@@ -323,7 +354,8 @@ def report(data, out):
     lines = ["# RTX 5070 benchmark refresh", "",
              "These results measure CUDA traversal on one RTX 5070. Positive savings mean less time or storage. "
              "Tree size measures storage, so it cannot establish a change in DRAM traffic.", "",
-             ("Nsight captures were collected separately from kernel timing."
+             ("Track 1 includes 384 separate Nsight Compute captures. The other suites in this refresh use timings only."
+              if counters and not profiled else "Nsight captures were collected separately from kernel timing."
               if profiled else "This timing-only run contains no DRAM or cache measurements."), "",
              "## Track 1", "",
              "All 384 timings cover one million rays each. Each cell compares a tree with the same scene and "
@@ -336,6 +368,25 @@ def report(data, out):
     for work, title in WORK.items():
         time, variant = min((timings["bistro", v, work], v) for v in KINDS)
         lines.append(f"| {title} | {timings['bistro', 'msah4', work]:.4f} | {time:.4f} | {variant} |")
+    if counters:
+        lines += ["", "### Nsight Compute", "",
+                  f"The [Track 1 archive]({os.path.relpath(folder, out)}/) contains the timings and counters. "
+                  "Each 32-byte DRAM sector count agrees with the byte counter. L2 and long-scoreboard "
+                  "stall rates are percentages. Each case has one capture.", "",
+                  "![DRAM read savings across eight scenes and four workloads](track1_dram.png)", "",
+                  "Bistro Exterior with stock MSAH4", "",
+                  "| Workload | B/ray | L2 hit | Long scoreboard | Lowest B/ray | Tree |",
+                  "|---|---:|---:|---:|---:|---|"]
+        for work, title in WORK.items():
+            key = "bistro", "msah4", work
+            best, variant = min((dram["bistro", v, work], v) for v in KINDS)
+            hit, stall = (counters[key][metric] for metric in OTHER_METRICS)
+            lines.append(f"| {title} | {dram[key]:.2f} | {hit:.2f}% | {stall:.2f}% | {best:.2f} | {variant} |")
+        base = "bistro", "sah4", ("bounce", "closest")
+        stock = "bistro", "msah4", ("bounce", "closest")
+        lines += ["", f"On Bistro bounce rays, switching from SAH4 to MSAH4 reduced DRAM reads by "
+                  f"{100*(1-dram[stock]/dram[base]):.2f}% and time by "
+                  f"{100*(1-timings[stock]/timings[base]):.2f}%. Small differences need repeated runs."]
     lines += ["", "## Track 2", "",
               "The seven-scene method run compares 32 configurations. Layouts include tuned build costs, "
               "breadth-first order and traversal options. Each uses one million bounce rays after a separate "
@@ -394,4 +445,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.archive:
         archive(args.archive, args.data)
-    report(args.data, args.out)
+    # The published refresh combines a later Track 1 profile with the earlier timing suites.
+    published = not args.archive and args.data.resolve() == ROOT / "results/rtx5070-refresh"
+    report(args.data, args.out, ROOT / "docs/data/rtx5070_v2" if published else None)

@@ -35,24 +35,24 @@
     sponza: {
       heading: "Sponza spills 4 MiB L2 by 4.25x",
       caption:
-        "On stock 128-byte nodes, the RTX 2070 Super reads 14.8x more DRAM per ray than the RTX 5070 (48 MiB L2). Sibling Prepared drops 2070S DRAM by 47.6% and speeds up runtime by 7.3%.",
-      maxVal: 891,
+        "On stock 128-byte nodes, the RTX 2070 Super reads 13x to 16x more DRAM per ray than the RTX 5070 (48 MiB L2). Sibling Prepared drops 2070S DRAM by 47.8% and speeds up runtime by 7.5%.",
+      maxVal: 882.6,
       rows: [
-        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 891.0, kind: "base" },
-        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 553.1, kind: "mid" },
-        { name: "2070S Sibling Prepared", sub: "-47.6% DRAM, -7.3% runtime", val: 466.8, kind: "winner" },
+        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 882.6, kind: "base" },
+        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 550.1, kind: "mid" },
+        { name: "2070S Sibling Prepared", sub: "-47.8% DRAM, -7.5% runtime", val: 461.1, kind: "winner" },
         { name: "5070 Stock (48 MiB L2)", sub: "Hardware cache reference", val: 60.2, kind: "reference" },
       ],
     },
     dragon: {
       heading: "Dragon spills 4 MiB L2 by 14.6x",
       caption:
-        "Even the RTX 5070 starts spilling on Dragon (58.3 MiB stock). On the 2070 Super, Sibling Prepared cuts DRAM by 47.1% and kernel time by 16.0% (18.59 ms down to 15.61 ms).",
-      maxVal: 1273,
+        "Even the RTX 5070 starts spilling on Dragon (58.3 MiB stock). On the 2070 Super, Sibling Prepared cuts DRAM by 47.4% and kernel time by 12.5% (18.64 ms down to 16.22 ms).",
+      maxVal: 1266.0,
       rows: [
-        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 1272.9, kind: "base" },
-        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 751.6, kind: "mid" },
-        { name: "2070S Sibling Prepared", sub: "-47.1% DRAM, -16.0% runtime", val: 672.8, kind: "winner" },
+        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 1266.0, kind: "base" },
+        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 750.5, kind: "mid" },
+        { name: "2070S Sibling Prepared", sub: "-47.4% DRAM, -12.5% runtime", val: 665.8, kind: "winner" },
         { name: "5070 Stock (48 MiB L2)", sub: "Hardware cache reference", val: 272.8, kind: "reference" },
       ],
     },

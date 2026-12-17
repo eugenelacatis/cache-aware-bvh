@@ -23,6 +23,7 @@
       </div>
       <div class="masthead-links">
         <a class="text-link" href="#figure-1">Figures</a>
+        <a class="text-link" href="https://github.com/eugenelacatis/cache-aware-bvh/blob/main/docs/report.pdf" target="_blank" rel="noreferrer">Report PDF &#8599;</a>
         <a class="btn-outline" href="https://github.com/eugenelacatis/cache-aware-bvh" target="_blank" rel="noreferrer">GitHub &#8599;</a>
       </div>
     </div>
@@ -35,7 +36,7 @@
     <div class="container hero-inner">
       <h1 class="hero-title">Can software beat<br />the GPU market?</h1>
       <p class="hero-lead">
-        Cutting ray-tracing DRAM accesses by 47% on an RTX 2070 Super (4 MiB L2) using conservative 64-byte 4-wide BVH nodes and lossless shared-vertex leaves.
+        Cutting ray-tracing DRAM accesses by 40% to 48% across four scenes on an RTX 2070 Super (4 MiB L2) using conservative 64-byte 4-wide BVH nodes and lossless shared-vertex leaves.
       </p>
 
       <div class="author-row" aria-label="Authors">
@@ -47,18 +48,18 @@
       <div class="metric-strip" aria-label="Key experimental results">
         <div class="metric-cell">
           <div class="metric-label">Sponza DRAM on RTX 2070 Super</div>
-          <div class="metric-value accent">-47.6%</div>
-          <div class="metric-note">891 B/ray down to 467 B/ray</div>
+          <div class="metric-value accent">-47.8%</div>
+          <div class="metric-note">882.6 B/ray down to 461.1 B/ray</div>
         </div>
         <div class="metric-cell">
           <div class="metric-label">Compaction visual error</div>
           <div class="metric-value">0 px</div>
-          <div class="metric-note">PSNR Infinity across 576,000 pixels</div>
+          <div class="metric-note">PSNR Infinity across 2,073,600 pixels per scene</div>
         </div>
         <div class="metric-cell">
           <div class="metric-label">Dragon kernel runtime on 2070S</div>
-          <div class="metric-value">-16.0%</div>
-          <div class="metric-note">18.59 ms down to 15.61 ms</div>
+          <div class="metric-value">-12.5%</div>
+          <div class="metric-note">18.64 ms down to 16.22 ms</div>
         </div>
       </div>
     </div>
@@ -131,7 +132,7 @@
           <aside class="margin-note">
             <h3 id="rank-heading">Sponza spills 4 MiB L2 by 4.25x</h3>
             <p id="rank-caption">
-              On stock 128-byte nodes, the RTX 2070 Super reads 14.8x more DRAM per ray than the RTX 5070 (48 MiB L2). Sibling Prepared drops 2070S DRAM by 47.6% and speeds up runtime by 7.3%.
+              On stock 128-byte nodes, the RTX 2070 Super reads 13x to 16x more DRAM per ray than the RTX 5070 (48 MiB L2). Sibling Prepared drops 2070S DRAM by 47.8% and speeds up runtime by 7.5%.
             </p>
             <div class="hardware-spec">
               <div class="spec-row">
@@ -225,6 +226,7 @@
           <a class="text-link" href="#figure-1">Figure 1</a>
           <a class="text-link" href="#figure-2">Figure 2</a>
           <a class="text-link" href="#figure-3">Figure 3</a>
+          <a class="text-link" href="https://github.com/eugenelacatis/cache-aware-bvh/blob/main/docs/report.pdf" target="_blank" rel="noreferrer">Report PDF &#8599;</a>
           <a class="text-link" href="https://github.com/eugenelacatis/cache-aware-bvh" target="_blank" rel="noreferrer">Repository &#8599;</a>
         </div>
       </div>

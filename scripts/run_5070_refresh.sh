@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tag=${1:?Usage: scripts/run_5070_refresh.sh NEW_TAG [core|experiments|all]}
 phase=${2:-all}
-[[ $tag =~ ^[A-Za-z0-9_-]+$ && $phase =~ ^(core|experiments|all)$ ]] || exit 2
+[[ $tag =~ ^[A-Za-z0-9_-]+$ && $phase =~ ^(core|experiments|all|resume-track1)$ ]] || exit 2
 export RUN_NCU=${RUN_NCU:-0} STUDY_TAG="$tag/study"
 [[ $RUN_NCU == 0 || $RUN_NCU == 1 ]] || exit 2
 root="results/$tag"
@@ -24,12 +24,26 @@ run_suite() {
 }
 failed=0
 if [[ $phase != experiments ]]; then
-    mkdir -p results
-    mkdir "$root" "$BUILD_DIR"
-    for name in bvhbuild bvhtrace bruteforce raygen tracedump bvhrender; do
-        ln -s "$bin/$name" "$BUILD_DIR/$name"
-    done
-    run_suite track1 scripts/run_benchmarks.sh "$tag/track1"
+    if [[ $phase == resume-track1 ]]; then
+        if [[ $RUN_NCU != 1 || ! -d $BUILD_DIR/bench_work || ! -f $root/status ]] ||
+           ! grep -qx 'Starting track1' "$root/status" ||
+           grep -qvE '^(Starting|Failed) track1$' "$root/status"; then
+            echo 'Resume requires a profiled run interrupted during Track 1.' >&2
+            exit 2
+        fi
+        backup=$(mktemp -d "$root/before-resume.XXXXXX")
+        cp -r "$root"/{status,track1.log,track1} "$backup/"
+        echo "Saved original checkpoint in $backup"
+        run_suite track1 scripts/run_benchmarks.sh "$tag/track1" --resume
+        if (( failed )); then exit 1; fi
+    else
+        mkdir -p results
+        mkdir "$root" "$BUILD_DIR"
+        for name in bvhbuild bvhtrace bruteforce raygen tracedump bvhrender; do
+            ln -s "$bin/$name" "$BUILD_DIR/$name"
+        done
+        run_suite track1 scripts/run_benchmarks.sh "$tag/track1"
+    fi
     run_suite method scripts/run_5070_method.sh "$tag/method"
     run_suite sizes scripts/run_5070_study.sh
     run_suite siblings scripts/run_5070_study.sh --siblings

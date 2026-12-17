@@ -67,8 +67,15 @@ else
 fi
 
 mkdir -p "${OUT_DIR}" "${WORK_DIR}"
-rm -f "${TREE_CSV}" "${TIMING_CSV}" "${NCU_CSV}"
-echo "scene,tree_tag,ray_kind,mode,metric_name,metric_unit,metric_value" > "${NCU_CSV}"
+declare -A checkpoint=()
+if [[ ${2:-} == --resume ]]; then
+    [[ $HAS_NCU == 1 && $RAY_COUNT == 1000000 ]] || exit 2
+    saved=$(python3 "$ROOT_DIR/scripts/track1_checkpoint.py" "$OUT_DIR" "$WORK_DIR")
+    while read -r state key; do checkpoint[$key]=$state; done <<< "$saved"
+else
+    rm -f "${TREE_CSV}" "${TIMING_CSV}" "${NCU_CSV}"
+    echo "scene,tree_tag,ray_kind,mode,metric_name,metric_unit,metric_value" > "${NCU_CSV}"
+fi
 
 profile_one() {
     local scene="$1"
@@ -79,12 +86,17 @@ profile_one() {
     local mode="$6"
     local verify_flag="$7"
 
-    "${BUILD_DIR}/bvhtrace" "${tree_bvh}" "${ray_file}" \
-        --mode "${mode}" --warmup 2 --iters 5 --stats ${verify_flag} \
-        --scene "${scene}" --csv "${TIMING_CSV}"
+    local key="$scene/$tree_tag/$ray_kind/$mode"
+    if [[ ${checkpoint[$key]:-} == profiled ]]; then return 0; fi
+    if [[ ${checkpoint[$key]:-} != timed ]]; then
+        "${BUILD_DIR}/bvhtrace" "${tree_bvh}" "${ray_file}" \
+            --mode "${mode}" --warmup 2 --iters 5 --stats ${verify_flag} \
+            --scene "${scene}" --csv "${TIMING_CSV}"
+    fi
 
     if [[ "${HAS_NCU}" == "1" ]]; then
         local raw_profile profile_rows
+        echo "Profiling $key"
         if raw_profile="$(ncu --cache-control none --clock-control base \
             -k regex:bvhTraceKernel --launch-skip 1 --launch-count 1 \
             --csv --print-metric-name name --print-units base --metrics "${NCU_METRICS}" \
@@ -108,38 +120,45 @@ run_scene() {
 
     echo "=== Scene: ${scene} ==="
     local sah2="${WORK_DIR}/${scene}_sah2.bvh"
-    # shellcheck disable=SC2086
-    "${BUILD_DIR}/bvhbuild" ${input_spec} "${sah2}" --kind sah2 ${extra_build_flags} --scene "${scene}" --stats-csv "${TREE_CSV}"
-
     local sah4="${WORK_DIR}/${scene}_sah4.bvh"
     local msah4="${WORK_DIR}/${scene}_msah4.bvh"
-    "${BUILD_DIR}/bvhbuild" "${sah2}" "${sah4}" --kind sah4 --scene "${scene}" --stats-csv "${TREE_CSV}"
-    "${BUILD_DIR}/bvhbuild" "${sah2}" "${msah4}" --kind msah4 --scene "${scene}" --stats-csv "${TREE_CSV}"
-
-    local trees=("sah2:${sah2}" "sah4:${sah4}" "msah4:${msah4}")
-    for tau in "${TAUS[@]}"; do
-        local mem_bvh="${WORK_DIR}/${scene}_mem4_${tau}.bvh"
-        "${BUILD_DIR}/bvhbuild" "${sah2}" "${mem_bvh}" --kind mem4 --tau "${tau}" --scene "${scene}" --stats-csv "${TREE_CSV}"
-        trees+=("mem4_sa_${tau}:${mem_bvh}")
-    done
-
     local iso_rays="${WORK_DIR}/${scene}_isotropic.rays"
     local cam_rays="${WORK_DIR}/${scene}_camera.rays"
     local bnc_rays="${WORK_DIR}/${scene}_bounce.rays"
-    "${BUILD_DIR}/raygen" "${sah2}" "${iso_rays}" "${RAY_COUNT}" 1 --kind isotropic
-    # shellcheck disable=SC2086
-    "${BUILD_DIR}/raygen" "${sah2}" "${cam_rays}" "${RAY_COUNT}" 2 --kind camera ${cam_flags}
-    "${BUILD_DIR}/raygen" "${sah2}" "${bnc_rays}" "${RAY_COUNT}" 3 --kind bounce
+    if [[ ${checkpoint[$scene]:-} != built ]]; then
+        # shellcheck disable=SC2086
+        "${BUILD_DIR}/bvhbuild" ${input_spec} "${sah2}" --kind sah2 ${extra_build_flags} --scene "${scene}" --stats-csv "${TREE_CSV}"
 
-    # Low-resolution bounce trace pass for measured-P memory-aware trees.
-    local meas_rays="${WORK_DIR}/${scene}_meas_bounce.rays"
-    local meas_trace="${WORK_DIR}/${scene}_meas_bounce.trace"
-    "${BUILD_DIR}/raygen" "${sah2}" "${meas_rays}" "${MEAS_RAYS}" 99 --kind bounce
-    "${BUILD_DIR}/tracedump" "${sah2}" "${meas_rays}" "${meas_trace}" closest
+        "${BUILD_DIR}/bvhbuild" "${sah2}" "${sah4}" --kind sah4 --scene "${scene}" --stats-csv "${TREE_CSV}"
+        "${BUILD_DIR}/bvhbuild" "${sah2}" "${msah4}" --kind msah4 --scene "${scene}" --stats-csv "${TREE_CSV}"
+
+        for tau in "${TAUS[@]}"; do
+            local mem_bvh="${WORK_DIR}/${scene}_mem4_${tau}.bvh"
+            "${BUILD_DIR}/bvhbuild" "${sah2}" "${mem_bvh}" --kind mem4 --tau "${tau}" --scene "${scene}" --stats-csv "${TREE_CSV}"
+        done
+
+        "${BUILD_DIR}/raygen" "${sah2}" "${iso_rays}" "${RAY_COUNT}" 1 --kind isotropic
+        # shellcheck disable=SC2086
+        "${BUILD_DIR}/raygen" "${sah2}" "${cam_rays}" "${RAY_COUNT}" 2 --kind camera ${cam_flags}
+        "${BUILD_DIR}/raygen" "${sah2}" "${bnc_rays}" "${RAY_COUNT}" 3 --kind bounce
+
+        # Low-resolution bounce trace pass for measured-P memory-aware trees.
+        local meas_rays="${WORK_DIR}/${scene}_meas_bounce.rays"
+        local meas_trace="${WORK_DIR}/${scene}_meas_bounce.trace"
+        "${BUILD_DIR}/raygen" "${sah2}" "${meas_rays}" "${MEAS_RAYS}" 99 --kind bounce
+        "${BUILD_DIR}/tracedump" "${sah2}" "${meas_rays}" "${meas_trace}" closest
+        for tau in 0.01 0.003 0.001; do
+            local mtree="${WORK_DIR}/${scene}_mem4_meas_${tau}.bvh"
+            "${BUILD_DIR}/bvhbuild" "${sah2}" "${mtree}" --kind mem4 --tau "${tau}" --p-trace "${meas_trace}" --scene "${scene}" --stats-csv "${TREE_CSV}"
+        done
+
+    fi
+    local trees=("sah2:${sah2}" "sah4:${sah4}" "msah4:${msah4}")
+    for tau in "${TAUS[@]}"; do
+        trees+=("mem4_sa_${tau}:${WORK_DIR}/${scene}_mem4_${tau}.bvh")
+    done
     for tau in 0.01 0.003 0.001; do
-        local mtree="${WORK_DIR}/${scene}_mem4_meas_${tau}.bvh"
-        "${BUILD_DIR}/bvhbuild" "${sah2}" "${mtree}" --kind mem4 --tau "${tau}" --p-trace "${meas_trace}" --scene "${scene}" --stats-csv "${TREE_CSV}"
-        trees+=("mem4_meas_${tau}:${mtree}")
+        trees+=("mem4_meas_${tau}:${WORK_DIR}/${scene}_mem4_meas_${tau}.bvh")
     done
 
     local first=1
@@ -166,9 +185,11 @@ run_scene "t8_large" "--t8" "--t8-gadgets 512 --t8-tris 24" ""
 
 # Hypothesis 1 sanity check: brute force vs 2-wide BVH on t8_large (16K rays).
 BF_RAYS="${WORK_DIR}/t8_bf.rays"
-"${BUILD_DIR}/raygen" "${WORK_DIR}/t8_large_sah2.bvh" "${BF_RAYS}" 16384 7
-"${BUILD_DIR}/bruteforce" "${WORK_DIR}/t8_large_sah2.bvh" "${BF_RAYS}" | tee "${OUT_DIR}/bruteforce_vs_bvh.txt"
-"${BUILD_DIR}/bvhtrace" "${WORK_DIR}/t8_large_sah2.bvh" "${BF_RAYS}" --warmup 1 --iters 5 | tee -a "${OUT_DIR}/bruteforce_vs_bvh.txt"
+if [[ ${2:-} != --resume || ! -s $OUT_DIR/bruteforce_vs_bvh.txt ]]; then
+    "${BUILD_DIR}/raygen" "${WORK_DIR}/t8_large_sah2.bvh" "${BF_RAYS}" 16384 7
+    "${BUILD_DIR}/bruteforce" "${WORK_DIR}/t8_large_sah2.bvh" "${BF_RAYS}" | tee "${OUT_DIR}/bruteforce_vs_bvh.txt"
+    "${BUILD_DIR}/bvhtrace" "${WORK_DIR}/t8_large_sah2.bvh" "${BF_RAYS}" --warmup 1 --iters 5 | tee -a "${OUT_DIR}/bruteforce_vs_bvh.txt"
+fi
 
 # 2. Stanford Dragon (if meshes/dragon.obj exists).
 if [[ -f "${ROOT_DIR}/meshes/dragon.obj" ]]; then

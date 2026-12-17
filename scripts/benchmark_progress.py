@@ -93,7 +93,8 @@ class Display:
 
 def run(root, suite, command):
     display = Display()
-    with (root / f"{suite}.log").open("w") as log:
+    mode = "a" if suite == "track1" and "--resume" in command else "w"
+    with (root / f"{suite}.log").open(mode) as log:
         with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
                               env={**os.environ, "PYTHONUNBUFFERED": "1"}) as child:
             while True:
@@ -129,6 +130,8 @@ def watch(root, once=False):
                 display.update(progress(root, suite))
                 if launcher_stopped(root):
                     print(f"Stopped during {suite}. No profile launcher is running. Saved results: {root}")
+                    if suite == "track1":
+                        print(f"Resume with ./scripts/profile_5070.sh --resume {root.name}")
                     return 1
             else:
                 display.update(status[-1])

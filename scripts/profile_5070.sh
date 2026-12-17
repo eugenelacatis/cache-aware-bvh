@@ -4,6 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export BUILD_DIR=$(realpath "${BUILD_DIR:-build-rtx5070}")
 tag="rtx5070-profiled-$(date -u +%Y%m%d-%H%M%S)"
+phase=all
+if [[ $# != 0 ]]; then
+    if [[ $# != 2 || $1 != --resume || ! $2 =~ ^rtx5070-profiled-[0-9]{8}-[0-9]{6}$ ]]; then
+        echo "Usage: $0 [--resume rtx5070-profiled-YYYYMMDD-HHMMSS]" >&2
+        exit 2
+    fi
+    tag=$2
+    phase=resume-track1
+fi
 root="results/$tag"
 exec 7<"$0"
 flock -n 7 || { echo 'Another profile run is active.' >&2; exit 1; }
@@ -42,9 +51,11 @@ if ! query; then
 fi
 python3 scripts/ncu_metrics.py select < "$temp/metrics"
 ./scripts/restore_meshes.sh
-cmake --build "$BUILD_DIR" -j 6
-./scripts/run_tests.sh
+if [[ $phase == all ]]; then
+    cmake --build "$BUILD_DIR" -j 6
+    ./scripts/run_tests.sh
+fi
 echo "Saving measurements and per-suite logs in $root"
-./scripts/run_5070_refresh.sh "$tag" all
+./scripts/run_5070_refresh.sh "$tag" "$phase"
 python3 scripts/report_5070_refresh.py --archive "$root" --data "$root/public" --out "$root/plots"
 echo "Finished. See $root/plots/README.md and $root/public/"

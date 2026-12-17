@@ -65,13 +65,17 @@ def test_bistro_track2_matches_2070s_workloads_and_has_all_counters():
     }
 
 
-def test_track1_profile_includes_bistro_and_rejects_incomplete_capture(tmp_path):
-    folder = ROOT / "docs/data/rtx5070_v2"
+@pytest.mark.parametrize("archive,bistro_bytes", [
+    ("rtx5070_pr38", 881_530_368),
+    ("rtx5070_v2", 884_762_624),
+])
+def test_track1_profile_includes_bistro_and_rejects_incomplete_capture(tmp_path, archive, bistro_bytes):
+    folder = ROOT / "docs/data" / archive
     timings = report.track1_timings(folder)
     counters = report.track1_counters(folder, timings)
     assert len(counters) == 384
     assert sum(s == "bistro" for s, _, _ in counters) == 48
-    assert counters["bistro", "msah4", ("bounce", "closest")]["dram__bytes_read.sum"] == 881530368
+    assert counters["bistro", "msah4", ("bounce", "closest")]["dram__bytes_read.sum"] == bistro_bytes
     (tmp_path / "tree_metrics.csv").write_bytes((folder / "tree_metrics.csv").read_bytes())
     lines = (folder / "ncu_metrics.csv").read_text().splitlines(keepends=True)
     (tmp_path / "ncu_metrics.csv").write_text("".join(lines[:-1]))

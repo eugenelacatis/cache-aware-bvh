@@ -1,0 +1,6 @@
+gpu_name,l2_bytes,scene,tree_path,kind,p_source,tau,width,tris,nodes,tree_bytes,ray_kind,mode,rays,warmup,iters,mean_ms,min_ms,std_ms,mrays_per_s,boxes_per_ray,tris_tested_per_ray,mismatches
+"NVIDIA GeForce RTX 5070",50331648,bistro:stock_msah4,build/method_work/bistro_stock_msah4.bvh,msah4,sa,nan,4,2837209,383401,190183488,bounce,closest,1000000,5,20,17.690698,16.941343,0.391042,56.5269,126.6624,36.4952,0
+"NVIDIA GeForce RTX 5070",50331648,bistro:compact_grouped,build/method_work/bistro_tuned_msah4_bfs.bvh,msah4,sa,nan,4,2837209,395728,139648864,bounce,closest,1000000,5,20,15.943969,15.431936,0.387175,62.7196,127.9470,37.4181,0
+"NVIDIA GeForce RTX 5070",50331648,bistro:sibling_prepared,build/method_work/bistro_tuned_msah4_bfs.bvh,msah4,sa,nan,4,2837209,395728,107602304,bounce,closest,1000000,5,20,17.222509,16.895424,0.169682,58.0636,127.9470,37.4181,0
+"NVIDIA GeForce RTX 5070",50331648,bistro:harsha_sibling_direct,build/method_work/bistro_tuned_msah4_bfs.bvh,msah4,sa,nan,4,2837209,395728,107602304,bounce,closest,1000000,5,20,14.421504,13.799392,0.312484,69.3409,127.9470,37.4181,0
+"NVIDIA GeForce RTX 5070",50331648,bistro:mem4_sibling_direct,build/method_work/bistro_tuned_mem4_bfs.bvh,mem4,sa,0.1,4,2837209,395722,107602976,bounce,closest,1000000,5,20,14.471902,13.799488,0.336082,69.0994,127.1716,37.3595,0

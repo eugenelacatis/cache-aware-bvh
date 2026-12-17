@@ -36,8 +36,6 @@
   const clipPlayBtn = document.getElementById("clip-play-btn");
   let clipVideo = document.getElementById("clip-video");
   const bvhCanvas = document.getElementById("bvh-canvas");
-  const stageSceneBadge = document.getElementById("stage-scene-badge");
-  const stageTriBadge = document.getElementById("stage-tri-badge");
 
   const rankTabs = document.getElementById("rank-tabs");
   const rankHeading = document.getElementById("rank-heading");
@@ -62,24 +60,24 @@
   // matched: docs/data/{rtx2070s_v2,rtx5070_v2}/ncu_metrics.csv (MSAH4).
   // Layouts: method_ncu.csv in rtx2070s_v2, rtx5070 and rtx5070-bistro.
   // Each layout series follows LAYOUTS order and has its own stock capture.
-  const LAYOUTS = ["Stock MSAH4", "Compact + Grouped", "Sibling Prepared", "Sibling Direct"];
+  const LAYOUTS = ["Original MSAH4", "Compact + Grouped", "Sibling Prepared", "Sibling Direct"];
   const RANK_DATA = {
     sponza: {
-      heading: "Sponza (17.0 MiB stock BVH)",
+      heading: "Sponza (17.0 MiB original BVH)",
       caption: "The original BVH fits within the RTX 5070’s 48 MiB L2 cache but exceeds the 4 MiB available on the RTX 2070 Super. In the matched test, the RTX 2070 Super read 11.9 times as many bytes per ray.",
       matched: [882717600, 74255360],
       turing: [882600128, 550143872, 461145952, 419991872],
       blackwell: [69508608, 52286976, 56995072, 46473472],
     },
     dragon: {
-      heading: "Dragon (58.3 MiB stock BVH)",
+      heading: "Dragon (58.3 MiB original BVH)",
       caption: "Compression reduced the BVH to 31.3 MiB, bringing it within the RTX 5070’s L2 capacity. On that GPU, Sibling Direct reduced DRAM traffic by 75.4%, the largest reduction among the three scenes.",
       matched: [1265828480, 276439296],
       turing: [1265976896, 750474240, 665783488, 634619616],
       blackwell: [274834432, 91998464, 68619520, 67604480],
     },
     bistro: {
-      heading: "Bistro (181.4 MiB stock BVH)",
+      heading: "Bistro (181.4 MiB original BVH)",
       caption: "At 102.6 MiB, the compact BVH still exceeds twice the L2 capacity of the RTX 5070. With Sibling Direct, DRAM reads on that GPU fell from 882.9 to 287.5 bytes per ray.",
       matched: [4043003104, 884762624],
       turing: [3923707296, 2733635776, 2369350624, 2213726144],
@@ -166,9 +164,13 @@
         </div>`;
     }
     rankList.innerHTML = `
+      <div class="rank-legend"><span>RTX 2070 Super</span><span>RTX 5070</span></div>
       <div class="rank-group">
-        <div class="rank-legend"><span>RTX 2070 Super</span><span>RTX 5070</span></div>
-        ${pair("Matched baseline", matched[0], matched[1])}
+        <h4 class="rank-group-title">Same tree on both GPUs</h4>
+        ${pair("Original MSAH4", matched[0], matched[1])}
+      </div>
+      <div class="rank-group">
+        <h4 class="rank-group-title">Compression study</h4>
         ${LAYOUTS.map((label, i) => pair(label, turing[i], blackwell[i], i > 0)).join("")}
       </div>`;
     stopRankAnimation = animateBars(rankList);
@@ -185,20 +187,14 @@
   // ---------------------------------------------------------------------------
   const CLIPS = {
     dragon: {
-      name: "Stanford Dragon",
-      tris: "871K triangles",
       src: "./public/clips/dragon.mp4",
       seed: 1,
     },
     sponza: {
-      name: "Crytek Sponza",
-      tris: "262K triangles",
       src: "./public/clips/sponza.mp4",
       seed: 2,
     },
     bistro: {
-      name: "Lumberyard Bistro",
-      tris: "2.8M triangles",
       src: "./public/clips/bistro.mp4",
       seed: 3,
     },
@@ -432,8 +428,6 @@
     function showClip() {
       if (pendingClip !== next) return;
       pendingClip = null;
-      stageSceneBadge.textContent = item.name;
-      stageTriBadge.textContent = item.tris;
       usingVideo = !next.error;
       clipVideo.pause();
       if (usingVideo) {
@@ -535,7 +529,7 @@
       `<div class="ledger-bar ${kind}"><span>${name}</span>` +
       `<div class="ledger-track"><div class="ledger-fill" style="width:${((value / max) * 100).toFixed(1)}%"></div></div>` +
       `<strong data-bar-value="${value}" data-format="${format}">${barFormats[format](value)}</strong></div>`;
-    return `<div class="ledger-bars"><h4>${title}</h4>${row("Stock", "stock", stock)}${row("Compact", "compact", compact)}</div>`;
+    return `<div class="ledger-bars"><h4>${title}</h4>${row("Original", "stock", stock)}${row("Compact", "compact", compact)}</div>`;
   }
 
   function renderLedger(entry) {

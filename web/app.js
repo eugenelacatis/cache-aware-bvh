@@ -56,6 +56,17 @@
         { name: "5070 Stock (48 MiB L2)", sub: "Hardware cache reference", val: 272.8, kind: "reference" },
       ],
     },
+    bistro: {
+      heading: "Bistro spills 4 MiB L2 by 45.3x",
+      caption:
+        "Bistro's 181.4 MiB tree overflows even the RTX 5070's 48 MiB L2, by 3.8x. On the 2070 Super, Sibling Prepared cuts DRAM by 39.6% and kernel time by 12.1%. RTX 5070 Bistro numbers are not in yet.",
+      maxVal: 3923.7,
+      rows: [
+        { name: "2070S Stock MSAH4", sub: "128 B nodes, 48 B triangles", val: 3923.7, kind: "base" },
+        { name: "2070S Compact + Grouped", sub: "64 B quantized AABBs", val: 2733.6, kind: "mid" },
+        { name: "2070S Sibling Prepared", sub: "-39.6% DRAM, -12.1% runtime", val: 2369.4, kind: "winner" },
+      ],
+    },
   };
 
   function renderRankBars(sceneKey) {

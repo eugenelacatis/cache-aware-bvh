@@ -312,18 +312,24 @@ code {
 .clip-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  min-height: 320px;
+  /* The 1344 × 756 captures include 64 blank rows below the viewer. */
+  aspect-ratio: 1344 / 692;
   background: var(--stage);
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-md);
   overflow: hidden;
 }
 
-/* The 1344 × 756 captures include 64 blank rows below the viewer. */
-.clip-stage:has(.clip-video:not(.hidden)) {
-  aspect-ratio: 1344 / 692;
-  min-height: 0;
+@media (prefers-reduced-motion: no-preference) {
+  .clip-video,
+  .compare-img {
+    animation: reveal-frame var(--dur-fast) var(--ease-out);
+  }
+}
+
+@keyframes reveal-frame {
+  from { opacity: 0.82; }
+  to { opacity: 1; }
 }
 
 .clip-video {
@@ -357,10 +363,11 @@ code {
   border-radius: 50%;
   background: var(--surface-glass);
   fill: var(--ink-strong);
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 
 .clip-toggle.is-playing svg {
-  visibility: hidden;
+  opacity: 0;
 }
 
 .stage-overlay-top {
@@ -560,7 +567,7 @@ code {
 .slider-frame {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   background: var(--stage);
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-md);

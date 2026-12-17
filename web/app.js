@@ -1,15 +1,16 @@
 (function () {
   "use strict";
 
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   function positionHighlight(tabs) {
     const active = tabs.querySelector(".active");
     if (!active) return;
-    tabs.style.setProperty("--tab-x", active.offsetLeft + "px");
-    tabs.style.setProperty("--tab-y", active.offsetTop + "px");
-    tabs.style.setProperty("--tab-width", active.offsetWidth + "px");
-    tabs.style.setProperty("--tab-height", active.offsetHeight + "px");
+    const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = active;
+    tabs.style.setProperty("--tab-x", offsetLeft + "px");
+    tabs.style.setProperty("--tab-y", offsetTop + "px");
+    tabs.style.setProperty("--tab-width", offsetWidth + "px");
+    tabs.style.setProperty("--tab-height", offsetHeight + "px");
     tabs.classList.add("has-highlight");
   }
 
@@ -33,7 +34,7 @@
 
   const clipTabs = document.getElementById("clip-tabs");
   const clipPlayBtn = document.getElementById("clip-play-btn");
-  const clipVideo = document.getElementById("clip-video");
+  let clipVideo = document.getElementById("clip-video");
   const bvhCanvas = document.getElementById("bvh-canvas");
   const stageSceneBadge = document.getElementById("stage-scene-badge");
   const stageTriBadge = document.getElementById("stage-tri-badge");
@@ -50,8 +51,8 @@
   const sliderFrame = document.getElementById("slider-frame");
   const clipStock = document.getElementById("clip-stock");
   const sliderHandle = document.getElementById("slider-handle");
-  const imgStock = document.getElementById("img-stock");
-  const imgCompact = document.getElementById("img-compact");
+  let imgStock = document.getElementById("img-stock");
+  let imgCompact = document.getElementById("img-compact");
   const compareLedger = document.getElementById("compare-ledger");
 
   // ---------------------------------------------------------------------------
@@ -64,22 +65,22 @@
   const LAYOUTS = ["Stock MSAH4", "Compact + Grouped", "Sibling Prepared", "Sibling Direct"];
   const RANK_DATA = {
     sponza: {
-      heading: "Sponza fits in the RTX 5070’s L2",
-      size: 17.0,
+      heading: "Sponza (17.0 MiB stock BVH)",
+      caption: "The original BVH fits within the RTX 5070’s 48 MiB L2 cache but exceeds the 4 MiB available on the RTX 2070 Super. In the matched test, the RTX 2070 Super read 11.9 times as many bytes per ray.",
       matched: [882717600, 74255360],
       turing: [882600128, 550143872, 461145952, 419991872],
       blackwell: [69508608, 52286976, 56995072, 46473472],
     },
     dragon: {
-      heading: "Dragon exceeds both L2 caches",
-      size: 58.3,
+      heading: "Dragon (58.3 MiB stock BVH)",
+      caption: "Compression reduced the BVH to 31.3 MiB, bringing it within the RTX 5070’s L2 capacity. On that GPU, Sibling Direct reduced DRAM traffic by 75.4%, the largest reduction among the three scenes.",
       matched: [1265828480, 276439296],
       turing: [1265976896, 750474240, 665783488, 634619616],
       blackwell: [274834432, 91998464, 68619520, 67604480],
     },
     bistro: {
-      heading: "Bistro is 3.8× the RTX 5070’s L2 size",
-      size: 181.4,
+      heading: "Bistro (181.4 MiB stock BVH)",
+      caption: "At 102.6 MiB, the compact BVH still exceeds twice the L2 capacity of the RTX 5070. With Sibling Direct, DRAM reads on that GPU fell from 882.9 to 287.5 bytes per ray.",
       matched: [4043003104, 884762624],
       turing: [3923707296, 2733635776, 2369350624, 2213726144],
       blackwell: [882898688, 435941632, 306398976, 287548160],
@@ -93,7 +94,7 @@
   };
 
   function animateBars(chart) {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (reducedMotion.matches) return;
 
     const bars = Array.from(chart.querySelectorAll("[data-bar-value]"), (label) => ({
       label,
@@ -106,7 +107,8 @@
       for (const { fill, label, savings, value, format } of bars) {
         if (format === barFormats.ray) fill.style.setProperty("--progress", progress);
         else fill.style.transform = progress === 1 ? "" : `scaleX(${progress})`;
-        label.textContent = format(value * progress);
+        const text = format(value * progress);
+        if (label.textContent !== text) label.textContent = text;
         if (savings) savings.textContent = (Number(savings.dataset.percent) * progress).toFixed(1);
       }
     }
@@ -118,7 +120,7 @@
       observer.disconnect();
       const start = performance.now();
       function tick(now) {
-        const t = Math.min(1, Math.max(0, (now - start) / 850));
+        const t = reducedMotion.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 850));
         draw(1 - (1 - t) ** 3);
         if (t < 1) frame = requestAnimationFrame(tick);
       }
@@ -149,11 +151,9 @@
 
   function renderRankBars(sceneKey) {
     stopRankAnimation?.();
-    const { heading, size, matched, turing, blackwell } = RANK_DATA[sceneKey];
+    const { heading, caption, matched, turing, blackwell } = RANK_DATA[sceneKey];
     rankHeading.textContent = heading;
-    rankCaption.textContent =
-      `With the ${size.toFixed(1)} MiB stock tree, the RTX 2070 Super reads ${(matched[0] / matched[1]).toFixed(1)}× as many bytes per ray as the RTX 5070. ` +
-      `In the separate RTX 5070 layout test, Sibling Direct reduces DRAM reads by ${(100 * (1 - blackwell[3] / blackwell[0])).toFixed(1)}% versus stock.`;
+    rankCaption.textContent = caption;
     const maximum = Math.max(...matched, ...turing, ...blackwell);
     function pair(label, first, second, showSavings = false) {
       return `
@@ -168,7 +168,7 @@
     rankList.innerHTML = `
       <div class="rank-group">
         <div class="rank-legend"><span>RTX 2070 Super</span><span>RTX 5070</span></div>
-        ${pair("Matched stock", matched[0], matched[1])}
+        ${pair("Matched baseline", matched[0], matched[1])}
         ${LAYOUTS.map((label, i) => pair(label, turing[i], blackwell[i], i > 0)).join("")}
       </div>`;
     stopRankAnimation = animateBars(rankList);
@@ -177,7 +177,7 @@
 
   rankTabs.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-scene]");
-    if (btn) renderRankBars(btn.dataset.scene);
+    if (btn && !btn.classList.contains("active")) renderRankBars(btn.dataset.scene);
   });
 
   // ---------------------------------------------------------------------------
@@ -198,14 +198,14 @@
     },
     bistro: {
       name: "Lumberyard Bistro",
-      tris: "2.8M+ triangles",
+      tris: "2.8M triangles",
       src: "./public/clips/bistro.mp4",
       seed: 3,
     },
   };
 
   let usingVideo = false;
-  let simPlaying = !reducedMotion;
+  let simPlaying = !reducedMotion.matches;
   let simTime = 0;
   let lastFrameTs = 0;
 
@@ -317,6 +317,12 @@
     ctx.stroke();
   }
 
+  let canvasFrame;
+  function scheduleCanvas() {
+    cancelAnimationFrame(canvasFrame);
+    if (!usingVideo) canvasFrame = requestAnimationFrame(renderBvhCanvas);
+  }
+
   function renderBvhCanvas(ts) {
     if (!usingVideo) {
       if (lastFrameTs && simPlaying) {
@@ -328,9 +334,11 @@
       const rect = bvhCanvas.getBoundingClientRect();
       const w = Math.max(320, Math.round(rect.width));
       const h = Math.max(200, Math.round(rect.height));
-      if (bvhCanvas.width !== w * dpr || bvhCanvas.height !== h * dpr) {
-        bvhCanvas.width = w * dpr;
-        bvhCanvas.height = h * dpr;
+      const pixelWidth = Math.round(w * dpr);
+      const pixelHeight = Math.round(h * dpr);
+      if (bvhCanvas.width !== pixelWidth || bvhCanvas.height !== pixelHeight) {
+        bvhCanvas.width = pixelWidth;
+        bvhCanvas.height = pixelHeight;
       }
 
       const ctx = bvhCanvas.getContext("2d");
@@ -396,7 +404,7 @@
       ctx.fill();
     }
 
-    window.requestAnimationFrame(renderBvhCanvas);
+    if (simPlaying && !usingVideo) canvasFrame = requestAnimationFrame(renderBvhCanvas);
   }
 
   function syncPlaybackControl() {
@@ -407,45 +415,65 @@
     clipPlayBtn.title = label;
   }
 
-  clipVideo.addEventListener("play", syncPlaybackControl);
-  clipVideo.addEventListener("pause", syncPlaybackControl);
-
-  async function selectClip(key) {
+  let pendingClip;
+  function selectClip(key) {
     const item = CLIPS[key];
-    currentBoxes = makeBvhHierarchy(item.seed);
-    stageSceneBadge.textContent = item.name;
-    stageTriBadge.textContent = item.tris;
-
     selectTab(clipTabs, (btn) => btn.dataset.clip === key);
 
-    clipVideo.pause();
-    usingVideo = false;
+    // Keep the current frame visible until the next clip can paint.
+    const next = document.createElement("video");
+    if (pendingClip) pendingClip.removeAttribute("src");
+    pendingClip = next;
+    next.id = "clip-video";
+    next.className = "clip-video";
+    next.muted = next.loop = next.playsInline = true;
+    next.preload = "auto";
 
-    try {
-      const resp = await fetch(item.src, { method: "HEAD", cache: "no-store" });
-      if (!resp.ok) throw new Error("missing");
-      clipVideo.src = item.src;
-      clipVideo.classList.remove("hidden");
-      bvhCanvas.classList.add("hidden");
-      usingVideo = true;
-      if (!reducedMotion) clipVideo.play().catch(syncPlaybackControl);
-    } catch (_) {
-      clipVideo.removeAttribute("src");
-      clipVideo.classList.add("hidden");
-      bvhCanvas.classList.remove("hidden");
-      usingVideo = false;
+    function showClip() {
+      if (pendingClip !== next) return;
+      pendingClip = null;
+      stageSceneBadge.textContent = item.name;
+      stageTriBadge.textContent = item.tris;
+      usingVideo = !next.error;
+      clipVideo.pause();
+      if (usingVideo) {
+        clipVideo.replaceWith(next);
+        clipVideo = next;
+        bvhCanvas.classList.add("hidden");
+        next.addEventListener("play", syncPlaybackControl);
+        next.addEventListener("pause", syncPlaybackControl);
+        if (!reducedMotion.matches) next.play().catch(syncPlaybackControl);
+      } else {
+        clipVideo.classList.add("hidden");
+        bvhCanvas.classList.remove("hidden");
+        currentBoxes = makeBvhHierarchy(item.seed);
+        lastFrameTs = 0;
+      }
+      scheduleCanvas();
+      syncPlaybackControl();
     }
-    syncPlaybackControl();
+    next.addEventListener("loadeddata", showClip, { once: true });
+    next.addEventListener("error", showClip, { once: true });
+    next.src = item.src;
   }
+
+  reducedMotion.addEventListener("change", () => {
+    if (!reducedMotion.matches) return;
+    simPlaying = false;
+    clipVideo.pause();
+    syncPlaybackControl();
+  });
 
   clipTabs.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-clip]");
-    if (btn) selectClip(btn.dataset.clip);
+    if (btn && !btn.classList.contains("active")) selectClip(btn.dataset.clip);
   });
 
   clipPlayBtn.addEventListener("click", () => {
     if (!usingVideo) {
       simPlaying = !simPlaying;
+      lastFrameTs = 0;
+      scheduleCanvas();
       syncPlaybackControl();
     } else if (clipVideo.paused) {
       clipVideo.play().catch(syncPlaybackControl);
@@ -469,23 +497,36 @@
     sliderHandle.setAttribute("aria-valuenow", String(Math.round(splitPct)));
   }
 
-  function updateView() {
+  let viewRequest = 0;
+  async function updateView() {
     const entry = scenes[activeScene];
-    // Scenes without heatmaps (or the fallback preview) show the render instead.
-    const shown = view === "memory" && !(entry && entry.stockSectorsUrl) ? "render" : view;
-    if (entry) {
-      imgStock.src = shown === "memory" ? entry.stockSectorsUrl : entry.stockUrl;
-      imgCompact.src = shown === "memory" ? entry.compactSectorsUrl : entry.compactUrl;
-    }
-    memoryLegend.classList.toggle("hidden", shown !== "memory");
-    if (shown === "memory") {
+    if (!entry) return;
+    const request = ++viewRequest;
+    const memory = view === "memory" && Boolean(entry.stockSectorsUrl);
+    viewTabs.querySelector('[data-view="memory"]').disabled = !entry.stockSectorsUrl;
+    selectTab(viewTabs, (btn) => btn.dataset.view === (memory ? "memory" : "render"));
+
+    // Decode both sides before replacing either half of the comparison.
+    const stock = imgStock.cloneNode(false);
+    const compact = imgCompact.cloneNode(false);
+    stock.src = memory ? entry.stockSectorsUrl : entry.stockUrl;
+    compact.src = memory ? entry.compactSectorsUrl : entry.compactUrl;
+    const description = memory ? "Memory requests per pixel" : "Rendered image";
+    stock.alt = `${description} for ${entry.label} with the original BVH`;
+    compact.alt = `${description} for ${entry.label} with the compact BVH`;
+    await Promise.allSettled([stock.decode(), compact.decode()]);
+    if (request !== viewRequest) return;
+    imgStock.replaceWith(stock);
+    imgCompact.replaceWith(compact);
+    imgStock = stock;
+    imgCompact = compact;
+    memoryLegend.classList.toggle("hidden", !memory);
+    if (memory) {
       const maxBytes = entry.sectors_scale_max * 32;
       const ticks = [0, maxBytes / 2, maxBytes].map((v) => `${v.toLocaleString()} B`);
       ticks[2] += " or more";
       Array.from(legendTicks.children).forEach((span, i) => (span.textContent = ticks[i]));
     }
-    viewTabs.querySelector('[data-view="memory"]').disabled = !(entry && entry.stockSectorsUrl);
-    selectTab(viewTabs, (btn) => btn.dataset.view === shown);
   }
 
   function ledgerBars(title, stock, compact, format) {
@@ -499,18 +540,22 @@
 
   function renderLedger(entry) {
     stopLedgerAnimations.forEach((stop) => stop?.());
-    const psnr = entry.psnr_db === null ? "Infinity (exact)" : `${entry.psnr_db.toFixed(2)} dB`;
+    if (entry.total_pixels == null) {
+      compareLedger.textContent = "Comparison data unavailable.";
+      return;
+    }
+    const psnr = entry.psnr_db === null ? "∞ (exact match)" : `${entry.psnr_db.toFixed(2)} dB`;
     const passCls = entry.mismatched_pixels === 0 ? "pass" : "";
     compareLedger.innerHTML = [
-      `<div class="ledger-row"><span>Resolution</span><strong>${entry.width} x ${entry.height}</strong></div>`,
+      `<div class="ledger-row"><span>Resolution</span><strong>${entry.width} × ${entry.height}</strong></div>`,
       `<div class="ledger-row"><span>Mismatched pixels</span><strong class="${passCls}">${entry.mismatched_pixels.toLocaleString()} / ${entry.total_pixels.toLocaleString()}</strong></div>`,
-      `<div class="ledger-row"><span>Max channel error</span><strong class="${passCls}">${entry.max_abs_error}</strong></div>`,
+      `<div class="ledger-row"><span>Maximum channel error</span><strong class="${passCls}">${entry.max_abs_error}</strong></div>`,
       `<div class="ledger-row"><span>PSNR</span><strong class="${passCls}">${psnr}</strong></div>`,
       entry.stock_bytes && entry.compact_bytes
         ? ledgerBars("BVH size", entry.stock_bytes, entry.compact_bytes, "mib")
         : "",
       entry.stock_sectors_per_pixel && entry.compact_sectors_per_pixel
-        ? ledgerBars("Bytes requested per pixel", entry.stock_sectors_per_pixel * 32,
+        ? ledgerBars("Average bytes requested per pixel", entry.stock_sectors_per_pixel * 32,
             entry.compact_sectors_per_pixel * 32, "bytes")
         : "",
     ].join("");
@@ -547,10 +592,10 @@
     ctx.fillStyle = "#f5efe8";
     ctx.font = "400 34px 'Instrument Serif', Georgia, serif";
     ctx.textAlign = "center";
-    ctx.fillText("Awaiting Ubuntu render captures", 480, 205);
+    ctx.fillText("Images unavailable", 480, 205);
     ctx.fillStyle = "#c2b7aa";
     ctx.font = "400 16px 'Source Sans 3', sans-serif";
-    ctx.fillText("Run ./scripts/render_visual_comparison.sh to export PNGs to web/public/comparisons/", 480, 240);
+    ctx.fillText("Reload the page to try again.", 480, 240);
     return canvas.toDataURL("image/png");
   }
 
@@ -571,14 +616,9 @@
       const preview = makeFallbackDataUrl();
       scenes = [
         {
-          label: "Verification Preview",
+          label: "Preview",
           width: 960,
           height: 600,
-          total_pixels: 576000,
-          mismatched_pixels: 0,
-          mismatch_pct: 0,
-          max_abs_error: 0,
-          psnr_db: null,
           stockUrl: preview,
           compactUrl: preview,
         },
@@ -591,7 +631,9 @@
       btn.type = "button";
       btn.role = "tab";
       btn.textContent = s.label;
-      btn.addEventListener("click", () => selectScene(idx));
+      btn.addEventListener("click", () => {
+        if (idx !== activeScene) selectScene(idx);
+      });
       sceneTabs.appendChild(btn);
     });
     selectScene(0);
@@ -602,27 +644,24 @@
     return ((clientX - rect.left) / rect.width) * 100;
   }
 
-  let dragging = false;
   sliderFrame.addEventListener("pointerdown", (e) => {
-    dragging = true;
+    if (!e.isPrimary || e.button !== 0) return;
     sliderFrame.setPointerCapture(e.pointerId);
     setSplit(pointerToPct(e.clientX));
   });
   sliderFrame.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
+    if (!sliderFrame.hasPointerCapture(e.pointerId)) return;
     setSplit(pointerToPct(e.clientX));
   });
-  sliderFrame.addEventListener("pointerup", () => {
-    dragging = false;
-  });
   sliderHandle.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.preventDefault();
     if (e.key === "ArrowLeft") setSplit(splitPct - 2);
     if (e.key === "ArrowRight") setSplit(splitPct + 2);
   });
 
   viewTabs.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-view]");
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || btn.classList.contains("active")) return;
     view = btn.dataset.view;
     updateView();
   });
@@ -675,8 +714,7 @@
 
   renderRankBars("sponza");
   setSplit(50);
-  updateView();
   selectClip("dragon");
   initComparisons();
-  window.requestAnimationFrame(renderBvhCanvas);
+  new ResizeObserver(scheduleCanvas).observe(bvhCanvas);
 })();

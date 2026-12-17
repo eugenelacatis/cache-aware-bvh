@@ -1,4 +1,7 @@
 import csv
+import hashlib
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -41,10 +44,18 @@ def test_resume_preserves_unpaired_timing_and_rejects_partial_capture(tmp_path):
         checkpoint(tmp_path, tmp_path)
 
 
-def test_track1_only_stops_before_method_and_full_report(tmp_path, monkeypatch):
-    import shutil
-    import subprocess
+@pytest.fixture
+def mesh(tmp_path):
+    folder = tmp_path / "meshes"
+    folder.mkdir()
+    path = folder / "dragon.obj"
+    path.write_bytes(b"v 0 0 0\n")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    (folder / "SHA256SUMS").write_text(f"{digest}  meshes/dragon.obj\n")
+    return path
 
+
+def test_track1_only_stops_before_method_and_full_report(tmp_path, monkeypatch, mesh):
     tag = "rtx5070-profiled-20261216-235540"
     run = tmp_path / "results" / tag
     (run / "track1").mkdir(parents=True)
@@ -59,7 +70,6 @@ def test_track1_only_stops_before_method_and_full_report(tmp_path, monkeypatch):
     for name, body in {
         "ncu": "echo dram__bytes_read.sum; echo dram__sectors_read.sum",
         "nvidia-smi": "exit 0",
-        "restore_meshes.sh": "exit 0",
         "run_benchmarks.sh": f'[[ $1 == {tag}/track1 && $2 == --resume ]]',
     }.items():
         path = scripts / name
@@ -72,3 +82,20 @@ def test_track1_only_stops_before_method_and_full_report(tmp_path, monkeypatch):
     assert (run / "status").read_text().splitlines() == ["Starting track1", "Starting track1", "Passed track1"]
     assert (run / "track1-only.complete").exists()
     assert (run / "track1.log").read_text() == "previous log\n"
+    assert mesh.read_bytes() == b"v 0 0 0\n"
+
+
+@pytest.mark.parametrize("contents", [None, b"changed"])
+def test_profile_rejects_missing_or_changed_mesh_before_start(tmp_path, mesh, contents):
+    if contents is None:
+        mesh.unlink()
+    else:
+        mesh.write_bytes(contents)
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    launcher = shutil.copy(ROOT / "scripts/profile_5070.sh", scripts)
+    result = subprocess.run([launcher], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "raw benchmark OBJ files" in result.stderr
+    assert not (tmp_path / "results").exists()
+    assert (mesh.read_bytes() if mesh.exists() else None) == contents

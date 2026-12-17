@@ -41,7 +41,9 @@ cmake --build build -j
 
 Run `./scripts/run_tests.sh` to see the CTest and pytest results together in the terminal. The Python reader tests need NumPy and the binaries from the CMake build. Set `BUILD_DIR` to use a different build directory.
 
-Run `./scripts/restore_meshes.sh` to unpack the three [benchmark inputs](data/meshes/) into `meshes/` and check their SHA-256 hashes. The script preserves existing OBJ files and reports any differences. For the Stanford Dragon, convert `dragon_vrip.ply` from the reconstruction archive to a triangulated `meshes/dragon.obj`. [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/)
+Place the raw benchmark files `dragon.obj`, `sponza.obj` and `bistro_exterior.obj` in `meshes/`. Run `sha256sum --check meshes/SHA256SUMS` from the repository root to verify them. The benchmarks use geometry only. The original asset licenses apply.
+
+For a fresh checkout, the [original inputs from PR #38](https://github.com/eugenelacatis/cache-aware-bvh/tree/cf10a53dff430cb7a3d807f19c9cf7f14e98031e/data/meshes) are available as XZ archives. Extract the three OBJ files into `meshes/` before running the benchmarks. If you use the [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/) directly, triangulate `dragon_vrip.ply` and export it as `dragon.obj`.
 
 Build a 2-wide SAH tree from the OBJ, generate rays, and compare CPU traversal with brute force on the GPU:
 
@@ -139,13 +141,13 @@ The [RTX 5070 report](docs/plots/refresh5070/README.md) uses the [December 16 Tr
 For a new run, use a unique tag such as `sweep1`. These commands assume a Release build in `build-rtx5070` with CUDA architecture 120. The default runner uses CUDA events and omits Nsight. Set `RUN_NCU=1` on a counter-enabled machine to collect the separate profiles with a new tag.
 
 ```sh
-./scripts/restore_meshes.sh
+sha256sum --check meshes/SHA256SUMS
 cmake --build build-rtx5070 -j 6
 BUILD_DIR=build-rtx5070 ./scripts/run_tests.sh
 ./scripts/run_5070_refresh.sh sweep1 core
 ```
 
-The core run covers Track 1, the heavy method comparison, the size sweep, sibling repeats and the compression study. The experiments phase adds the full-resolution image checks, matched BVH4, CUDA leaf repartitioning and all four triangle-grouping experiments. The latter experiments require local calibration artifacts. The grouping runner verifies the archived ray and tree hashes in `rtx5070-bvh4-grouped-tau-confirm-105269` and `rtx5070-bvh4-treelet-regroup-calibration`. Repartitioning also requires `rtx5070-bvh4-leaf-sector-4096`, its original toolchain under `build/bvh4-spill-refine`, and jq. The runners look for those archive directories under `results/` first and then `build-rtx5070/calibration/`. Keep their original work trees available. A fresh checkout can reproduce the figures and run the core suites from the included mesh archives.
+The core run covers Track 1, the heavy method comparison, the size sweep, sibling repeats and the compression study. The experiments phase adds the full-resolution image checks, matched BVH4, CUDA leaf repartitioning and all four triangle-grouping experiments. The latter experiments require local calibration artifacts. The grouping runner verifies the archived ray and tree hashes in `rtx5070-bvh4-grouped-tau-confirm-105269` and `rtx5070-bvh4-treelet-regroup-calibration`. Repartitioning also requires `rtx5070-bvh4-leaf-sector-4096`, its original toolchain under `build/bvh4-spill-refine`, and jq. The runners look for those archive directories under `results/` first and then `build-rtx5070/calibration/`. Keep their original work trees available. The core suites use the raw files in `meshes/` and require no calibration archives.
 
 ```sh
 ./scripts/run_5070_refresh.sh sweep1 experiments

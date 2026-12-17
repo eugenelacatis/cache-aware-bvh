@@ -1,0 +1,10 @@
+16384 rays x 86016 triangles in 19.373 ms (0.85 Mrays/s)
+6 hits; 16381 of 16384 rays match CPU traversal exactly; 0 mismatches
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Layout        sah2, 2-wide, 9.7 MiB on GPU
+  Workload      16,384 isotropic rays, closest-hit
+  Timing        0.037 ms mean, 0.001 ms std dev
+  Throughput    443.06 Mrays/s
+  Hits          6

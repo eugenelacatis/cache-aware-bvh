@@ -153,3 +153,33 @@ def test_render_script_prepared_layout_and_bistro_selection(tmp_path, mesh):
         assert e["hit_pixels"] > 0 and e["stock_bytes"] > e["compact_bytes"] > 0
         assert e["mismatched_pixels"] == 0 and e["psnr_db"] is None
         assert (web / e["stock_image"]).read_bytes() == (web / e["compact_image"]).read_bytes()
+
+
+def test_bvhrender_places_camera_from_scene_fractions(tmp_path):
+    from cabvh import read_rays
+
+    root = Path(__file__).resolve().parents[1]
+    binaries = Path(os.environ.get("CABVH_BIN", root / "build")).resolve()
+    for tool in ("bvhbuild", "bvhrender"):
+        if not (binaries / tool).is_file():
+            pytest.skip(f"Build {tool} or set CABVH_BIN to run the renderer camera test")
+    obj = tmp_path / "scene.obj"
+    obj.write_text("v -1 -1 0\nv 1 -1 0\nv 0 1 0\nv -0.1 -0.1 1\nv 0.1 -0.1 1\nv 0 0.1 1\nf 1 2 3\nf 4 5 6\n")
+    tree = tmp_path / "tree.bvh"
+    subprocess.run([binaries / "bvhbuild", obj, tree, "--kind", "sah2"], check=True)
+
+    rays, stats = tmp_path / "camera.rays", tmp_path / "stats.json"
+    base = [binaries / "bvhrender", tree, tmp_path / "image.ppm", "--width", "5", "--height", "3"]
+    subprocess.run(base + ["--export-rays", rays, "--stats", stats,
+                           "--eye", "0.5", "0.5", "3", "--target", "0.5", "0.5", "0"], check=True)
+    camera = read_rays(rays).rays
+    np.testing.assert_allclose(camera["org"][7], [0, 0, 3])
+    np.testing.assert_allclose(camera["dir"][7], [0, 0, -1], atol=1e-6)
+    assert json.loads(stats.read_text())["hits"] > 0
+
+    for extra, message in [(["--eye", "0", "0", "0"], "must be given together"),
+                           (["--eye", "0", "0", "0", "--target", "1", "1", "1", "--orbit", "0", "0"], "choose one of"),
+                           (["--eye", "0", "0", "0", "--target", "0", "0", "0"], "must differ"),
+                           (["--eye", "0", "x", "0", "--target", "1", "1", "1"], "three finite numbers")]:
+        result = subprocess.run(base + extra, capture_output=True, text=True)
+        assert result.returncode != 0 and message in result.stderr

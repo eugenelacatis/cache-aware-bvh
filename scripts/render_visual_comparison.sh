@@ -79,7 +79,19 @@ fi
 
 render_scene dragon dragon
 render_scene sponza sponza --interior
+WEB_PAIRS=("${PAIRS[@]}")
 render_scene bistro "${bistro}" --orbit 270 32
 
+# The website shows Bistro from street level so its fine geometry is visible; the figure keeps the overview.
+street="${WORK_DIR}/bistro_street"
+for layout in stock prepared; do
+    "${BUILD_DIR}/bvhrender" "${WORK_DIR}/${bistro}_msah4.bvh" "${street}_${layout}.ppm" \
+        --width "${WIDTH}" --height "${HEIGHT}" --layout "${layout}" --stats "${street}_${layout}.json" \
+        --eye 0.256 0.2 0.452 --target 0.742 0.235 0.666
+done
+WEB_PAIRS+=(--pair "Bistro:${street}_stock.ppm:${street}_prepared.ppm")
+
 python3 "${ROOT_DIR}/tools/compare_renders.py" \
-    "${PAIRS[@]}" --render-stats --out "${OUT_FIG}" --web-dir "${WEB_DIR}" --require-lossless
+    "${PAIRS[@]}" --render-stats --out "${OUT_FIG}" --require-lossless
+python3 "${ROOT_DIR}/tools/compare_renders.py" \
+    "${WEB_PAIRS[@]}" --render-stats --out "${WORK_DIR}/web_comparison.png" --web-dir "${WEB_DIR}" --require-lossless

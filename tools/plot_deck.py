@@ -25,6 +25,8 @@ RES_2070 = ROOT / "results" / "rtx2070s_wsl"
 RES_5070 = ROOT / "results" / "rtx5070"
 OUT_DIR = ROOT / "docs" / "plots"
 ARCHIVE_5070 = ROOT / "docs" / "data" / "rtx5070"
+# Bistro Track 2 on the RTX 5070 ran separately at fa24b76 (PR #39).
+BISTRO_5070 = ROOT / "docs" / "data" / "rtx5070-bistro"
 FINDINGS_2070 = ROOT / "docs" / "rtx2070s_wsl_findings.md"
 METHOD_FILES = ("method_timing.csv", "method_ncu.csv")
 
@@ -128,6 +130,17 @@ def load_method(gpu_dir: Path, *, timing_only: bool = False):
     return rows
 
 
+def load_5070_method(res_5070: Path, *, timing_only: bool = False):
+    """Track 2 rows for the RTX 5070. The archive gains the separate Bistro run."""
+    rows = load_method(res_5070, timing_only=timing_only)
+    if res_5070 == ARCHIVE_5070:
+        bistro = load_method(BISTRO_5070, timing_only=timing_only)
+        if rows.keys() & bistro.keys():
+            raise ValueError(f"{BISTRO_5070} repeats rows from {ARCHIVE_5070}")
+        rows |= bistro
+    return rows
+
+
 def load_ablation(gpu_dir: Path):
     rows = {}
     with (gpu_dir / "turing_ablation.csv").open() as f:
@@ -144,15 +157,17 @@ def load_ablation(gpu_dir: Path):
 
 
 TRACK1_2070 = ROOT / "docs/data/rtx2070s_v2"
-# Figure 1 and the published refresh predate the matched fa24b76 rerun in rtx5070_v2.
+# The published refresh predates the matched fa24b76 rerun in rtx5070_v2.
 TRACK1_5070 = ROOT / "docs/data/rtx5070_pr38"
+# Figure 1 compares the GPUs on the same code revision as the 2070 Super run.
+MATCHED_5070 = ROOT / "docs/data/rtx5070_v2"
 SCENE_LABELS = {"t8_small": "T8 small", "t8_large": "T8 large", "sponza": "Sponza",
                 "dragon": "Dragon", "sponza_2x2x1": "Sponza 2×2×1", "bistro": "Bistro",
                 "sponza_large": "Sponza 3×3×2", "dragon_2x2x2": "Dragon 2×2×2"}
 
 
 def plot1_l2_regime() -> None:
-    profiles = [load_baseline(folder) for folder in (TRACK1_2070, TRACK1_5070)]
+    profiles = [load_baseline(folder) for folder in (TRACK1_2070, MATCHED_5070)]
     timing = profiles[0][0]
     scenes = sorted(SCENE_LABELS, key=lambda s: timing[s, "msah4"]["mib"])
     keys = [(s, "msah4") for s in scenes]
@@ -406,7 +421,7 @@ def plot2b_track2_5070(res_5070: Path = RES_5070, out_dir: Path = OUT_DIR, *, ro
 
 def plot_track2(res_5070: Path, out_dir: Path) -> None:
     """Generate the complete comparison only from verified five-layout workloads."""
-    rows = load_method(res_5070)
+    rows = load_5070_method(res_5070)
     portable = track2.published_rows(FINDINGS_2070)
     ablation = track2.published_rows(FINDINGS_2070, ablation=True)
     scenes = [s for s in track2.SCENES if s in (*track2.SHARED, "dragon_2x2x2")
@@ -440,7 +455,16 @@ def plot6_matched_pressure_2070s_vs_5070(
                 return False
 
     turing = track2.published_rows(FINDINGS_2070) if published else load_method(res_2070, timing_only=timing_only)
-    blackwell = load_method(res_5070, timing_only=timing_only)
+    if not published and any(res_2070.glob("rep*/method_timing.csv")):
+        # Report the five-run median times, as Table tab:track2-2070s does.
+        if __package__:
+            from .track2_medians import load_runs
+        else:
+            from track2_medians import load_runs
+        _, runs = load_runs(res_2070)
+        for key, row in turing.items():
+            row["ms"] = float(np.median([run[key]["ms"] for run in runs]))
+    blackwell = load_5070_method(res_5070, timing_only=timing_only)
     common = ("stock_msah4", "compact_grouped")
     all_arms = common + ("sibling_prepared", "sibling_direct", "mem4_sibling_direct")
     scenes = [

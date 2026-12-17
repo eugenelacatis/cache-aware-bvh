@@ -38,7 +38,7 @@ For these three workloads, Compact + Grouped beat stock on both GPUs. Sibling Di
 
 ## Five layouts on the RTX 5070
 
-Sibling Direct finished ahead of Prepared on **5 of 5 scenes**. Mem4 Sibling Direct changes the tree collapse rule as well, so it cannot isolate the cost of child ordering. Dragon 3×3×2 exceeds the sibling offset limit and has only Stock and Compact results.
+Sibling Direct finished ahead of Prepared on **6 of 6 scenes**. Mem4 Sibling Direct changes the tree collapse rule as well, so it cannot isolate the cost of child ordering. Dragon 3×3×2 exceeds the sibling offset limit and has only Stock and Compact results.
 
 ![Five layouts by DRAM reads and time on Blackwell](plot2_track2_dram_and_time_5070.png)
 
@@ -61,6 +61,11 @@ The chart labels changes from stock. Whiskers and ± values show one standard de
 | Sponza 2×2×1 | Sibling Prepared | 38.6 | 94.6 | 6.719 ± 0.330 | 98.70% | 57.52% |
 | Sponza 2×2×1 | Sibling Direct | 38.6 | 78.2 | 5.950 ± 0.227 | 97.56% | 39.29% |
 | Sponza 2×2×1 | Mem4 Sibling Direct | 38.6 | 79.6 | 6.019 ± 0.192 | 97.22% | 39.10% |
+| Bistro | Stock MSAH4 | 181.4 | 882.9 | 17.691 ± 0.391 | 92.42% | 68.44% |
+| Bistro | Compact + Grouped | 133.2 | 435.9 | 15.944 ± 0.387 | 96.60% | 62.04% |
+| Bistro | Sibling Prepared | 102.6 | 306.4 | 17.223 ± 0.170 | 97.71% | 60.41% |
+| Bistro | Sibling Direct | 102.6 | 287.5 | 14.422 ± 0.312 | 95.82% | 46.05% |
+| Bistro | Mem4 Sibling Direct | 102.6 | 286.5 | 14.472 ± 0.336 | 95.70% | 46.09% |
 | Dragon 2×2×2 | Stock MSAH4 | 466.6 | 921.7 | 8.189 ± 0.163 | 87.20% | 77.11% |
 | Dragon 2×2×2 | Compact + Grouped | 334.6 | 488.3 | 6.316 ± 0.254 | 93.65% | 73.63% |
 | Dragon 2×2×2 | Sibling Prepared | 250.2 | 413.4 | 6.412 ± 0.247 | 94.72% | 73.71% |

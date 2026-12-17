@@ -142,11 +142,32 @@ def slugify(label: str) -> str:
     return slug or "scene"
 
 
-def parse_pair_spec(spec: str) -> tuple[str, Path, Path]:
+def parse_pair_spec(spec: str, flag: str = "--pair") -> tuple[str, Path, Path]:
     parts = spec.split(":")
     if len(parts) != 3 or not all(parts):
-        raise ValueError(f"invalid --pair '{spec}'; expected LABEL:STOCK_PATH:COMPACT_PATH")
+        raise ValueError(f"invalid {flag} '{spec}'; expected LABEL:STOCK_PATH:COMPACT_PATH")
     return parts[0].strip(), Path(parts[1]), Path(parts[2])
+
+
+def load_heat_pair(stock_path: Path, compact_path: Path, metrics: RenderMetrics) -> dict:
+    """Read two bvhrender --mode sectors heatmaps and their --stats sidecars for one scene."""
+    images = [load_image(path) for path in (stock_path, compact_path)]
+    stats = [json.loads(path.with_suffix(".json").read_text()) for path in (stock_path, compact_path)]
+    if any(image.shape != (metrics.height, metrics.width, 3) for image in images):
+        raise ValueError(f"{metrics.label} heatmaps must match the render size")
+    hits = {s["hits"] for s in stats}
+    if len(hits) != 1 or (metrics.hit_pixels is not None and hits != {metrics.hit_pixels}):
+        raise ValueError(f"{metrics.label} heatmaps must hit the same pixels as the renders")
+    if stats[0]["scale_max"] != stats[1]["scale_max"]:
+        raise ValueError(f"{metrics.label} heatmaps need one color scale")
+    return {
+        "images": images,
+        "fields": {
+            "stock_sectors_per_pixel": round(stats[0]["total"] / metrics.total_pixels, 2),
+            "compact_sectors_per_pixel": round(stats[1]["total"] / metrics.total_pixels, 2),
+            "sectors_scale_max": stats[0]["scale_max"],
+        },
+    }
 
 
 def write_comparison_figure(
@@ -188,10 +209,54 @@ def write_comparison_figure(
     plt.close(fig)
 
 
+# Same color stops as heatColor() in src/tools/bvhrender_main.cpp.
+HEAT_STOPS = ((12, 18, 28), (56, 43, 111), (144, 51, 118), (224, 100, 71), (255, 230, 139))
+
+
+def write_heat_figure(label: str, heat: dict, out_path: Path) -> None:
+    """One row of stock and compact sector heatmaps with a shared byte scale."""
+    from matplotlib.colors import LinearSegmentedColormap, Normalize
+
+    stock, compact = heat["images"]
+    fields = heat["fields"]
+    max_bytes = fields["sectors_scale_max"] * 32
+    aspect = stock.shape[0] / stock.shape[1]
+    width, gap, left = .455, .03, .03
+    height = 1.0 + 14 * width * aspect + 1.35
+    fig = plt.figure(figsize=(14, height), facecolor="white")
+    ink = "#15283B"
+    columns = (("Stock MSAH4", stock, fields["stock_sectors_per_pixel"]),
+               ("Compact + Sibling Prepared", compact, fields["compact_sectors_per_pixel"]))
+    image_bottom = 1.35 / height
+    image_height = 14 * width * aspect / height
+    for col, (title, image, sectors) in enumerate(columns):
+        x = left + col * (width + gap)
+        fig.text(x, 1 - .42 / height, title, weight="bold", fontsize=13, color=ink)
+        fig.text(x, 1 - .74 / height, f"{label}: {sectors * 32:,.0f} bytes per pixel on average",
+                 fontsize=11, color="#41566C")
+        ax = fig.add_axes([x, image_bottom, width, image_height])
+        ax.imshow(image)
+        ax.set_axis_off()
+    cmap = LinearSegmentedColormap.from_list("sectors", [tuple(c / 255 for c in s) for s in HEAT_STOPS])
+    bar = fig.add_axes([left, .8 / height, 2 * width + gap, .16 / height])
+    colorbar = fig.colorbar(plt.cm.ScalarMappable(norm=Normalize(0, max_bytes), cmap=cmap),
+                            cax=bar, orientation="horizontal")
+    ticks = np.linspace(0, max_bytes, 5)
+    colorbar.set_ticks(ticks)
+    colorbar.set_ticklabels([f"{v:,.0f}" for v in ticks[:-1]] + [f"{max_bytes:,} or more"])
+    colorbar.ax.get_xticklabels()[-1].set_horizontalalignment("right")
+    colorbar.set_label("Tree bytes requested per pixel (32-byte sectors, before caching)", color=ink, fontsize=11)
+    colorbar.outline.set_visible(False)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=300)
+    plt.close(fig)
+
+
 def export_web_assets(
     pairs: list[tuple[str, np.ndarray, np.ndarray, np.ndarray, RenderMetrics]],
     web_dir: Path,
     gain: int,
+    heat: dict[str, dict] | None = None,
 ) -> Path:
     web_dir.mkdir(parents=True, exist_ok=True)
     manifest = []
@@ -211,6 +276,11 @@ def export_web_assets(
             "compact_image": compact_name,
             "diff_image": diff_name,
         })
+        if heat and label in heat:
+            names = (f"{slug}_stock_sectors.png", f"{slug}_compact_sectors.png")
+            for name, image in zip(names, heat[label]["images"]):
+                plt.imsave(web_dir / name, image)
+            entry.update(heat[label]["fields"], stock_sectors_image=names[0], compact_sectors_image=names[1])
         manifest.append(entry)
     manifest_path = web_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -250,9 +320,23 @@ def run_cli(argv: Iterable[str] | None = None) -> int:
     )
     parser.add_argument("--render-stats", action="store_true",
                         help="Read bvhrender JSON files next to each image and validate geometry hits")
+    parser.add_argument(
+        "--heat",
+        action="append",
+        default=[],
+        help="Memory heatmap pair LABEL:STOCK_PATH:COMPACT_PATH from bvhrender --mode sectors --stats "
+             "(repeatable, needs --web-dir)",
+    )
+    parser.add_argument(
+        "--heat-figure",
+        default=None,
+        help="LABEL:PATH to also write that --heat scene as a one-row report figure",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     if args.gain < 1:
         parser.error("--gain must be >= 1")
+    if args.heat and args.web_dir is None:
+        parser.error("--heat needs --web-dir")
 
     rendered: list[tuple[str, np.ndarray, np.ndarray, np.ndarray, RenderMetrics]] = []
     any_mismatch = False
@@ -278,11 +362,26 @@ def run_cli(argv: Iterable[str] | None = None) -> int:
     if args.require_lossless and any_mismatch:
         return 1
 
+    by_label = {label: metrics for label, *_, metrics in rendered}
+    heat = {}
+    for spec in args.heat:
+        label, stock_path, compact_path = parse_pair_spec(spec, "--heat")
+        if label not in by_label:
+            raise ValueError(f"--heat label {label!r} has no matching --pair")
+        heat[label] = load_heat_pair(stock_path, compact_path, by_label[label])
+    if args.heat_figure:
+        figure_label, _, figure_path = args.heat_figure.partition(":")
+        if figure_label not in heat or not figure_path:
+            raise ValueError(f"--heat-figure needs LABEL:PATH with a --heat label, got {args.heat_figure!r}")
+
     write_comparison_figure(rendered, args.out, args.gain)
     print(f"Wrote {args.out}")
     if args.web_dir is not None:
-        manifest_path = export_web_assets(rendered, args.web_dir, args.gain)
+        manifest_path = export_web_assets(rendered, args.web_dir, args.gain, heat)
         print(f"Wrote web assets and {manifest_path}")
+    if args.heat_figure:
+        write_heat_figure(figure_label, heat[figure_label], Path(figure_path))
+        print(f"Wrote {figure_path}")
 
     return 0
 

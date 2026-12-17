@@ -170,12 +170,15 @@
             <span class="figure-label">Figure 3</span>
             <h2>Pixel Comparison of Stock and Compact BVHs</h2>
             <p class="chapter-lead">
-              Drag across the frame to compare Stock MSAH4 (128 B nodes, 48 B triangles) against Compact + Sibling Prepared (64 B conservative 8-bit AABBs, indexed fp32 vertices).
+              Drag across the frame to compare Stock MSAH4 (128 B nodes, 48 B triangles) against Compact + Sibling Prepared (64 B conservative 8-bit AABBs, indexed fp32 vertices). Memory colors each pixel by the tree bytes its ray reads, so the seam shows where the layout changes. Switch to Render and the same slider shows no seam, because both trees return the same pixels.
             </p>
           </div>
           <div class="chapter-controls">
             <div id="scene-tabs" class="segmented" role="tablist" aria-label="Comparison scene"></div>
-            <button id="toggle-diff" class="btn-outline" type="button" aria-pressed="false">Show 10x Pixel Diff</button>
+            <div id="view-tabs" class="segmented" role="tablist" aria-label="Comparison view">
+              <button type="button" class="active" data-view="memory" role="tab" aria-selected="true">Memory</button>
+              <button type="button" data-view="render" role="tab" aria-selected="false">Render</button>
+            </div>
           </div>
         </div>
 
@@ -186,15 +189,19 @@
               <div id="clip-stock" class="clip-layer">
                 <img id="img-stock" class="compare-img" alt="Stock MSAH4 render" />
               </div>
-              <img id="img-diff" class="compare-img diff-layer hidden" alt="10x amplified pixel difference map" />
               <div id="slider-handle" class="slider-handle" role="slider" tabindex="0" aria-label="Comparison split position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
                 <span class="handle-knob" aria-hidden="true">&#8596;</span>
               </div>
               <span class="corner-label corner-left">Stock MSAH4</span>
-              <span class="corner-label corner-right" id="right-tag">Compact + Sibling Prepared</span>
+              <span class="corner-label corner-right">Compact + Sibling Prepared</span>
+            </div>
+            <div id="memory-legend" class="memory-legend hidden">
+              <span>Bytes requested per pixel</span>
+              <div class="legend-ramp" aria-hidden="true"></div>
+              <div id="legend-ticks" class="legend-ticks"><span>0 B</span><span>4,096 B</span><span>8,192 B or more</span></div>
             </div>
             <figcaption class="plate-caption">
-              <strong>Figure 3.</strong> Conservative 8-bit AABBs round lower bounds down and upper bounds up so bounding boxes never clip geometry. Stored vertices stay full fp32.
+              <strong>Figure 3.</strong> Conservative 8-bit AABBs round lower bounds down and upper bounds up so bounding boxes never clip geometry. Stored vertices stay full fp32. The Memory view colors each pixel by the tree bytes its ray requests, counted in 32-byte sectors before any caching.
             </figcaption>
           </figure>
 
@@ -206,7 +213,7 @@
             <h3 class="proof-title">Verification Ledger</h3>
             <div id="compare-ledger" class="compare-ledger"></div>
             <p class="ledger-note">
-              Generated with <code>bvhrender --layout stock|prepared</code> and verified pixel-by-pixel via <code>tools/compare_renders.py</code>.
+              Generated with <code>bvhrender --layout stock|prepared</code> (<code>--mode sectors</code> for the memory view) and verified pixel-by-pixel via <code>tools/compare_renders.py</code>.
             </p>
           </aside>
         </div>

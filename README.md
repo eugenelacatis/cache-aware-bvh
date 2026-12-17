@@ -4,6 +4,10 @@ CMPE214 project by Eugene Lacatis, Harsha Krishnaswamy, and Diego Mateos. We tes
 
 The proposal is in `docs/`, and the roles, schedule, and proof outline are in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md).
 
+![Sponza heatmaps of tree bytes requested per pixel: stock MSAH4 averages 2,983 bytes and Compact + Sibling Prepared averages 1,554](docs/plots/plot7_memory_per_pixel.png)
+
+Tree bytes each pixel's ray requests in Sponza, with stock MSAH4 on the left and Compact + Sibling Prepared on the right. Both trees render the same pixels.
+
 ## Repository layout
 
 | Path | Contents |
@@ -102,6 +106,8 @@ The camera fits the scene bounds at the requested `--width` and `--height`. Set 
 
 The [three-scene comparison](docs/plots/plot5_visual_quality_comparison.png) shows zero RGB mismatches across 6,220,800 pixels. Each 1920 × 1080 pair had zero maximum channel error, zero mean absolute error and infinite PSNR. The [web manifest](web/public/comparisons/manifest.json) records infinite PSNR as JSON `null`.
 
+![Stock and compact renders of Dragon, Sponza and Bistro with black 10x difference images](docs/plots/plot5_visual_quality_comparison.png)
+
 | Scene and camera | Rays hitting geometry per view | Stock MiB | Prepared MiB | BVH size reduction |
 |---|---:|---:|---:|---:|
 | Stanford Dragon, default orbit | 322,801 | 58.34 | 31.33 | 46.3% |
@@ -116,7 +122,7 @@ After the build above, install NumPy and Matplotlib and place `dragon.obj`, `spo
 ./scripts/render_visual_comparison.sh build
 ```
 
-The script rebuilds the trees, renders both layouts and checks for matching nonzero geometry hit counts and exact RGB equality before writing the report figure and [web assets](web/public/comparisons/). Black pixels in the 10× difference images mean all channels matched. Intermediate trees, PPMs and JSON statistics stay in `build/render_compare/`. Set `MESH_DIR` for another input directory or pass a different build directory as the first argument.
+The script rebuilds the trees, renders both layouts and checks for matching nonzero geometry hit counts and exact RGB equality before writing the report figures and [web assets](web/public/comparisons/). It also renders `--mode sectors` heatmaps of both layouts for the website's Memory view and [`plot7_memory_per_pixel.png`](docs/plots/plot7_memory_per_pixel.png). Black pixels in the 10× difference images mean all channels matched. Intermediate trees, PPMs and JSON statistics stay in `build/render_compare/`. Set `MESH_DIR` for another input directory or pass a different build directory as the first argument.
 
 For the CUDA check, build `bvhtrace` as well and run `GPU_CHECK=1 ./scripts/render_visual_comparison.sh build`. This exports the same pixel-center rays, runs Stock, Sibling Prepared and Sibling Direct on the GPU and shades the returned triangle IDs on the CPU. The script stops if any resulting PPM differs from CPU Stock. All nine images matched on the RTX 5070.
 
@@ -142,11 +148,15 @@ If Nsight Compute reports `ERR_NVGPUCTRPERM`, run the sweep with authorized GPU 
 
 The [Track 2 analysis](docs/plots/track2_analysis.md) compares [five RTX 5070 layouts](docs/plots/plot2_track2_dram_and_time_5070.png), [direct child ordering across GPUs](docs/plots/plot2_cross_gpu_comparison.png) and [DRAM savings versus time savings](docs/plots/plot2_memory_vs_runtime.png). On Dragon and Sponza, Direct read fewer bytes than Prepared on both GPUs. Kernel time fell on the RTX 5070 and rose on the RTX 2070 Super.
 
+![RTX 2070 Super Track 2 DRAM bytes per ray and kernel time for each layout](docs/plots/plot2_track2_dram_and_time_2070s.png)
+
 Run `python3 tools/plot_deck.py --track2` to rebuild all four files. The command reads the [published Turing tables](docs/rtx2070s_wsl_findings.md) and the method CSVs in `results/rtx5070/`. If neither local CSV exists, it uses the [archived RTX 5070 measurements](docs/data/rtx5070/).
 
 ### RTX 5070 matched-pressure benchmark
 
 The [comparison table](docs/plots/plot6_matched_pressure_2070s_vs_5070.md) and [figure](docs/plots/plot6_matched_pressure_2070s_vs_5070.png) use the original heavy run. Stock Dragon 3×3×2 on the RTX 5070 read 1,206.0 bytes per ray, close to 1,272.9 for Dragon on the RTX 2070 Super. The scenes use different tile counts, so similar DRAM traffic alone cannot isolate the effect of GPU architecture.
+
+![Matched-pressure DRAM bytes per ray on the RTX 2070 Super and RTX 5070](docs/plots/plot6_matched_pressure_2070s_vs_5070.png)
 
 With Dragon and Sponza staged, run the heavy tier and generate the report table and figure from the repository root.
 
@@ -193,7 +203,6 @@ The RTX 5070 numbers come from a native Ubuntu 26.04.1 LTS install. The RTX 2070
 
 | Owner  | Hardware                     | Architecture               | Compute capability |
 | ------ | ---------------------------- | -------------------------- | ------------------ |
-| Diego  | CPU - Intel Core Ultra 7 355 | N/A                        | N/A                |
 | Eugene | RTX 2070 Super               | Turing (RT cores gen 1)    | sm_75              |
 | Harsha | RTX 5070                     | Blackwell (RT cores gen 4) | sm_120             |
 

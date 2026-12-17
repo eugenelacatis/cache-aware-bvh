@@ -18,14 +18,14 @@
   const rankList = document.getElementById("rank-list");
 
   const sceneTabs = document.getElementById("scene-tabs");
-  const toggleDiffBtn = document.getElementById("toggle-diff");
+  const viewTabs = document.getElementById("view-tabs");
+  const memoryLegend = document.getElementById("memory-legend");
+  const legendTicks = document.getElementById("legend-ticks");
   const sliderFrame = document.getElementById("slider-frame");
   const clipStock = document.getElementById("clip-stock");
   const sliderHandle = document.getElementById("slider-handle");
   const imgStock = document.getElementById("img-stock");
   const imgCompact = document.getElementById("img-compact");
-  const imgDiff = document.getElementById("img-diff");
-  const rightTag = document.getElementById("right-tag");
   const compareLedger = document.getElementById("compare-ledger");
 
   // ---------------------------------------------------------------------------
@@ -392,11 +392,12 @@
   });
 
   // ---------------------------------------------------------------------------
-  // Figure 3: Lossless Compaction Split Comparator + 10x Pixel Diff
+  // Figure 3: Lossless Compaction Split Comparator (render and memory views)
   // ---------------------------------------------------------------------------
   let splitPct = 50;
-  let showDiff = false;
+  let view = "memory";
   let scenes = [];
+  let activeScene = 0;
 
   function setSplit(pct) {
     splitPct = Math.max(0, Math.min(100, pct));
@@ -405,13 +406,36 @@
     sliderHandle.setAttribute("aria-valuenow", String(Math.round(splitPct)));
   }
 
-  function updateDiffMode() {
-    imgDiff.classList.toggle("hidden", !showDiff);
-    clipStock.style.visibility = showDiff ? "hidden" : "visible";
-    sliderHandle.style.visibility = showDiff ? "hidden" : "visible";
-    toggleDiffBtn.setAttribute("aria-pressed", String(showDiff));
-    toggleDiffBtn.textContent = showDiff ? "Back to Split Slider" : "Show 10x Pixel Diff";
-    rightTag.textContent = showDiff ? "10x Amplified Pixel Diff" : "Compact + Sibling Prepared";
+  function updateView() {
+    const entry = scenes[activeScene];
+    // Scenes without heatmaps (or the fallback preview) show the render instead.
+    const shown = view === "memory" && !(entry && entry.stockSectorsUrl) ? "render" : view;
+    if (entry) {
+      imgStock.src = shown === "memory" ? entry.stockSectorsUrl : entry.stockUrl;
+      imgCompact.src = shown === "memory" ? entry.compactSectorsUrl : entry.compactUrl;
+    }
+    memoryLegend.classList.toggle("hidden", shown !== "memory");
+    if (shown === "memory") {
+      const maxBytes = entry.sectors_scale_max * 32;
+      const ticks = [0, maxBytes / 2, maxBytes].map((v) => `${v.toLocaleString()} B`);
+      ticks[2] += " or more";
+      Array.from(legendTicks.children).forEach((span, i) => (span.textContent = ticks[i]));
+    }
+    Array.from(viewTabs.querySelectorAll("button")).forEach((btn) => {
+      const active = btn.dataset.view === shown;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+      if (btn.dataset.view === "memory") btn.disabled = !(entry && entry.stockSectorsUrl);
+    });
+  }
+
+  function ledgerBars(title, stock, compact, format) {
+    const max = Math.max(stock, compact);
+    const row = (name, kind, value) =>
+      `<div class="ledger-bar ${kind}"><span>${name}</span>` +
+      `<div class="ledger-track"><div class="ledger-fill" style="width:${((value / max) * 100).toFixed(1)}%"></div></div>` +
+      `<strong>${format(value)}</strong></div>`;
+    return `<div class="ledger-bars"><h4>${title}</h4>${row("Stock", "stock", stock)}${row("Compact", "compact", compact)}</div>`;
   }
 
   function renderLedger(entry) {
@@ -422,43 +446,33 @@
       `<div class="ledger-row"><span>Mismatched pixels</span><strong class="${passCls}">${entry.mismatched_pixels.toLocaleString()} / ${entry.total_pixels.toLocaleString()}</strong></div>`,
       `<div class="ledger-row"><span>Max channel error</span><strong class="${passCls}">${entry.max_abs_error}</strong></div>`,
       `<div class="ledger-row"><span>PSNR</span><strong class="${passCls}">${psnr}</strong></div>`,
+      entry.stock_bytes && entry.compact_bytes
+        ? ledgerBars("BVH size", entry.stock_bytes, entry.compact_bytes, (v) => `${(v / 1048576).toFixed(1)} MiB`)
+        : "",
+      entry.stock_sectors_per_pixel && entry.compact_sectors_per_pixel
+        ? ledgerBars("Bytes requested per pixel", entry.stock_sectors_per_pixel * 32,
+            entry.compact_sectors_per_pixel * 32, (v) => `${Math.round(v).toLocaleString()} B`)
+        : "",
     ].join("");
   }
 
   function selectScene(index) {
     const entry = scenes[index];
+    activeScene = index;
     sliderFrame.style.aspectRatio = `${entry.width} / ${entry.height}`;
-    imgStock.src = entry.stockUrl;
-    imgCompact.src = entry.compactUrl;
-    imgDiff.src = entry.diffUrl;
     renderLedger(entry);
+    updateView();
     Array.from(sceneTabs.children).forEach((btn, i) => {
       btn.classList.toggle("active", i === index);
       btn.setAttribute("aria-selected", String(i === index));
     });
   }
 
-  function makeFallbackDataUrl(kind) {
+  function makeFallbackDataUrl() {
     const canvas = document.createElement("canvas");
     canvas.width = 960;
     canvas.height = 600;
     const ctx = canvas.getContext("2d");
-
-    if (kind === "diff") {
-      ctx.fillStyle = "#080604";
-      ctx.fillRect(0, 0, 960, 600);
-      ctx.strokeStyle = "rgba(110, 231, 183, 0.16)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(24, 24, 912, 552);
-      ctx.fillStyle = "#6ee7b7";
-      ctx.font = "600 22px 'Source Sans 3', sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("0 / 576,000 pixels differ (10x amplified diff is pure black)", 480, 294);
-      ctx.fillStyle = "#938576";
-      ctx.font = "400 16px 'Source Sans 3', sans-serif";
-      ctx.fillText("Conservative 8-bit AABBs preserve exact fp32 ray-triangle intersections", 480, 330);
-      return canvas.toDataURL("image/png");
-    }
 
     const grad = ctx.createLinearGradient(0, 0, 960, 600);
     grad.addColorStop(0, "#17120e");
@@ -492,10 +506,11 @@
         ...item,
         stockUrl: `./public/comparisons/${item.stock_image}`,
         compactUrl: `./public/comparisons/${item.compact_image}`,
-        diffUrl: `./public/comparisons/${item.diff_image}`,
+        stockSectorsUrl: item.stock_sectors_image ? `./public/comparisons/${item.stock_sectors_image}` : null,
+        compactSectorsUrl: item.compact_sectors_image ? `./public/comparisons/${item.compact_sectors_image}` : null,
       }));
     } catch (_) {
-      const preview = makeFallbackDataUrl("render");
+      const preview = makeFallbackDataUrl();
       scenes = [
         {
           label: "Verification Preview",
@@ -508,7 +523,6 @@
           psnr_db: null,
           stockUrl: preview,
           compactUrl: preview,
-          diffUrl: makeFallbackDataUrl("diff"),
         },
       ];
     }
@@ -532,13 +546,12 @@
 
   let dragging = false;
   sliderFrame.addEventListener("pointerdown", (e) => {
-    if (showDiff) return;
     dragging = true;
     sliderFrame.setPointerCapture(e.pointerId);
     setSplit(pointerToPct(e.clientX));
   });
   sliderFrame.addEventListener("pointermove", (e) => {
-    if (!dragging || showDiff) return;
+    if (!dragging) return;
     setSplit(pointerToPct(e.clientX));
   });
   sliderFrame.addEventListener("pointerup", () => {
@@ -549,9 +562,11 @@
     if (e.key === "ArrowRight") setSplit(splitPct + 2);
   });
 
-  toggleDiffBtn.addEventListener("click", () => {
-    showDiff = !showDiff;
-    updateDiffMode();
+  viewTabs.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-view]");
+    if (!btn || btn.disabled) return;
+    view = btn.dataset.view;
+    updateView();
   });
 
   // ---------------------------------------------------------------------------
@@ -579,7 +594,7 @@
 
   renderRankBars("sponza");
   setSplit(50);
-  updateDiffMode();
+  updateView();
   selectClip("dragon");
   initComparisons();
   window.requestAnimationFrame(renderBvhCanvas);

@@ -29,7 +29,7 @@ Data sources:
 
 - Cost model: E_mem(T, tau) = sum over nodes of s(n) * min(P(n), tau), where P(n) is the visit probability and s(n) the size in sectors.
 - A0 policy: pin the C sectors with the highest P (theorem T4').
-- T7 bound: F_LRU(k) <= k / (k - h + 1) * F_A0(h) + h.
+- T7 bound: F_LRU(k) <= k / (k - h + 1) * (F_A0(h - 1) + h - 1) + h.
 - mem4 is optimal inside the independent-ray model. Section 8 tests how well that model predicts the hardware.
 - Proofs are in Appendix A (`docs/appendix_proofs.tex`).
 

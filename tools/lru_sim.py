@@ -10,13 +10,16 @@ model of docs/PROJECT_PLAN.md). For each capacity, with C = capacity_bytes // 32
 sectors (1 MB = 2**20 bytes; the defaults are the RTX 2070 Super and RTX 5070 L2):
 
   F_LRU(C)       misses of a fully associative C-sector LRU cache.
-  F_A0(C), F_A0(h)
-                 offline A0 misses on the same trace, h = C // 2: count visits
-                 per sector over the whole trace, pin the top C (or h) sectors,
-                 and count every access to the other sectors. Pinned sectors are
-                 treated as already resident, so their first (cold) fetch is
-                 not counted.
-  T7             checks F_LRU(k) <= k / (k - h + 1) * F_A0(h) + h at k = C.
+  F_A0(C), F_A0(h), F_A0(h - 1)
+                 offline A0 misses on the same trace, h = max(1, C // 2): count
+                 visits per sector over the whole trace, pin the top C (or h, or
+                 h - 1) sectors, and count every access to the other sectors.
+                 Pinned sectors are treated as already resident, so their first
+                 (cold) fetch is not counted.
+  T7             checks F_LRU(k) <= k / (k - h + 1) * (F_A0(h - 1) + h - 1) + h
+                 at k = C. A0 never loads unpinned sectors, so F_A0(h) can be
+                 below Belady's MIN. Pinning h - 1 sectors and keeping one slot
+                 free is a legal h-slot paging rule, which MIN cannot lose to.
 
 It also prints E_mem(T, tau) = sum_n s(n) * min(P(n), tau) from the tree, with
 tau from --tau or, if that is absent, the header tau when it is finite.
@@ -99,14 +102,17 @@ class A0:
         return self.total - pinned
 
 
-def t7_ceiling(f_a0_h, k, h):
-    """Right side of the T7 ceiling: k / (k - h + 1) * F_A0(h) + h."""
-    return k / (k - h + 1) * f_a0_h + h
+def t7_ceiling(f_a0_h1, k, h):
+    """Right side of the T7 ceiling: k / (k - h + 1) * (F_A0(h - 1) + h - 1) + h.
+
+    f_a0_h1 is F_A0(h - 1), the A0 misses with h - 1 pinned sectors.
+    """
+    return k / (k - h + 1) * (f_a0_h1 + h - 1) + h
 
 
-def t7_holds(f_lru_k, f_a0_h, k, h):
-    # Compare in exact integer arithmetic: F_LRU * (k-h+1) <= k * F_A0(h) + h * (k-h+1).
-    return f_lru_k * (k - h + 1) <= k * f_a0_h + h * (k - h + 1)
+def t7_holds(f_lru_k, f_a0_h1, k, h):
+    # The same comparison in exact integer arithmetic, multiplied through by k-h+1.
+    return f_lru_k * (k - h + 1) <= k * (f_a0_h1 + h - 1) + h * (k - h + 1)
 
 
 # ---- E_mem ------------------------------------------------------------------
@@ -173,13 +179,14 @@ def run(tree_path, trace_path, capacities_mb, tau=None):
         c = int(mb * MB) // cabvh.SECTOR
         if c < 1:
             raise ValueError(f"{mb} MB is less than one 32 B sector")
-        h = c // 2
+        h = max(1, c // 2)
         f_lru, f_a0_c, f_a0_h = lru_misses(first, count, c), a0.misses(c), a0.misses(h)
+        f_a0_h1 = a0.misses(h - 1)
         rows.append({
             "capacity_mb": mb, "capacity_sectors": c, "half_sectors": h,
             "lru_misses": f_lru, "lru_misses_per_ray": f_lru / rays if rays else math.nan,
-            "a0_misses_c": f_a0_c, "a0_misses_h": f_a0_h,
-            "t7_bound": t7_ceiling(f_a0_h, c, h), "t7_pass": t7_holds(f_lru, f_a0_h, c, h),
+            "a0_misses_c": f_a0_c, "a0_misses_h": f_a0_h, "a0_misses_h1": f_a0_h1,
+            "t7_bound": t7_ceiling(f_a0_h1, c, h), "t7_pass": t7_holds(f_lru, f_a0_h1, c, h),
         })
 
     if tau is None and math.isfinite(float(tree.header["tau"])):
@@ -193,13 +200,13 @@ def print_summary(tree_path, trace_path, info, rows, e_mem, tau):
           f"{info['sector_accesses']} sector accesses, {info['distinct_sectors']} distinct sectors)")
     print()
     head = (f"{'cap MB':>8} {'C sectors':>10} {'h':>9} {'LRU misses':>12} {'LRU/ray':>10} "
-            f"{'A0(C)':>12} {'A0(h)':>12} {'T7 ceiling':>14}  T7")
+            f"{'A0(C)':>12} {'A0(h-1)':>12} {'T7 ceiling':>14}  T7")
     print(head)
     print("-" * len(head))
     for r in rows:
         print(f"{r['capacity_mb']:>8g} {r['capacity_sectors']:>10d} {r['half_sectors']:>9d} "
               f"{r['lru_misses']:>12d} {r['lru_misses_per_ray']:>10.4f} {r['a0_misses_c']:>12d} "
-              f"{r['a0_misses_h']:>12d} {r['t7_bound']:>14.1f}  {'PASS' if r['t7_pass'] else 'FAIL'}")
+              f"{r['a0_misses_h1']:>12d} {r['t7_bound']:>14.1f}  {'PASS' if r['t7_pass'] else 'FAIL'}")
     print()
     if e_mem is None:
         print("E_mem: not computed (no --tau and the tree header tau is not finite)")
@@ -211,7 +218,8 @@ def append_csv(path, tree_path, trace_path, info, rows, e_mem, tau):
     path = Path(path)
     new_file = not path.exists() or path.stat().st_size == 0
     with open(path, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+        # a0_misses_h1 stays out so rows still append to CSVs written before the T7 fix.
+        w = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
         if new_file:
             w.writeheader()
         for r in rows:

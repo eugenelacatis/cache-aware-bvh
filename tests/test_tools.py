@@ -286,11 +286,36 @@ def test_a0_counts_every_sector_of_multi_sector_events():
 
 
 def test_t7_check_boundaries():
-    assert lru_sim.t7_ceiling(51, 32, 16) == pytest.approx(112.0)
-    assert lru_sim.t7_holds(99, 51, 32, 16)
-    assert lru_sim.t7_holds(112, 51, 32, 16)
-    assert not lru_sim.t7_holds(113, 51, 32, 16)   # just past the ceiling
-    assert not lru_sim.t7_holds(100, 10, 32, 16)   # ceiling is 34.8
+    # k = 32, h = 16: ceiling = 32/17 * (F_A0(15) + 15) + 16.
+    assert lru_sim.t7_ceiling(36, 32, 16) == pytest.approx(112.0)
+    assert lru_sim.t7_holds(99, 36, 32, 16)
+    assert lru_sim.t7_holds(112, 36, 32, 16)
+    assert not lru_sim.t7_holds(113, 36, 32, 16)   # just past the ceiling
+    assert not lru_sim.t7_holds(100, 10, 32, 16)   # ceiling is 63.1
+
+
+def test_t7_passes_on_three_sector_cycle(tmp_path, good_tree):
+    """Regression: the old ceiling, k/(k-h+1) * F_A0(h) + h, wrongly failed this trace.
+
+    Two-sector cache (h = 1), sectors a b c repeated 10 times. LRU misses all 30
+    accesses. A0 with one pinned sector misses 20, so the old ceiling was 21.
+    """
+    trace = write_trace(tmp_path / "cycle.trace", [(i // 3, 1000 + i % 3, 1, 1) for i in range(30)], rays=10)
+    out_csv = tmp_path / "out.csv"
+    two_sectors = repr(64 / 2**20)
+    assert lru_sim.main([str(good_tree), str(trace), "--capacities-mb", two_sectors, "--csv", str(out_csv)]) == 0
+    (row,) = list(csv.DictReader(open(out_csv)))
+    assert int(row["capacity_sectors"]) == 2 and int(row["half_sectors"]) == 1
+    assert int(row["lru_misses"]) == 30 and int(row["a0_misses_h"]) == 20
+    assert 30 > 2 / 2 * 20 + 1                     # the old check fails
+    assert float(row["t7_bound"]) == pytest.approx(31.0) and row["t7_pass"] == "1"
+
+
+def test_t7_one_sector_cache_uses_h_of_one(tmp_path, good_tree):
+    trace = write_trace(tmp_path / "one.trace", [(0, 1000 + i % 2, 1, 1) for i in range(10)], rays=1)
+    _, (row,), _, _ = lru_sim.run(str(good_tree), str(trace), [32 / 2**20])
+    assert row["capacity_sectors"] == 1 and row["half_sectors"] == 1
+    assert row["lru_misses"] == 10 and row["t7_bound"] == pytest.approx(11.0) and row["t7_pass"]
 
 
 def thrash_trace(tmp_path):
@@ -314,7 +339,8 @@ def test_cli_matches_hand_computed_counts(tmp_path, good_tree, capsys):
     assert int(row["lru_misses"]) == 99 and float(row["lru_misses_per_ray"]) == pytest.approx(33.0)
     assert int(row["a0_misses_c"]) == 3        # pin 32 of 33 sectors (3 visits each), miss the last one
     assert int(row["a0_misses_h"]) == 51       # pin 16 sectors, 99 - 48
-    assert float(row["t7_bound"]) == pytest.approx(112.0) and row["t7_pass"] == "1"
+    # F_A0(15) = 99 - 45 = 54, so the ceiling is 32/17 * (54 + 15) + 16.
+    assert float(row["t7_bound"]) == pytest.approx(32 / 17 * 69 + 16) and row["t7_pass"] == "1"
     assert int(row["sector_accesses"]) == 99 and int(row["distinct_sectors"]) == 33
 
 

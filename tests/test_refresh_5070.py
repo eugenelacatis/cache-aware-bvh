@@ -57,7 +57,7 @@ def test_bistro_track2_matches_2070s_workloads_and_has_all_counters():
         for field in ("rays", "warmup", "iters", "mib", "boxes", "tris"):
             assert row[field] == reference[key][field]
 
-    counters = report.rows(folder / "harsha_method_ncu.csv")
+    counters = report.rows(folder / "method_ncu.csv")
     metrics = (*report.DRAM_METRICS, *report.OTHER_METRICS)
     assert len(counters) == len(measured) * len(metrics)
     assert {(r["scene"], r["tree_tag"], r["metric_name"]) for r in counters} == {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Portable 4-wide BVH method comparison (Turing sm_75 / Blackwell sm_120, WSL2 or native Ubuntu).
-# Benchmarks Harsha's portable representation + traversal optimizations (omitting sm_80+ L2 persistence)
+# Benchmarks portable representation + traversal optimizations (omitting sm_80+ L2 persistence)
 # against stock_msah4 on closest-hit diffuse bounce rays.
 #
 # Usage:
@@ -74,8 +74,8 @@ mkdir -p "${OUT_DIR}" "${WORK_DIR}"
 exec 9<"${OUT_DIR}"
 flock -n 9 || { echo "error: another benchmark is writing ${OUT_DIR}" >&2; exit 1; }
 RUN_DIR="$(mktemp -d "${OUT_DIR}/.method.XXXXXX")"
-TIMING_CSV="${RUN_DIR}/harsha_method_timing.csv"
-NCU_CSV="${RUN_DIR}/harsha_method_ncu.csv"
+TIMING_CSV="${RUN_DIR}/method_timing.csv"
+NCU_CSV="${RUN_DIR}/method_ncu.csv"
 trap 'rm -f "${TIMING_CSV}" "${NCU_CSV}"; rmdir "${RUN_DIR}"' EXIT
 echo "scene,tree_tag,ray_kind,mode,metric_name,metric_unit,metric_value" > "${NCU_CSV}"
 
@@ -206,7 +206,7 @@ run_scene() {
             --compact-nodes --grouped-dense-triangles --lazy-stack \
             --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails \
             --sibling-prepared-decode
-        run_arm "${scene}" "harsha_sibling_direct" "${tuned}" "${rays}" "${vrays}" \
+        run_arm "${scene}" "sibling_direct" "${tuned}" "${rays}" "${vrays}" \
             --compact-nodes --grouped-dense-triangles --lazy-stack \
             --sibling-vertex-reuse --sibling-max-leaves 4 --sibling-fill-tails \
             --sibling-prepared-decode --sibling-direct-child-order
@@ -253,7 +253,7 @@ with timing_path.open() as f:
             "tris": float(r["tris_tested_per_ray"]),
         }
 
-arms = ("stock_msah4", "compact_grouped", "sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct")
+arms = ("stock_msah4", "compact_grouped", "sibling_prepared", "sibling_direct", "mem4_sibling_direct")
 print("\n=== SUMMARY (bounce, closest-hit) ===")
 for scene in order:
     print(f"\nScene: {scene}")

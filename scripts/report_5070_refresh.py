@@ -32,7 +32,7 @@ WORK = {("isotropic", "all"): "Isotropic · all hits", ("isotropic", "closest"):
         ("bounce", "closest"): "Bounce · closest", ("camera", "closest"): "Camera · closest"}
 KINDS = ("sah2", "sah4", "msah4", *(f"SA {t}" for t in (0.1, 0.03, 0.01, 0.003, 0.001, 0.0003)),
          *(f"Measured {t}" for t in (0.01, 0.003, 0.001)))
-ARMS = ("stock_msah4", "compact_grouped", "sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct")
+ARMS = ("stock_msah4", "compact_grouped", "sibling_prepared", "sibling_direct", "mem4_sibling_direct")
 GROUPS = ("shared", "shared-next", "branches", "overlap")
 COLOR = "#183650"
 CMAP = LinearSegmentedColormap.from_list("time", ["#b74723", "#faf9f6", "#006d71"])
@@ -68,18 +68,18 @@ def archive(source, data):
     sweep = "profiled" if profiled else "timing"
     if (data / "study" / ("timing" if profiled else "profiled")).exists():
         raise ValueError("Use separate archive directories for profiled and timing-only measurements")
-    files = ["checksums.csv", "device.csv", "track1/gpu_timing.csv", "track1/tree_metrics.csv", "method/harsha_method_timing.csv",
+    files = ["checksums.csv", "device.csv", "track1/gpu_timing.csv", "track1/tree_metrics.csv", "method/method_timing.csv",
              "matched/matched.csv"]
     if profiled:
         if "Passed counters" not in (source / "status").read_text().splitlines():
             raise ValueError("Missing compression profiles")
-        files.extend(["track1/ncu_metrics.csv", "method/harsha_method_ncu.csv"])
-        files.extend(f"study/profiled/pass-{p}/harsha_method_ncu.csv" for p in range(1, 6))
+        files.extend(["track1/ncu_metrics.csv", "method/method_ncu.csv"])
+        files.extend(f"study/profiled/pass-{p}/method_ncu.csv" for p in range(1, 6))
         files.extend(f"compression/{scene}/profile.csv" for scene in ("dragon", "sponza", "bistro"))
     for mode, passes in ((sweep, 5), ("siblings", 3)):
         if not (source / "study" / mode / "complete").is_file():
             raise ValueError(f"Missing completion marker for {mode}")
-        files.extend(f"study/{mode}/pass-{p}/harsha_method_timing.csv" for p in range(1, passes + 1))
+        files.extend(f"study/{mode}/pass-{p}/method_timing.csv" for p in range(1, passes + 1))
     for scene in ("dragon", "sponza", "bistro"):
         files.extend(f"compression/{scene}/{name}.csv" for name in ("views", "timings"))
     inputs = []

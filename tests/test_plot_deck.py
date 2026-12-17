@@ -13,18 +13,18 @@ import plot_deck
 
 
 def write_method_csvs(gpu_dir: Path, entries: list[tuple[str, str, float, float, float]]) -> None:
-    """Write synthetic harsha_method_timing.csv and harsha_method_ncu.csv.
+    """Write synthetic method_timing.csv and method_ncu.csv.
 
     Each entry is (scene, arm, mean_ms, dram_bpr, l2_hit_pct).
     """
     gpu_dir.mkdir(parents=True, exist_ok=True)
     rays = 1_000_000
-    with (gpu_dir / "harsha_method_timing.csv").open("w", newline="") as f:
+    with (gpu_dir / "method_timing.csv").open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["scene", "rays", "mean_ms", "std_ms", "tree_bytes"])
         for scene, arm, ms, _, _ in entries:
             w.writerow([f"{scene}:{arm}", rays, ms, 0.1, 60 * 1024 * 1024])
-    with (gpu_dir / "harsha_method_ncu.csv").open("w", newline="") as f:
+    with (gpu_dir / "method_ncu.csv").open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["scene", "tree_tag", "ray_kind", "mode", "metric_name", "metric_unit", "metric_value"])
         for scene, arm, _, dram_bpr, l2 in entries:
@@ -74,7 +74,7 @@ def test_plot2b_track2_5070_and_plot6_matched_pressure(tmp_path: Path) -> None:
             (scene, "stock_msah4", base_ms, base_d, 90.0),
             (scene, "compact_grouped", base_ms * 0.90, base_d * 0.60, 92.5),
             (scene, "sibling_prepared", base_ms * 0.88, base_d * 0.52, 93.0),
-            (scene, "harsha_sibling_direct", base_ms * 0.85, base_d * 0.49, 92.0),
+            (scene, "sibling_direct", base_ms * 0.85, base_d * 0.49, 92.0),
             (scene, "mem4_sibling_direct", base_ms * 0.85, base_d * 0.48, 92.1),
         ])
     # Option B1 heavy scene: stock + compact_grouped only
@@ -103,13 +103,13 @@ def test_matched_pressure_requires_each_heavy_counter(tmp_path: Path, monkeypatc
     monkeypatch.setattr(plot_deck, "RES_2070", turing)
     blackwell = tmp_path / "rtx5070"
     plots = tmp_path / "plots"
-    arms = ["stock_msah4", "compact_grouped", "sibling_prepared", "harsha_sibling_direct", "mem4_sibling_direct"]
+    arms = ["stock_msah4", "compact_grouped", "sibling_prepared", "sibling_direct", "mem4_sibling_direct"]
     write_method_csvs(blackwell, [
         (scene, arm, 8.0, 950.0, 86.0)
         for scene in ("dragon_2x2x2", "sponza_4x4x2", "dragon_3x3x2")
         for arm in (arms[:2] if scene == "dragon_3x3x2" else arms)
     ])
-    counters = blackwell / "harsha_method_ncu.csv"
+    counters = blackwell / "method_ncu.csv"
     lines = counters.read_text().splitlines(keepends=True)
     counters.write_text("".join(line for line in lines if "sibling_prepared,bounce,closest,dram__" not in line))
     assert not plot_deck.plot6_matched_pressure_2070s_vs_5070(turing, blackwell, plots)
@@ -128,7 +128,7 @@ def test_matched_pressure_requires_each_heavy_counter(tmp_path: Path, monkeypatc
     assert "17.0× | 1234.3 | 788.0" in table
     assert "rtx2070s_wsl_findings.md" in table
 
-    timing = blackwell / "harsha_method_timing.csv"
+    timing = blackwell / "method_timing.csv"
     lines = timing.read_text().splitlines()
     timing.write_text(lines[0] + ",mismatches\n" + lines[1] + ",1\n")
     with pytest.raises(ValueError, match="mismatched"):

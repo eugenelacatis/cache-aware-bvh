@@ -199,7 +199,7 @@ The RTX 5070 launcher prefers `build-rtx5070/` when it contains `bvhtrace`, fall
 
 The heavy tier runs all five layouts on Dragon 2×2×2 and Sponza 4×4×2. Dragon 3×3×2 uses stock and compact grouped because sibling offsets address at most 256 MiB. The runner also covers the three smaller scenes and includes Bistro when `meshes/bistro_exterior.obj` or `meshes/bistro.obj` exists. Both tracks prefer the exterior filename. Each layout gets a separate 32,768-ray CPU check before the 1M-ray timing and profiling passes.
 
-The runner writes `harsha_method_{timing,ncu}.csv` in `results/rtx5070/`. The plot command writes a Markdown table and PNG to `docs/plots/`. When the RTX 2070 Super method CSVs are absent, it uses the [published portable BVH4 measurements](docs/rtx2070s_wsl_findings.md#1m-ray-portable-bvh4-comparison). For a timing preview, set `RUN_NCU=0` and add `--timing-only` to the plot command.
+The runner writes `method_{timing,ncu}.csv` in `results/rtx5070/`. The plot command writes a Markdown table and PNG to `docs/plots/`. When the RTX 2070 Super method CSVs are absent, it uses the [published portable BVH4 measurements](docs/rtx2070s_wsl_findings.md#1m-ray-portable-bvh4-comparison). For a timing preview, set `RUN_NCU=0` and add `--timing-only` to the plot command.
 
 ### RTX 5070 size sweep and repeatability
 

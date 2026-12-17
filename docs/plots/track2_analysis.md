@@ -79,6 +79,6 @@ In [three separate timing passes](sibling_packing_5070.md#three-additional-timin
 ## Sources and reproduction
 
 - The [RTX 2070 Super results](../rtx2070s_wsl_findings.md) include two experiments. The flag ablation supplies the Prepared and Direct pairs. The portable BVH4 comparison supplies the stock-relative points. It lacks Prepared, so its stock timings are never paired with ablation timings.
-- The RTX 5070 analysis uses the [timing](../data/rtx5070/harsha_method_timing.csv) and [Nsight Compute](../data/rtx5070/harsha_method_ncu.csv) CSVs from the five-layout run. Direct means `harsha_sibling_direct` unless labeled Mem4.
+- The RTX 5070 analysis uses the [timing](../data/rtx5070/method_timing.csv) and [Nsight Compute](../data/rtx5070/method_ncu.csv) CSVs from the five-layout run. Direct means `sibling_direct` unless labeled Mem4.
 - Each timing averages 20 launches after five warmups on one million closest-hit bounce rays. The [runner](../../scripts/run_2070s_method.sh) checks 32,768 separate rays against the CPU. Nsight measures a separate launch. DRAM bytes per ray divide `dram__bytes_read.sum` by ray count.
 - Run `python3 tools/plot_deck.py --track2` from the repository root. The command prefers the method CSVs in `results/rtx5070/` when present and otherwise uses the archived pair. Percentages use the available precision before rounding, including rounded Turing measurements.

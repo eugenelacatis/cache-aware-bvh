@@ -137,7 +137,7 @@ def run_cli(argv: Iterable[str] | None = None) -> int:
     total_flagged = 0
     for timing_name, ncu_name in [
         ("gpu_timing.csv", "ncu_metrics.csv"),
-        ("harsha_method_timing.csv", "harsha_method_ncu.csv"),
+        ("method_timing.csv", "method_ncu.csv"),
     ]:
         lines, matched, flagged = compare_pair(
             args.old_dir, args.new_dir, timing_name, ncu_name, args.threshold

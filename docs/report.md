@@ -80,15 +80,15 @@ The figure compares collapse variants against SAH4 and compact layouts against T
 | `dragon` | `stock_msah4` | 58.3 | 1272.9 | +0.00% | 18.588 | +0.00% | 88.9 | 63.9 |
 | `dragon` | `compact_grouped` | 41.8 | 751.6 | -40.95% | 15.724 | -15.41% | 91.0 | 46.0 |
 | `dragon` | `sibling_prepared` | 31.3 | 672.8 | -47.14% | 15.612 | -16.01% | 91.7 | 45.0 |
-| `dragon` | `harsha_sibling_direct` | 31.3 | 645.2 | -49.31% | 19.825 | +6.65% | 86.8 | 20.4 |
+| `dragon` | `sibling_direct` | 31.3 | 645.2 | -49.31% | 19.825 | +6.65% | 86.8 | 20.4 |
 | `sponza` | `stock_msah4` | 17.0 | 891.0 | +0.00% | 17.525 | +0.00% | 91.1 | 59.4 |
 | `sponza` | `compact_grouped` | 12.4 | 553.1 | -37.93% | 16.966 | -3.19% | 92.4 | 45.1 |
 | `sponza` | `sibling_prepared` | 9.6 | 466.8 | -47.61% | 16.249 | -7.28% | 93.2 | 43.6 |
-| `sponza` | `harsha_sibling_direct` | 9.6 | 420.5 | -52.80% | 19.183 | +9.46% | 87.1 | 23.0 |
+| `sponza` | `sibling_direct` | 9.6 | 420.5 | -52.80% | 19.183 | +9.46% | 87.1 | 23.0 |
 
 ### The Turing surprise and RTX 5070 comparison
 
-On the RTX 2070 Super, `harsha_sibling_direct` cut DRAM reads in half and dropped long-scoreboard memory stalls from ~60% down to ~20%, yet made the kernel 6.7% to 16.2% slower than stock (`docs/plots/plot2_track2_dram_and_time_2070s.png`). An incremental flag ablation (`docs/plots/plot3_turing_ablation.png`) isolated the entire regression to a single flag, `--sibling-direct-child-order` (+24.0% slower on Dragon, +23.5% on Sponza). Dropping that flag (`sibling_prepared`) kept ~47% DRAM reduction, achieved the highest L2 hit rate (91.7% to 93.2%), and beat `stock_msah4` on runtime by 7.3% to 16.0%.
+On the RTX 2070 Super, `sibling_direct` cut DRAM reads in half and dropped long-scoreboard memory stalls from ~60% down to ~20%, yet made the kernel 6.7% to 16.2% slower than stock (`docs/plots/plot2_track2_dram_and_time_2070s.png`). An incremental flag ablation (`docs/plots/plot3_turing_ablation.png`) isolated the entire regression to a single flag, `--sibling-direct-child-order` (+24.0% slower on Dragon, +23.5% on Sponza). Dropping that flag (`sibling_prepared`) kept ~47% DRAM reduction, achieved the highest L2 hit rate (91.7% to 93.2%), and beat `stock_msah4` on runtime by 7.3% to 16.0%.
 
 `[PLACEHOLDER: insert docs/plots/plot2_track2_dram_and_time_5070.png and Blackwell sm_120 comparison from issue #15]`
 

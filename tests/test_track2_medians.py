@@ -13,7 +13,7 @@ def test_archive_reproduces_report_rows():
     assert len(runs) == 5
     rows = [r for r in tm.table_rows(profiled, runs) if r.startswith(r"\texttt")]
     assert len(rows) == 16
-    assert rows[3].split() == (r"\texttt{dragon} & \texttt{harsha\_sibling\_direct} & 31.3 & 634.6 & "
+    assert rows[3].split() == (r"\texttt{dragon} & \texttt{sibling\_direct} & 31.3 & 634.6 & "
                                r"-49.87\% & 20.268 & +7.2\% & 87.6\% & 20.3\% \\").split()
     assert rows[13].split()[-8:] == r"41.137 & -14.3\% & 85.1\% & 54.7\% \\".split()
 

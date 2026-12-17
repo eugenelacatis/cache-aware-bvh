@@ -10,7 +10,7 @@ from cabvh import TREE_HEADER
 
 
 SCENES = {"dragon_2x2x2": "Dragon 2×2×2", "sponza_4x4x2": "Sponza 4×4×2"}
-BASE, PREP, DIRECT = "compact_grouped", "sibling_prepared", "harsha_sibling_direct"
+BASE, PREP, DIRECT = "compact_grouped", "sibling_prepared", "sibling_direct"
 STAGES = {
     "stock_msah4": ("Stock MSAH4", deck.C_SLATE),
     BASE: ("Compact + Grouped", deck.C_BLUE),
@@ -203,7 +203,7 @@ def report(rows):
         "(defaults `--clock-control base --cache-control none`). DRAM reads equal "
         "`dram__bytes_read.sum` divided by the ray count. L2 hit rates count sectors.",
         "- Run `python3 tools/analyze_sibling_packing.py` from the repository root with "
-        "`harsha_method_timing.csv` and `harsha_method_ncu.csv` in `results/rtx5070/`. "
+        "`method_timing.csv` and `method_ncu.csv` in `results/rtx5070/`. "
         "Generate the inputs with `./scripts/run_5070_method.sh` if needed. "
         "Run `./scripts/run_5070_study.sh --siblings` before the analysis to include the three timing passes.", "",
     ])

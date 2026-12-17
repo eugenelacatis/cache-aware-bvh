@@ -111,7 +111,7 @@ def test_sweep_and_alternating_heavy_pairs(study, tmp_path):
         arms = ["stock_msah4", "compact_grouped"]
         if number % 2 == 0:
             arms.reverse()
-        with (out / f"pass-{number}/harsha_method_timing.csv").open() as timing:
+        with (out / f"pass-{number}/method_timing.csv").open() as timing:
             actual = [row["scene"] for row in csv.DictReader(timing)]
         assert actual == [f"{scene}:{arm}" for scene in scenes for arm in arms]
 
@@ -122,7 +122,7 @@ def test_failed_verification_clears_previous_completion(study):
     (out / "complete").touch()
     assert run(verify_status=7).returncode == 7
     assert not (out / "complete").exists()
-    assert not (out / "pass-1/harsha_method_timing.csv").exists()
+    assert not (out / "pass-1/method_timing.csv").exists()
 
 
 def test_profiled_study_exports_each_counter_for_each_pair(study):
@@ -132,7 +132,7 @@ def test_profiled_study_exports_each_counter_for_each_pair(study):
     out = timing_dir.parent / "profiled"
     assert (out / "complete").is_file() and not timing_dir.exists()
     for number in range(1, 6):
-        with (out / f"pass-{number}/harsha_method_ncu.csv").open() as counters:
+        with (out / f"pass-{number}/method_ncu.csv").open() as counters:
             rows = list(csv.DictReader(counters))
         assert len(rows) == (len(SWEEP) if number == 1 else len(HEAVY)) * 2 * 4
         assert rows[0]["metric_name"] == "dram__bytes_read.sum"
@@ -146,9 +146,9 @@ def test_sibling_repeats_exclude_oversized_dragon(study):
     assert (out / "complete").is_file() and not timing_dir.exists()
     assert len(list(out.glob("pass-*"))) == 3
     arms = ["stock_msah4", "compact_grouped", "sibling_prepared",
-            "harsha_sibling_direct", "mem4_sibling_direct"]
+            "sibling_direct", "mem4_sibling_direct"]
     for number in range(1, 4):
-        with (out / f"pass-{number}/harsha_method_timing.csv").open() as timing:
+        with (out / f"pass-{number}/method_timing.csv").open() as timing:
             assert [r["scene"] for r in csv.DictReader(timing)] == [
                 f"{scene}:{arm}" for scene in HEAVY[:2] for arm in arms
             ]

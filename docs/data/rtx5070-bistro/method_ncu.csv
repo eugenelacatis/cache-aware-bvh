@@ -11,10 +11,10 @@ bistro,sibling_prepared,bounce,closest,dram__bytes_read.sum,byte,306398976
 bistro,sibling_prepared,bounce,closest,dram__sectors_read.sum,sector,9574968
 bistro,sibling_prepared,bounce,closest,lts__t_sector_hit_rate.pct,%,97.71
 bistro,sibling_prepared,bounce,closest,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct,%,60.41
-bistro,harsha_sibling_direct,bounce,closest,dram__bytes_read.sum,byte,287548160
-bistro,harsha_sibling_direct,bounce,closest,dram__sectors_read.sum,sector,8985880
-bistro,harsha_sibling_direct,bounce,closest,lts__t_sector_hit_rate.pct,%,95.82
-bistro,harsha_sibling_direct,bounce,closest,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct,%,46.05
+bistro,sibling_direct,bounce,closest,dram__bytes_read.sum,byte,287548160
+bistro,sibling_direct,bounce,closest,dram__sectors_read.sum,sector,8985880
+bistro,sibling_direct,bounce,closest,lts__t_sector_hit_rate.pct,%,95.82
+bistro,sibling_direct,bounce,closest,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct,%,46.05
 bistro,mem4_sibling_direct,bounce,closest,dram__bytes_read.sum,byte,286488320
 bistro,mem4_sibling_direct,bounce,closest,dram__sectors_read.sum,sector,8952760
 bistro,mem4_sibling_direct,bounce,closest,lts__t_sector_hit_rate.pct,%,95.70

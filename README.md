@@ -41,9 +41,15 @@ cmake --build build -j
 
 Run `./scripts/run_tests.sh` to see the CTest and pytest results together in the terminal. The Python reader tests need NumPy and the binaries from the CMake build. Set `BUILD_DIR` to use a different build directory.
 
-Place the raw benchmark files `dragon.obj`, `sponza.obj` and `bistro_exterior.obj` in `meshes/`. Run `sha256sum --check meshes/SHA256SUMS` from the repository root to verify them. The benchmarks use geometry only. The original asset licenses apply.
+The raw benchmark meshes `dragon.obj`, `sponza.obj` and `bistro_exterior.obj` are tracked in `meshes/` with [Git LFS](https://git-lfs.com/). Install Git LFS, then run these commands from the repository root to fetch and verify all three inputs.
 
-For a fresh checkout, the [original inputs from PR #38](https://github.com/eugenelacatis/cache-aware-bvh/tree/cf10a53dff430cb7a3d807f19c9cf7f14e98031e/data/meshes) are available as XZ archives. Extract the three OBJ files into `meshes/` before running the benchmarks. If you use the [Stanford Dragon reconstruction](https://graphics.stanford.edu/pub/3Dscanrep/dragon/) directly, triangulate `dragon_vrip.ply` and export it as `dragon.obj`.
+```sh
+git lfs install --local
+git lfs pull --include="meshes/*.obj"
+sha256sum --check meshes/SHA256SUMS
+```
+
+The benchmarks use geometry only. The original asset licenses apply. The [original inputs from PR #38](https://github.com/eugenelacatis/cache-aware-bvh/tree/cf10a53dff430cb7a3d807f19c9cf7f14e98031e/data/meshes) are also available as XZ archives for use without Git LFS.
 
 Build a 2-wide SAH tree from the OBJ, generate rays, and compare CPU traversal with brute force on the GPU:
 

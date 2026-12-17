@@ -42,6 +42,15 @@ void makeBasis(const float n[3], float t[3], float b[3]) {
     cross3(n, t, b);
 }
 
+void triangleNormal(const Triangle& tri, float n[3]) {
+    float e1[3], e2[3];
+    for (int a = 0; a < 3; ++a) {
+        e1[a] = tri.v1[a] - tri.v0[a];
+        e2[a] = tri.v2[a] - tri.v0[a];
+    }
+    cross3(e1, e2, n);
+}
+
 void boxCenterRadius(const Box& box, float center[3], float half[3], float& radius) {
     float r2 = 0.0f;
     for (int a = 0; a < 3; ++a) {
@@ -81,10 +90,8 @@ std::vector<Ray> isotropicLines(const Box& box, uint32_t count, uint64_t seed) {
         float d[3] = {s * std::cos(phi), s * std::sin(phi), z};
 
         // Orthonormal basis (u, v) perpendicular to d.
-        float u[3];
-        makeBasis(d, u, r.dir);
-        float v[3];
-        cross3(d, u, v);
+        float u[3], v[3];
+        makeBasis(d, u, v);
 
         // Offset uniform on the disk of radius R perpendicular to d. Lines with
         // uniform direction and uniform offset are uniform in the line measure.
@@ -198,15 +205,40 @@ std::vector<Ray> bounceRays(const TreeFile& tree, uint32_t count, uint64_t seed,
     const float eps = 1e-4f * std::max(1.0f, radius);
 
     const std::vector<Triangle> flatTris = treeTriangles(tree);
-    std::unordered_map<uint32_t, Triangle> triMap;
+    // Triangle IDs can be sparse. Keep one copy of the geometry for both sampling paths.
+    std::unordered_map<uint32_t, const Triangle*> triMap;
     triMap.reserve(flatTris.size());
-    for (const Triangle& t : flatTris) triMap[t.id] = t;
+    for (const Triangle& t : flatTris) triMap[t.id] = &t;
 
     std::mt19937_64 rng(seed);
     std::uniform_real_distribution<float> uni(0.0f, 1.0f);
 
     std::vector<Ray> out;
     out.reserve(count);
+
+    auto appendBounce = [&](const float point[3], const float n[3]) {
+        float tAxis[3], bAxis[3];
+        makeBasis(n, tAxis, bAxis);
+
+        // Cosine-weighted hemisphere sample around n.
+        const float u1 = uni(rng);
+        const float u2 = uni(rng);
+        const float rDisk = std::sqrt(u1);
+        const float phi = 2.0f * kPi * u2;
+        const float lx = rDisk * std::cos(phi);
+        const float ly = rDisk * std::sin(phi);
+        const float lz = std::sqrt(std::fmax(0.0f, 1.0f - u1));
+
+        Ray br{};
+        for (int a = 0; a < 3; ++a) {
+            br.org[a] = point[a] + n[a] * eps;
+            br.dir[a] = lx * tAxis[a] + ly * bAxis[a] + lz * n[a];
+        }
+        normalize3(br.dir);
+        br.tmin = eps;
+        br.tmax = 2.5f * radius;
+        out.push_back(br);
+    };
 
     const uint32_t batchSize = std::min(std::max(count / 2, 1024u), 16384u);
     uint64_t batchSeed = seed ^ 0x9e3779b97f4a7c15ULL;
@@ -242,14 +274,8 @@ std::vector<Ray> bounceRays(const TreeFile& tree, uint32_t count, uint64_t seed,
             if (hit.triId == UINT32_MAX) continue;
             const auto it = triMap.find(hit.triId);
             if (it == triMap.end()) continue;
-            const Triangle& tri = it->second;
-
-            float e1[3], e2[3], n[3];
-            for (int a = 0; a < 3; ++a) {
-                e1[a] = tri.v1[a] - tri.v0[a];
-                e2[a] = tri.v2[a] - tri.v0[a];
-            }
-            cross3(e1, e2, n);
+            float n[3];
+            triangleNormal(*it->second, n);
             if (dot3(n, n) < 1e-20f) {
                 for (int a = 0; a < 3; ++a) n[a] = -pr.dir[a];
             }
@@ -258,28 +284,9 @@ std::vector<Ray> bounceRays(const TreeFile& tree, uint32_t count, uint64_t seed,
                 for (int a = 0; a < 3; ++a) n[a] = -n[a];
             }
 
-            float tAxis[3], bAxis[3];
-            makeBasis(n, tAxis, bAxis);
-
-            // Cosine-weighted hemisphere sample around n.
-            const float u1 = uni(rng);
-            const float u2 = uni(rng);
-            const float rDisk = std::sqrt(u1);
-            const float phi = 2.0f * kPi * u2;
-            const float lx = rDisk * std::cos(phi);
-            const float ly = rDisk * std::sin(phi);
-            const float lz = std::sqrt(std::fmax(0.0f, 1.0f - u1));
-
-            Ray br{};
-            for (int a = 0; a < 3; ++a) {
-                const float hitPos = pr.org[a] + hit.t * pr.dir[a];
-                br.org[a] = hitPos + n[a] * eps;
-                br.dir[a] = lx * tAxis[a] + ly * bAxis[a] + lz * n[a];
-            }
-            normalize3(br.dir);
-            br.tmin = eps;
-            br.tmax = 2.5f * radius;
-            out.push_back(br);
+            float point[3];
+            for (int a = 0; a < 3; ++a) point[a] = pr.org[a] + hit.t * pr.dir[a];
+            appendBounce(point, n);
         }
     }
 
@@ -292,12 +299,8 @@ std::vector<Ray> bounceRays(const TreeFile& tree, uint32_t count, uint64_t seed,
             u = 1.0f - u;
             v = 1.0f - v;
         }
-        float e1[3], e2[3], n[3];
-        for (int a = 0; a < 3; ++a) {
-            e1[a] = tri.v1[a] - tri.v0[a];
-            e2[a] = tri.v2[a] - tri.v0[a];
-        }
-        cross3(e1, e2, n);
+        float n[3];
+        triangleNormal(tri, n);
         if (dot3(n, n) < 1e-20f) {
             n[0] = 0.0f;
             n[1] = 1.0f;
@@ -307,23 +310,11 @@ std::vector<Ray> bounceRays(const TreeFile& tree, uint32_t count, uint64_t seed,
         if (uni(rng) < 0.5f) {
             for (int a = 0; a < 3; ++a) n[a] = -n[a];
         }
-        float tAxis[3], bAxis[3];
-        makeBasis(n, tAxis, bAxis);
-        const float u1 = uni(rng), u2 = uni(rng);
-        const float rDisk = std::sqrt(u1), phi = 2.0f * kPi * u2;
-        const float lx = rDisk * std::cos(phi), ly = rDisk * std::sin(phi);
-        const float lz = std::sqrt(std::fmax(0.0f, 1.0f - u1));
-
-        Ray br{};
+        float point[3];
         for (int a = 0; a < 3; ++a) {
-            const float p = (1.0f - u - v) * tri.v0[a] + u * tri.v1[a] + v * tri.v2[a];
-            br.org[a] = p + n[a] * eps;
-            br.dir[a] = lx * tAxis[a] + ly * bAxis[a] + lz * n[a];
+            point[a] = (1.0f - u - v) * tri.v0[a] + u * tri.v1[a] + v * tri.v2[a];
         }
-        normalize3(br.dir);
-        br.tmin = eps;
-        br.tmax = 2.5f * radius;
-        out.push_back(br);
+        appendBounce(point, n);
     }
 
     if (shuffle) {

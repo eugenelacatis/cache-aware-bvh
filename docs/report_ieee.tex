@@ -80,7 +80,7 @@ For example, take a four-sector node and a 10\% cap. If 5 of 100 rays visit it, 
 We estimate visits either from relative box area or by tracing a small sample of rays. The builder holds these estimates fixed and limits the tree to 21 levels. The supplement gives the proof for this simplified model.
 
 \subsection{Storing nodes and triangles}
-The stock four-wide node occupies 128 bytes. We shrink it to 64 bytes by placing a local grid over the parent box and storing each child bound as an 8-bit coordinate. Rounding lower bounds down and upper bounds up keeps the child inside its box. A larger box may cause an extra test, but it still encloses the original geometry.
+The stock four-wide node occupies 128 bytes. We shrink it to 64 bytes by placing a local grid over the parent box and storing each child bound as an 8-bit coordinate. \citet{ylitie2017} use the same idea for 8-wide nodes. Rounding lower bounds down and upper bounds up keeps the child inside its box. A larger box may cause an extra test, but it still encloses the original geometry.
 
 We compared three layouts against stock MSAH4.
 

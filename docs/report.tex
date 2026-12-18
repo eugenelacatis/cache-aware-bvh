@@ -317,7 +317,7 @@ Figure~\ref{fig:memory-per-pixel} shows where the savings fall in the image. For
 
 \section{L2 Capacity Across NVIDIA GPU Generations (500 to 5000 Series)}
 
-Every GeForce generation from Fermi (500~series) through Ampere (3000~series) has 6~MiB of L2 or less, too small to hold the 17.0~MiB Sponza tree (Table~\ref{tab:gen-scaling}). The Ada Lovelace (4000~series) and Blackwell (5000~series) cards in the table have 24~MiB to 96~MiB. Each ratio divides our measured tree file by the card's published L2 size. A ratio measures capacity, not traffic: rays reuse the top of the tree, so at $4.25\times$ the RTX~2070~Super's L2 still served 91.2\% of sector requests on Sponza (Table~\ref{tab:baseline}). We benchmarked only the RTX~2070~Super and the RTX~5070.
+Every GeForce generation from Fermi (500~series) through Ampere (3000~series) has 6~MiB of L2 or less, too small to hold the 17.0~MiB Sponza tree (Table~\ref{tab:gen-scaling}). The Ada Lovelace (4000~series) and Blackwell (5000~series) cards in the table have 24~MiB to 96~MiB. Each ratio divides our measured tree file by the card's published L2 size. A ratio measures capacity, not traffic: rays reuse the top of the tree, so at $4.25\times$ the RTX~2070~Super's L2 still served 91.2\% of sector requests on Sponza (Table~\ref{tab:baseline}). We benchmarked only the RTX~2070~Super and the RTX~5070, so the table does not predict how much compaction would save on any other card.
 
 \begin{table}[ht]
 \centering

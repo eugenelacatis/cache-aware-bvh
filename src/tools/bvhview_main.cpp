@@ -206,6 +206,10 @@ std::string visitLocation(const Visit& visit) {
                                 : "Node " + std::to_string(refNode(visit.ref));
 }
 
+std::string finishedLabel(std::size_t visits) {
+    return "Finished after " + std::to_string(visits) + (visits == 1 ? " visit" : " visits");
+}
+
 bool didHit(const RayTrace& trace) { return trace.hit.triId != UINT32_MAX; }
 
 class ViewerApp {
@@ -235,8 +239,9 @@ public:
             }
             if (!running_) break;
             if (playing_ && Clock::now() >= nextStep_) {
-                if (step_ + 1 < stepCount()) ++step_;
-                playing_ = step_ + 1 < stepCount();
+                const auto count = maxVisits();
+                if (step_ < count) ++step_;
+                playing_ = step_ < count;
                 nextStep_ = Clock::now() + kStepInterval;
                 dirty_ = true;
             }
@@ -292,7 +297,8 @@ private:
     }
     int left() const { return viewWidth() + 18; }
     bool hasTrace() const { return panes_.front()->trace.has_value(); }
-    std::size_t stepCount() const {
+    // The playback position equal to the longest trace length shows completion.
+    std::size_t maxVisits() const {
         std::size_t longest = 0;
         for (const auto& pane : panes_) {
             if (pane->trace) longest = std::max(longest, pane->trace->visits.size());
@@ -308,6 +314,7 @@ private:
 
     std::vector<Button> buttons() const {
         const int x = left();
+        const auto count = maxVisits();
         std::vector<Button> controls{
             {{x, 143, 34, 30}, Action::DepthDown, "-", depth_ > 0},
             {{x + 224, 143, 34, 30}, Action::DepthUp, "+", depth_ < maxDepth_},
@@ -316,8 +323,8 @@ private:
             {{x, 290, 158, 32}, Action::Pick, picking_ ? "Picking ray" : "Pick ray", true, picking_},
             {{x + 168, 290, 90, 32}, Action::Clear, "Clear", hasTrace() || picking_ || !rayError_.empty()},
             {{x, 360, 78, 32}, Action::Previous, "Prev", step_ > 0},
-            {{x + 88, 360, 82, 32}, Action::Play, playing_ ? "Pause" : "Play", stepCount() > 1, playing_},
-            {{x + 180, 360, 78, 32}, Action::Next, "Next", step_ + 1 < stepCount()},
+            {{x + 88, 360, 82, 32}, Action::Play, playing_ ? "Pause" : "Play", count > 0, playing_},
+            {{x + 180, 360, 78, 32}, Action::Next, "Next", step_ < count},
         };
         if (!savedRays_.empty()) {
             controls.push_back({{x, 480, 124, 30}, Action::SavedPrevious, "Prev saved ray",
@@ -400,7 +407,7 @@ private:
         if (trace->visits.empty()) {
             step = "Ray missed scene bounds";
         } else if (step_ >= trace->visits.size()) {
-            step = "Finished after " + std::to_string(trace->visits.size()) + " visits";
+            step = finishedLabel(trace->visits.size());
         } else {
             step = "Step " + std::to_string(step_ + 1) + " / " + std::to_string(trace->visits.size()) +
                    "   " + visitLocation(trace->visits[step_]);
@@ -414,6 +421,7 @@ private:
 
     void drawTraceDetails() const {
         const auto& first = panes_.front()->trace;
+        const auto count = maxVisits();
         if (picking_) {
             label(335, "Click a viewport to cast", kActiveColor);
         } else if (!rayError_.empty()) {
@@ -427,14 +435,14 @@ private:
         } else if (didHit(*first)) {
             label(335, "Hit triangle " + std::to_string(first->hit.triId), kActiveColor);
         } else {
-            label(335, stepCount() ? "No triangle hit" : "Ray missed the scene bounds");
+            label(335, count ? "No triangle hit" : "Ray missed the scene bounds");
         }
 
-        const auto count = stepCount();
         if (!count) return;
-        label(403, "Step " + std::to_string(step_ + 1) + " / " + std::to_string(count), kText);
+        label(403, step_ == count ? finishedLabel(count) :
+                   "Step " + std::to_string(step_ + 1) + " / " + std::to_string(count), kText);
         if (comparing()) return;
-        const Visit& visit = first->visits[step_];
+        const Visit& visit = first->visits[paneStep(*first)];
         label(423, visitLocation(visit) + " / " + std::to_string(visit.count) + (refIsLeaf(visit.ref) ? " tris" : " boxes"));
         label(442, std::to_string(first->nodes) + " nodes / " +
                        std::to_string(count - first->nodes) + " leaves visited");
@@ -572,12 +580,12 @@ private:
                 break;
             case Action::Next:
                 playing_ = false;
-                if (step_ + 1 < stepCount()) ++step_;
+                if (step_ < maxVisits()) ++step_;
                 break;
             case Action::Play:
-                if (stepCount() > 1) {
+                if (const auto count = maxVisits(); count > 0) {
                     playing_ = !playing_;
-                    if (playing_ && step_ + 1 == stepCount()) step_ = 0;
+                    if (playing_ && step_ == count) step_ = 0;
                     nextStep_ = Clock::now() + kStepInterval;
                 }
                 break;

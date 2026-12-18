@@ -4,7 +4,7 @@
 Run 1 is the top-level folder (timing plus one Nsight Compute pass). Runs 2-5
 are the timing-only repeats in rep2/ to rep5/. Each time change is computed
 against stock (or another arm) in the same run, then the median is taken over
-runs. Prints the rows of the 2070S Track 2 table in docs/report.tex, then the
+runs. Prints the rows of the 2070S Track 2 table in docs/report_ieee.tex, then the
 paired changes the report text quotes.
 """
 

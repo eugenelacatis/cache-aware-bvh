@@ -2,6 +2,8 @@
 
 CMPE214 project by Eugene Lacatis, Harsha Krishnaswamy, and Diego Mateos. We test whether building a 4-wide BVH to minimize memory fetches, with a term for nodes that are likely already cached, reduces the data a GPU fetches per ray compared with the standard SAH collapse. Every tree runs through the same CUDA traversal kernel and is profiled with Nsight. We prove that our collapse is optimal inside a stated cache model, then measure how closely real GPUs follow that model.
 
+The final paper is [`docs/report_ieee.pdf`](docs/report_ieee.pdf), and its proofs and cache-model tables are in [`docs/supplement_ieee.pdf`](docs/supplement_ieee.pdf).
+
 The proposal is in `docs/`, and the roles, schedule, and proof outline are in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md).
 
 ![Sponza heatmaps of tree bytes requested per pixel: stock MSAH4 averages 2,983 bytes and Compact + Sibling Prepared averages 1,554](docs/plots/plot7_memory_per_pixel.png)

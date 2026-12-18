@@ -116,8 +116,9 @@ Data sources:
 ## 8. Model fidelity and LRU simulation (#19)
 
 - `validate_tree.py`: all 112 trees pass (96 from Track 1, 16 from Track 2).
-- `lru_sim.py` T7 check: 32 of 32 pass (sah2 and msah4, 8 scenes, 4 and 48 MiB) on 32,768-ray traces.
-  - Caveat: these short traces often touch fewer sectors than the cache holds. Sponza msah4 touches 65,066 sectors, against 131,072 at 4 MiB, so LRU sees mostly cold misses and the check is weak.
+- `lru_sim.py` T7 check: 32 of 32 pass (sah2 and msah4, 8 scenes, 4 and 48 MiB) on 1M-ray traces (`docs/data/model_checks/lru_sim_1m.csv`).
+  - 24 runs overflow the cache and reach 19% to 56% of the corrected T7 ceiling. The other 8 see only cold misses.
+  - The saved CSV uses the old ceiling. The report's table converts to the corrected one, which is never lower, so every pass holds.
 - Fidelity method: score each tree with A0 using sector counts from a 1M-ray trace of that tree, at each GPU's L2 size, and compare the ranking with measured DRAM.
 - 2070S Spearman rho over 12 trees per scene:
 
@@ -139,6 +140,8 @@ Data sources:
 - mem4 on hardware:
   - Trees built from 32K-ray measured P (mem4_meas) read 8% to 29% more DRAM than msah4 on every scene except T8 small.
   - Surface-area mem4 trees land within -3% to +6% of msah4 on large scenes.
+  - On the 5070, mem4_meas reads 20% to 33% more than msah4 on the five scenes that overflow L2. Surface-area mem4 lands within -3% to +3%.
+  - mem4_meas leaves hold about twice as many triangles, and rays test 1.9x (Dragon) and 2.1x (Sponza) as many triangles.
   - The tree that is optimal in the model does not beat msah4 on hardware.
   - PR #22 agrees after packing: with Sibling Direct, Mem4 (tau 0.1) changed time by -0.6%, +0.6% and -1.8% against MSAH4 on Dragon, Sponza and Bistro, at nearly the same storage.
 - Do not use the old pooled rho of 0.77. It pooled scenes of different sizes, so it mostly measured scene size.

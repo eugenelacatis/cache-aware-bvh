@@ -255,8 +255,14 @@ def plot2_track2_2070s() -> None:
     plt.close(fig)
 
 
-def plot3_turing_ablation() -> None:
-    ab = load_ablation(RES_2070)
+def plot3_turing_ablation(
+    data_dir: Path | None = None,
+    output_path: Path | None = None,
+    counter_title: str = "Mechanism: Stall Collapse Signals Decode/Register Bottleneck",
+) -> None:
+    ab = load_ablation(data_dir if data_dir is not None else RES_2070)
+    if output_path is None:
+        output_path = OUT_DIR / "plot3_turing_ablation.png"
     arms = ["compact_grouped", "vertex_reuse", "sibling_basic", "sibling_prepared", "sibling_direct"]
     arm_labels = ["Compact\nGrouped", "+ Vertex\nReuse", "+ Sibling\nBasic", "+ Prepared\nDecode\n(Winner)", "+ Direct\nChild Order\n(Culprit)"]
 
@@ -304,14 +310,14 @@ def plot3_turing_ablation() -> None:
     ax2.set_ylim(81, 96)
     ax2_r.set_ylim(15, 55)
     ax2_r.grid(False)
-    ax2.set_title("Mechanism: Stall Collapse Signals Decode/Register Bottleneck")
+    ax2.set_title(counter_title)
 
     lines = p1 + p2 + p3 + p4
     ax2.legend(lines, [l.get_label() for l in lines], loc="lower left", fontsize=8.8)
 
     fig.suptitle("Turing (sm_75) Flag Ablation: Dropping --sibling-direct-child-order Eliminates the +24% Slowdown", fontsize=13.5, fontweight="bold", y=0.99)
     fig.tight_layout(rect=[0, 0, 1, 0.94])
-    fig.savefig(OUT_DIR / "plot3_turing_ablation.png", dpi=300)
+    fig.savefig(output_path, dpi=300)
     plt.close(fig)
 
 
@@ -546,13 +552,26 @@ def main() -> None:
                         help="Generate a separate matched-pressure timing preview without Nsight data.")
     parser.add_argument("--track1", action="store_true", help="Rebuild figures 1 and 4 from the archived profiles.")
     parser.add_argument("--track2", action="store_true", help="Generate the three Track 2 charts and analysis.")
+    parser.add_argument("--ieee-ablation", action="store_true",
+                        help="Rebuild the IEEE report's Turing ablation figure from its archived CSV.")
     args = parser.parse_args()
+    if args.ieee_ablation and (args.track1 or args.track2 or args.matched_pressure or args.timing_only):
+        parser.error("--ieee-ablation must be used by itself")
     if args.track1 and (args.track2 or args.matched_pressure or args.timing_only):
         parser.error("--track1 must be used by itself")
     if args.track2 and (args.matched_pressure or args.timing_only):
         parser.error("--track2 cannot be combined with matched-pressure options")
     setup_style()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    if args.ieee_ablation:
+        output_path = OUT_DIR / "fig4_turing_ablation_ieee.pdf"
+        plot3_turing_ablation(
+            data_dir=ROOT / "docs" / "data" / "rtx2070s_wsl",
+            output_path=output_path,
+            counter_title="L2 Hit Rate and Memory Stalls by Layout",
+        )
+        print(f"Wrote {output_path}")
+        return
     if args.track1:
         plot1_l2_regime()
         plot4_collapse_vs_representation()

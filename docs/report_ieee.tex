@@ -1,0 +1,367 @@
+\documentclass[conference,letterpaper]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{stfloats}
+\usepackage{capt-of}
+\usepackage{flushend}
+\usepackage{etoolbox}
+\AtBeginEnvironment{verbatim}{\small}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{
+  pdftitle={Can Software Beat the GPU Market? Cutting Ray-Tracing DRAM Accesses to Make Older GPUs Last Longer},
+  pdfauthor={Eugene Lacatis, Harsha Krishnaswamy, Diego Mateos}
+}
+
+\title{Can Software Beat the GPU Market?\\
+Cutting Ray-Tracing DRAM Accesses to Make Older GPUs Last Longer}
+
+\author{\IEEEauthorblockN{Eugene Lacatis\qquad Harsha Krishnaswamy\qquad Diego Mateos}
+\IEEEauthorblockA{CMPE 214, GPU Architecture, San Jose State University, Fall 2026\\
+December 2026}}
+
+% Keep the IEEE run-in headings with period separators.
+\renewenvironment{abstract}{\par\noindent\small\bfseries\textit{Abstract.} }{\par}
+\renewenvironment{IEEEkeywords}{\par\medskip\noindent\small\bfseries\textit{Index Terms.} }{\par}
+
+\begin{document}
+\maketitle
+\raggedbottom
+\emergencystretch=2em
+
+\begin{abstract}
+A smaller ray-tracing data structure can reduce memory traffic while making a GPU slower. We tested this trade-off on an RTX~2070~Super and an RTX~5070 using the same scenes and rays. We changed how we built the bounding volume hierarchy (BVH), how we stored it, and how we visited its children. Changing the tree alone saved little traffic on the real scenes. On the 2070~Super, compact nodes and shared vertices reduced DRAM reads by 40\% to 48\% and cut traversal time by 7.5\% to 12.5\% across four scenes. Bypassing a stack operation reduced traffic further. On Dragon and Sponza, it increased traversal time by about 22\% on the 2070~Super but reduced it by 12\% to 13\% on the 5070. The fastest layout depended on the GPU and the scene.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Ray tracing, bounding volume hierarchies, GPU caches, CUDA, memory compression.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Rays that follow different paths through a scene can send the GPU to different parts of the bounding volume hierarchy (BVH). We asked whether changes to the tree, its storage, and the order of traversal could reduce DRAM traffic and kernel time. We tested an RTX~2070~Super and an RTX~5070, whose L2 is twelve times larger.
+
+Smaller node and triangle records yielded the largest gains. The traversal change reduced traffic on both GPUs, with opposite effects on runtime.
+
+\section{Background}
+\subsection{From a bounding box to a triangle}
+A bounding volume hierarchy (BVH) has two kinds of nodes. Internal nodes store boxes around smaller groups of objects. Leaves refer to triangles. Each box aligns with the coordinate axes, so the ray can be tested against a range on each axis.
+
+In a closest-hit search, the nearest triangle found so far sets a distance limit. Suppose a ray hits a triangle two meters away. If it would enter another box five meters away, we can skip that box. Visiting nearby children first makes this shortcut more useful.
+
+A binary BVH has at most two children per node. A four-wide BVH can hold four. Combining two levels can save a trip to memory, but a wider node may require more box tests.
+
+\subsection{Why memory access matters}
+CUDA executes threads in groups called warps. In our kernel, each thread follows one ray. When rays take different branches, threads may wait for different data and execute different parts of the traversal loop.
+
+Nearby threads can reuse data in the GPU's caches. The L2 cache is shared across the chip. When a requested sector is absent from L2, the GPU may need to read it from device memory (DRAM). We count requests in 32-byte sectors. The number of bytes a ray requests from the tree can therefore be much larger than the number fetched from DRAM.
+
+\section{Motivation}
+The stock Sponza tree occupies 17.0~MiB. That is more than four times the 4~MiB L2 cache on the RTX~2070~Super, yet only about a third of the 48~MiB cache on the RTX~5070. Would a smaller tree help both cards? Would the benefit disappear as soon as the tree fit in cache?
+
+We measured DRAM bytes per ray to see how much data moved and kernel time to see how long the work took. A compact layout saves bytes but asks the GPU to decode them. Measuring both quantities lets us see when that extra work outweighs the savings.
+
+\section{Design and Implementation}
+\subsection{Building a four-wide tree}
+We load the triangles from an OBJ file and build a binary tree with the surface area heuristic (SAH) \citep{macdonald1990}. SAH uses the area of each box to estimate how often a ray will enter it. It favors splits that keep the expected number of intersection tests low.
+
+We then work from the leaves toward the root. At each branch, the builder considers which descendants to expose as children of a wider node. It saves the cheapest choices for each subtree and reuses them at the parent. This is the dynamic programming approach of \citet{ylitie2017}.
+
+The three builders differ in how they score a choice. SAH4 estimates testing work. MSAH4 weights visits by the amount of data read \citep{haydel2026}. Our builder, Mem4, also accounts for reuse. The root is visited by every ray, for example, but the GPU may fetch it from DRAM only once.
+
+\subsection{A simple estimate of reuse}
+Mem4 multiplies the number of sectors in a node by its estimated visit rate. It caps that rate to limit the cost assigned to frequently reused nodes.
+
+For example, take a four-sector node and a 10\% cap. If 5 of 100 rays visit it, the node contributes 0.20 to the score. If 80 rays visit it, we count only 10 visits per hundred, giving a score of 0.40. The score helps the builder compare trees. Actual DRAM traffic comes from hardware counters.
+
+We estimate visits either from relative box area or by tracing a small sample of rays. The builder holds these estimates fixed and limits the tree to 21 levels. The supplement gives the proof for this simplified model.
+
+\subsection{Storing nodes and triangles}
+The stock four-wide node occupies 128 bytes. We shrink it to 64 bytes by placing a local grid over the parent box and storing each child bound as an 8-bit coordinate. \citet{ylitie2017} use the same idea for 8-wide nodes. Rounding lower bounds down and upper bounds up keeps the child inside its box. A larger box may cause an extra test, but it still encloses the original geometry.
+
+We compared three layouts against stock MSAH4.
+
+\begin{itemize}
+\item \textbf{Grouped} packs triangle records close together and uses the 64-byte nodes. The builder accounts for the smaller records and stores internal nodes in breadth-first order.
+\item \textbf{Prepared} also lets up to four sibling leaves share a list of vertices. Triangle records use 6-bit indices into that list. The coordinates retain their original 32-bit precision. The decoder computes a direction bound once per ray.
+\item \textbf{Direct} uses the same tree and triangle data as Prepared. It changes how a thread continues to the next child.
+\end{itemize}
+
+\subsection{Traversing the tree in CUDA}
+The kernel runs on programmable GPU cores without using dedicated ray-tracing cores. Each thread keeps deferred branches on a short stack with 12 slots in shared memory. The conventional path pushes intersected children in order from farthest to nearest, then pops the nearest one.
+
+Direct keeps the nearest child ready for the next iteration and pushes only the remaining children. This saves a push and a pop. It also changes which values the thread must keep available across iterations. Comparing Prepared with Direct on the same tree isolates this code change.
+
+\section{Evaluation}
+\subsection{Platforms and workloads}
+Table~\ref{tab:platforms} lists the test machines. We ran two experiments. Track~1 changes tree construction while keeping the storage format fixed. Track~2 compares complete layouts, including the builder settings and traversal code used with each layout.
+
+\begin{table}[!t]
+\centering
+\caption{Benchmark platforms. Both systems ran Ubuntu.}
+\label{tab:platforms}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & RTX 2070 Super & RTX 5070 \\
+\midrule
+Architecture & Turing (sm\_75) & Blackwell (sm\_120)\\
+L2 cache & 4 MiB & 48 MiB\\
+Ubuntu & 24.04.3, WSL2 & 26.04.1, native\\
+Driver & 610.88 & 620.73.04\\
+CUDA & 13.3 & 13.4\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Track~1 covers two synthetic T8 scenes, Crytek Sponza, Stanford Dragon, Amazon Lumberyard Bistro Exterior, and three tiled scenes. Tiling duplicates the geometry at distinct positions. It lets us increase the amount of data without switching to a different model.
+
+For each scene, we built the binary baseline, SAH4, MSAH4, and nine Mem4 variants. We tested random rays in all-hit and closest-hit modes, plus camera and diffuse bounce rays in closest-hit mode. That gives 384 cases per GPU. We focus on one million closest-hit bounce rays per case because their directions vary after the first surface hit.
+
+\subsection{Timing and memory counters}
+For Track~1 we averaged five timed launches after two warmups. Track~2 used 20 timed launches after five warmups. The RTX~2070~Super layout results use five runs. We compare each layout with stock in the same run and report the median percentage change.
+
+We collected counters separately with Nsight Compute. We used \texttt{--cache-control none} to keep the cache warm and \texttt{--clock-control base} for profiling. Dividing DRAM bytes read by the ray count gives bytes per ray. L2 hit rate is the fraction of requested sectors found in L2. The stall column shows how often a warp waited for a memory-dependent instruction (a long scoreboard stall).
+
+\twocolumn[{
+\begin{minipage}{\textwidth}
+\centering
+\captionof{table}{Stock MSAH4 on one million closest-hit bounce rays. Times average five CUDA launches after two warmups. Nsight Compute measured counters separately.}
+\label{tab:baseline}
+\small
+\begin{adjustbox}{max width=\linewidth}\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Scene & BVH (MiB) & 2070S B/ray & 2070S L2 & 2070S ms & 5070 B/ray & 5070 L2 & 5070 ms \\
+\midrule
+\texttt{t8\_small} & 0.4 & 82.0 & 96.2\% & 4.74 & 35.2 & 97.2\% & 1.28 \\
+\texttt{t8\_large} & 6.6 & 293.9 & 91.9\% & 6.60 & 39.5 & 97.1\% & 1.80 \\
+\texttt{sponza} & 17.0 & 882.7 & 91.2\% & 19.30 & 74.3 & 98.3\% & 6.62 \\
+\texttt{dragon} & 58.3 & 1265.8 & 89.0\% & 19.88 & 276.4 & 94.3\% & 5.95 \\
+\texttt{sponza\_2x2x1} & 68.0 & 1223.3 & 90.0\% & 22.47 & 298.7 & 94.6\% & 7.23 \\
+\texttt{bistro} & 181.4 & 4043.0 & 81.3\% & 51.39 & 884.8 & 92.4\% & 17.44 \\
+\texttt{sponza\_large} & 305.8 & 1568.7 & 88.8\% & 24.65 & 643.6 & 90.7\% & 8.26 \\
+\texttt{dragon\_2x2x2} & 466.6 & 2021.9 & 86.1\% & 22.22 & 924.8 & 87.2\% & 7.85 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\par\medskip
+\includegraphics[width=\linewidth]{plots/plot4_collapse_vs_representation.png}
+\captionof{figure}{RTX~2070~Super savings. MSAH4 and the Mem4 variant with the fewest reads per scene use SAH4 as the baseline. Grouped and Prepared use stock MSAH4 from Track~2, with median paired time savings over five runs. Negative values indicate a slowdown.}
+\label{fig:collapse-vs-rep}
+\end{minipage}
+}]
+\subsection{How much does tree construction help?}
+Table~\ref{tab:baseline} gives the starting point for both GPUs. With stock nodes on the 2070~Super, the best reduction in reads relative to SAH4 was 5.0\% to 10.8\% on the synthetic scenes. It fell to 1.5\% to 2.5\% on Dragon, Sponza, and tiled Sponza, and reached 4.0\% on Bistro.
+
+Mem4 with surface-area estimates stayed within about 6\% of MSAH4. Sampling visits made the trees smaller but often increased traffic. On Dragon, the average leaf grew from 2.3 to 4.2 triangles. Rays tested 1.9 times as many triangles.
+
+One likely explanation is incomplete coverage. A sample of 32,768 rays misses many branches. Mem4 assigns no cost to a branch it never sees, so it can put more triangles in that leaf. The million-ray workload then pays for those extra tests.
+
+\begin{table*}[!tb]
+\centering
+\caption{RTX~2070~Super (\texttt{sm\_75}) representation and traversal comparison (1M bounce rays, closest-hit). Time is the median of five runs. Time changes are medians of per-run changes against stock in the same run, so they can differ slightly from the ratio of median times. DRAM, L2 hit and stall come from one Nsight Compute pass.}
+\label{tab:track2-2070s}
+\footnotesize
+\begin{adjustbox}{max width=\linewidth}\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+Scene & Layout & MiB & B/ray & vs.\ Stock & Time (ms) & vs.\ Stock & L2 Hit & Stall \\
+\midrule
+\texttt{dragon} & Stock            &  58.3 & 1266.0 &  +0.00\% & 18.641 &  +0.0\% & 89.1\% & 63.8\% \\
+\texttt{dragon} & Grouped        &  41.8 &  750.5 & -40.72\% & 16.659 & -11.2\% & 90.9\% & 45.9\% \\
+\texttt{dragon} & Prepared       &  31.3 &  665.8 & -47.41\% & 16.216 & -12.5\% & 91.7\% & 44.9\% \\
+\texttt{dragon} & Direct &  31.3 &  634.6 & -49.87\% & 20.268 &  +7.2\% & 87.6\% & 20.3\% \\
+\midrule
+\texttt{sponza} & Stock            &  17.0 &  882.6 &  +0.00\% & 17.956 &  +0.0\% & 91.2\% & 59.2\% \\
+\texttt{sponza} & Grouped        &  12.4 &  550.1 & -37.67\% & 16.143 & -10.4\% & 92.4\% & 45.0\% \\
+\texttt{sponza} & Prepared       &   9.6 &  461.1 & -47.75\% & 16.245 &  -7.5\% & 93.1\% & 43.6\% \\
+\texttt{sponza} & Direct &   9.6 &  420.0 & -52.41\% & 19.998 & +12.9\% & 87.2\% & 23.0\% \\
+\midrule
+\texttt{sponza\_2x2x1} & Stock            &  68.0 & 1223.0 &  +0.00\% & 20.345 &  +0.0\% & 89.8\% & 62.6\% \\
+\texttt{sponza\_2x2x1} & Grouped        &  49.6 &  784.2 & -35.88\% & 18.629 &  -7.9\% & 91.2\% & 48.1\% \\
+\texttt{sponza\_2x2x1} & Prepared       &  38.6 &  697.1 & -43.00\% & 18.256 &  -8.1\% & 91.8\% & 46.9\% \\
+\texttt{sponza\_2x2x1} & Direct &  38.6 &  654.3 & -46.50\% & 22.304 &  +9.9\% & 84.7\% & 24.0\% \\
+\midrule
+\texttt{bistro} & Stock            & 181.4 & 3923.7 &  +0.00\% & 47.981 &  +0.0\% & 82.5\% & 67.9\% \\
+\texttt{bistro} & Grouped        & 133.2 & 2733.6 & -30.33\% & 41.137 & -14.3\% & 85.1\% & 54.7\% \\
+\texttt{bistro} & Prepared       & 102.6 & 2369.4 & -39.61\% & 43.013 & -12.1\% & 85.9\% & 50.8\% \\
+\texttt{bistro} & Direct & 102.6 & 2213.7 & -43.58\% & 44.822 &  -8.4\% & 79.4\% & 33.5\% \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table*}
+\subsection{How much does storage help?}
+Figure~\ref{fig:collapse-vs-rep} compares each approach with its own baseline. Track~2 uses stock MSAH4 because that is the starting layout for compression. The two tracks use different ray seeds, so we compare percentage changes within each track.
+
+Prepared saved 39.6\% to 47.8\% of DRAM reads on the 2070~Super (Table~\ref{tab:track2-2070s}). It also reduced traversal time on all four scenes. Grouped was faster on Sponza and Bistro despite reading more data. On Dragon and tiled Sponza, Prepared was faster.
+
+The stock-to-Grouped comparison includes tree tuning, packing, and stack changes. It measures the benefit of deploying these changes together. The Prepared-to-Direct comparison holds the stored bytes fixed.
+
+\begin{figure*}[!tb]
+\centering
+\includegraphics[width=0.88\linewidth]{plots/study_5070.png}
+\caption{RTX~5070 kernel time and Nsight counters for stock \texttt{msah4} and \texttt{compact\_grouped} across 12 scene sizes, plotted against stock BVH size relative to L2.}
+\label{fig:sweep-5070}
+\end{figure*}
+\subsection{Does the benefit stop when the tree fits?}
+We tested seven Dragon sizes and five Sponza sizes on the 5070. The smallest stock tree occupied 35\% of L2. The largest occupied nearly 22 times its capacity. Grouped took less time at all 12 sizes in both the profiled and timing-only runs (Fig.~\ref{fig:sweep-5070}).
+
+For the three workloads with repeated trials, we alternated which layout ran first over five passes. Median time savings ranged from 12.3\% to 25.5\%. The other sizes have one pass each. The difference was smallest for one Sponza scene, where Grouped cut time from 6.446 to 6.134~ms.
+
+For a single Dragon, compaction moved the tree from 1.22 times the 5070 cache capacity to 0.87 times. Despite a slight increase in triangle tests from 5.37 to 5.51 per ray, traffic fell from 273.7 to 86.1~B/ray. This example shows why counting triangle tests alone can mislead a builder.
+
+\subsection{What can the cache model predict?}
+We compared two cache simulations against DRAM measurements. The model often ranked trees well for scenes that exceeded the RTX~2070~Super's L2 capacity. On the RTX~5070, it predicted that the sampled Mem4 versions of Dragon would read the least. They read 332 to 335~B/ray, compared with 276~B/ray for MSAH4. Both simulations also underestimated actual DRAM traffic. The supplement gives the full comparison by scene.
+
+\begin{figure*}[!tb]
+\centering
+\includegraphics[width=0.92\linewidth]{plots/plot2_track2_dram_and_time_5070.png}
+\caption{RTX~5070 (\texttt{sm\_120}) Track~2: five layouts on six scenes. Bistro comes from a separate run. Labels show the change from stock. Whiskers show $\pm1$ SD across the 20 timed launches of one run.}
+\label{fig:track2-5070}
+\end{figure*}
+
+\begin{table*}[!tb]
+\centering
+\caption{Prepared $\to$ Direct on the same tuned tree. RTX~2070~Super values come from Table~\ref{tab:track2-2070s}: times are five-run medians, and the time change is the median of per-run changes. RTX~5070 values come from one profiled run of the five-layout comparison.}
+\label{tab:order-cross-gpu}
+\footnotesize
+\begin{adjustbox}{max width=\linewidth}\begin{tabular}{@{}llrrrr@{}}
+\toprule
+GPU & Scene & DRAM (B/ray) & Time (ms) & L2 Hit & Stall \\
+\midrule
+2070S & \texttt{dragon} & 665.8 $\to$ 634.6 ($-4.7\%$)  & 16.216 $\to$ 20.268 ($+21.9\%$) & 91.7 $\to$ 87.6\% & 44.9 $\to$ 20.3\% \\
+2070S & \texttt{sponza} & 461.1 $\to$ 420.0 ($-8.9\%$)  & 16.245 $\to$ 19.998 ($+22.0\%$) & 93.1 $\to$ 87.2\% & 43.6 $\to$ 23.0\% \\
+5070  & \texttt{dragon} &  68.6 $\to$ 67.6 ($-1.5\%$)   &  5.297 $\to$ 4.596 ($-13.2\%$)  & 98.7 $\to$ 98.2\% & 70.5 $\to$ 54.9\% \\
+5070  & \texttt{sponza} &  57.0 $\to$ 46.5 ($-18.5\%$)  &  6.459 $\to$ 5.696 ($-11.8\%$)  & 98.8 $\to$ 97.4\% & 53.7 $\to$ 35.5\% \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table*}
+\begin{figure*}[!b]
+\centering
+\includegraphics[width=0.86\linewidth]{plots/fig4_turing_ablation_ieee.pdf}
+\caption{Turing (\texttt{sm\_75}) incremental flag ablation isolating \texttt{--sibling-direct-child-order}.}
+\label{fig:ablation}
+\end{figure*}
+
+\section{Case Studies}
+\subsection{Sponza: a tree that fits on one GPU}
+In Track~1, the 17.0~MiB Sponza tree fit in the RTX~5070's 48~MiB L2 and exceeded the RTX~2070~Super's 4~MiB L2. The 5070 read 74.3~B/ray, while the 2070~Super read 882.7~B/ray.
+
+Sponza also lets us test both sides of the 5070's cache capacity. With two copies, the stock tree used 71\% of L2 and Grouped saved 6.2\% of kernel time. With three copies, it used 106\% and the saving grew to 8.7\%. Crossing the capacity boundary did not produce a sudden change in performance.
+
+\subsection{Bistro: a tree larger than both caches}
+Bistro Exterior contains about 2.84 million triangles. Its 181.4~MiB tree exceeds both caches. The gap in stock DRAM reads between the cards narrowed from a factor of 11.9 on Sponza to 4.6 on Bistro.
+
+Grouped gave the fastest traversal on the RTX~2070~Super (Table~\ref{tab:track2-2070s}). In the separate RTX~5070 Bistro run, Grouped cut reads by 50.6\% and kernel time by 9.9\% relative to stock (Fig.~\ref{fig:track2-5070}).
+
+Bistro also illustrates why tree size alone is a poor predictor. The larger tiled Sponza tree used 305.8~MiB, yet the 5070 read only 643.6~B/ray for that tree compared with 884.8 for Bistro. Which branches the rays visit also matters.
+
+\subsection{Dragon: the cost of visiting the next child}
+On Dragon, the 2070~Super read fewer bytes with Direct than with Prepared. The fraction of cycles waiting on long scoreboard dependencies fell from 44.9\% to 20.3\%. Nevertheless, the median time rose from 16.216 to 20.268~ms.
+
+We repeated the comparison by enabling one optimization at a time (Fig.~\ref{fig:ablation}). Enabling direct child order increased time by 24.0\% on Dragon and 23.5\% on Sponza in this separate run. The five-run paired changes were 21.9\% and 22.0\%, respectively.
+
+The same code change reduced time on the 5070 by 13.2\% on Dragon and 11.8\% on Sponza (Table~\ref{tab:order-cross-gpu}). The experiment identifies which change caused the slowdown on Turing. It leaves open whether register use, instruction scheduling, or another cost explains the difference.
+
+\subsection{Checking the rendered images}
+We rendered each scene with the same camera and shading for stock and Prepared. Across the three $1920\times1080$ views, all 6,220,800 pixels matched (Fig.~\ref{fig:visual-quality}). We multiplied each color difference by ten to make small changes visible.
+
+We also compared CPU and GPU intersections on 172,800 camera rays and 32,768 bounce rays per scene. The GPU selected a different triangle on 33 Sponza rays and 17 Bistro rays. On Dragon, all IDs matched. Every differing pair had the same single-precision hit distance. The stock GPU layout produced the same counts. A tie between triangles can change the ID while preserving the depth and the rendered color.
+
+\begin{figure*}[!tb]
+\centering
+\includegraphics[width=0.92\linewidth]{plots/plot5_visual_quality_comparison.png}
+\caption{Stock \texttt{msah4} vs.\ compact nodes with \texttt{sibling\_prepared} leaves on Dragon, Sponza and Bistro at $1920\times1080$, with the same camera rays in each pair. The $10\times$ difference images are black. All 6,220,800 pixels match.}
+\label{fig:visual-quality}
+\end{figure*}
+\section{Discussion and Limitations}
+A developer choosing a layout can start with Grouped, then time Prepared and Direct on the intended hardware. The fastest choice varies by scene. For example, Prepared saved memory on Bistro but took longer than Grouped. If memory capacity is the constraint, the smaller representation may still be useful.
+
+Our measurements cover traversal alone. They exclude tree construction, shading, and display. A 12\% reduction in traversal time will have a smaller effect on frame time when shading accounts for much of the frame. We did not measure how long users could defer a GPU upgrade.
+
+\subsection{What the measurements cover}
+The cards ran different drivers and operating systems. Tiling changes ray paths as well as tree size, which makes it harder to isolate the effect of L2 capacity. The 5070 layout comparison used one profiled run per scene, with Bistro collected separately. Variation across launches in a run does not capture variation between runs.
+
+One further limit concerns correctness. Our image comparison covers three fixed views. A camera placed near a shared edge could expose a different tie between triangles, particularly if the renderer assigns different materials to them. A useful extension would compare shaded images from a moving camera.
+
+The sibling layout uses 25-bit offsets in units of eight bytes. Its triangle buffer is limited to 256~MiB. The two largest Dragon grids exceeded that limit, so we compared only stock and Grouped on those grids.
+
+\section{Related Work}
+\subsection{Building and compressing wide trees}
+The surface area heuristic uses geometry to estimate the work of a ray search \citep{macdonald1990}. \citet{ylitie2017} describe how to convert a binary hierarchy to a wide tree while minimizing that cost. They combine compressed nodes with a compact traversal stack. We use the conversion step to compare several cost estimates on a common binary tree.
+
+\citet{haydel2026} account for the memory footprint of merged nodes. Their memory-based heuristic is our MSAH4 baseline. Mem4 asks whether discounting frequent visits improves that choice. The small gains from changing the builder and the larger gains from packing records show why we evaluated these decisions separately.
+
+\subsection{Locality and incoherent rays}
+\citet{yoon2006} study how the placement of related nodes affects cache reuse. \citet{aila2010} examine the challenges of tracing rays that follow different paths on parallel hardware. These problems interact in our tests. Even when each node is small, rays may still request many distinct sectors.
+
+Treelet prefetching uses a visit to the root of a small subtree to start fetching descendants early \citep{chou2023,chou2025}. Our CUDA implementation instead reduces the size of each request and shares vertices across neighboring leaves. The Prepared and Direct comparison shows that even with identical storage, the way a kernel handles pending branches can change performance.
+
+\section{Reproducing the Experiments}
+\subsection{Inputs and build}
+The code, CSV files, and geometry inputs are available at \url{https://github.com/eugenelacatis/cache-aware-bvh}. Use revision \texttt{f0555c0} for the benchmark runners and archived data. The IEEE report branch adds the Figure~\ref{fig:ablation} plot command. From the repository root, use Git LFS to fetch the OBJ files and verify their checksums. The build requires CMake 3.24 or later and CUDA. The analysis scripts use Python 3.11 or later, NumPy, and Matplotlib.
+
+\begin{verbatim}
+git lfs install --local
+git lfs pull --include="meshes/*.obj"
+sha256sum --check meshes/SHA256SUMS
+cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CUDA_ARCHITECTURES=75
+cmake --build build -j
+\end{verbatim}
+
+Use architecture 120 for the 5070. For the matched Track~1 measurements in Table~\ref{tab:baseline}, build revision \texttt{fa24b76} in a separate checkout with the same inputs. That runner expects Bistro Exterior at \path{meshes/bistro.obj}. Both cards used this revision before a later fix for rays parallel to a box face.
+
+\subsection{Running the comparisons}
+With Nsight Compute counter access, run the first command for Track~1. For Track~2, use the method script for the installed card. Give each repeat a new output tag.
+
+\begin{verbatim}
+./scripts/run_benchmarks.sh trees1
+./scripts/run_2070s_method.sh turing1
+./scripts/run_5070_method.sh blackwell1
+\end{verbatim}
+
+Track~1 uses seeds 1, 2, and 3 for random, camera, and bounce rays. The six surface-area caps are 0.1, 0.03, 0.01, 0.003, 0.001, and 0.0003. The sampled versions use 0.01, 0.003, and 0.001 with 32,768 bounce rays from seed 99.
+
+Track~2 uses seed 104789 for timing and 104790 for 32,768 verification rays. The CPU check compares hit status and distance, allowing an error of $10^{-4}$ times the larger of one and the absolute CPU distance. The runner tunes the compact tree with a box-test cost of 0.25 and at most eight triangles per leaf.
+
+\subsection{Checking archived results}
+Under \path{docs/data/}, the \path{rtx2070s_v2} and \path{rtx5070_v2} directories contain the matched Track~1 data. Select bounce rays, closest hits, and MSAH4 in the timing and counter files. For Track~2, use the 2070~Super method files and repeats, plus \path{rtx5070/} and \path{rtx5070-bistro/}. The separate Turing test is in \path{rtx2070s_wsl/turing_ablation.csv}.
+
+Rebuild the comparison plots in a clean checkout of \texttt{ieee-report-version}. The third command reads the archived Turing CSV directly.
+
+\begin{verbatim}
+python3 tools/plot_deck.py --track1
+python3 tools/plot_deck.py --track2
+python3 tools/plot_deck.py --ieee-ablation
+\end{verbatim}
+
+Rerun the 5070 size sweep and check the rendered image pairs with the following commands.
+
+\begin{verbatim}
+./scripts/run_5070_study.sh
+python3 tools/analyze_5070_study.py
+./scripts/render_visual_comparison.sh build
+\end{verbatim}
+
+To reproduce the CPU/GPU triangle-ID check, run the command below with the RTX~5070 Release build (architecture~120). The runner uses \verb|--verify-ids| on 172,800 camera rays and 32,768 bounce rays per scene. In each scene's \path{timings.csv}, check the \texttt{ties}, \texttt{near\_ties}, and \texttt{mismatches} columns against the archived results in \path{docs/data/compression16/}.
+
+\begin{verbatim}
+python3 scripts/study_compression.py \
+  --build build --repeats 1 \
+  --output results/ieee-id-check
+\end{verbatim}
+
+To check the cache model, use \texttt{tracedump} on a Track~1 tree and its bounce rays in closest-hit mode. Pass the tree and resulting trace to \path{tools/lru_sim.py} with the default 4 and 48~MiB capacities. The archived output is in \path{docs/data/model_checks/}.
+
+\section{Conclusion and Future Work}
+Changing how we stored the BVH produced the largest consistent reductions in DRAM reads. On the 2070~Super, Prepared cut traversal time by 7.5\% to 12.5\% across four scenes. On the 5070, Grouped saved time at every size tested, including scenes that fit in L2.
+
+Mem4 did not consistently improve on MSAH4. The sampled version often underestimated the cost of rarely visited leaves. A useful next test would assign a small fallback cost to unvisited branches and measure how the result changes with sample size.
+
+The clearest reason to time each layout comes from Dragon and Sponza. Direct reduced traffic on both cards but slowed traversal on only one. Measuring register use and instructions per ray in repeated runs on both platforms would help explain why.
+
+\bibliographystyle{IEEEtranN}
+\bibliography{appendix_refs}
+\end{document}

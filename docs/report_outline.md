@@ -142,7 +142,7 @@ Data sources:
   - The tree that is optimal in the model does not beat msah4 on hardware.
   - PR #22 agrees after packing: with Sibling Direct, Mem4 (tau 0.1) changed time by -0.6%, +0.6% and -1.8% against MSAH4 on Dragon, Sponza and Bistro, at nearly the same storage.
 - Do not use the old pooled rho of 0.77. It pooled scenes of different sizes, so it mostly measured scene size.
-- Figure: `results/plots_v2_traces/fidelity_rtx2070s_bounce_closest.png`. Copy it into `docs/plots/` before citing it.
+- Figures: `docs/plots/fidelity_rtx2070s_bounce_closest.png` and `docs/plots/fidelity_rtx5070_bounce_closest.png`, both from the matched December 16 runs. `docs/report.tex` already has them, with the rho and T7 tables.
 - Per-scene values for both GPUs: `docs/data/model_checks/fidelity_traces.txt`.
 - Keep the paragraph about the interactive visualizer.
 

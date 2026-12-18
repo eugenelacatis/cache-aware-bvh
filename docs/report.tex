@@ -11,6 +11,7 @@
 \usepackage[round,authoryear]{natbib}
 \usepackage{hyperref}
 \usepackage{caption}
+\usepackage{placeins}
 
 \definecolor{accent}{HTML}{0B5D4B}
 \definecolor{muted}{HTML}{475569}
@@ -346,10 +347,69 @@ However, wall-clock speedup does not scale linearly with L2 ratio on older GPUs.
 \section{Model Fidelity, LRU Simulation, and Interactive Visualizer}
 \label{sec:fidelity}
 
-\placeholderbox{Insert Diego's \texttt{validate\_tree.py}, \texttt{lru\_sim.py} (4~MiB and 48~MiB T7 ceiling verification), and \texttt{plot\_results.py} Spearman rank-correlation charts (Issue~\#19).}
+\placeholderbox{Diego writes this section by hand (Issue~\#30). The tables and figures below hold its results. \texttt{validate\_tree.py} passed all 112 trees (96 from Track~1, 16 from Track~2).}
+
+\begin{table}[!htbp]
+\centering
+\caption{Spearman rank correlation between the $A_0$ prediction and measured DRAM bytes per ray over the 12 trees of each scene, for 1,000,000 closest-hit bounce rays. Each prediction uses the sector counts from a 1M-ray trace of that tree at the GPU's L2 size. n/a: every tree fits in that L2, so the model predicts zero DRAM reads for all 12 and the rank is undefined.}
+\label{tab:fidelity-rho}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Scene & BVH (MiB) & RTX 2070 Super (4~MiB) & RTX 5070 (48~MiB) \\
+\midrule
+\texttt{t8\_small} & 0.4 & n/a & n/a \\
+\texttt{t8\_large} & 6.6 & $+0.60$ & n/a \\
+\texttt{sponza} & 17.0 & $+0.92$ & n/a \\
+\texttt{dragon} & 58.3 & $+0.81$ & $-0.28$ \\
+\texttt{sponza\_2x2x1} & 68.0 & $+0.96$ & $+0.71$ \\
+\texttt{bistro} & 181.4 & $+0.67$ & $+0.85$ \\
+\texttt{sponza\_large} & 305.8 & $+0.85$ & $+0.91$ \\
+\texttt{dragon\_2x2x2} & 466.6 & $+0.73$ & $+0.80$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!htbp]
+\centering
+\caption{T7 check on 1M-ray bounce traces: LRU misses as a percentage of the T7 ceiling at $C = 131{,}072$ sectors (4~MiB) and $C = 1{,}572{,}864$ sectors (48~MiB). All 32 checks pass. $^{\dagger}$The trace touches fewer distinct sectors than the cache holds, so every LRU miss is a cold miss.}
+\label{tab:lru-t7}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{4~MiB} & \multicolumn{2}{c}{48~MiB} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Scene & \texttt{sah2} & \texttt{msah4} & \texttt{sah2} & \texttt{msah4} \\
+\midrule
+\texttt{t8\_small} & 25.7$^{\dagger}$ & 17.6$^{\dagger}$ & 2.1$^{\dagger}$ & 1.5$^{\dagger}$ \\
+\texttt{t8\_large} & 31.7 & 20.9 & 38.5$^{\dagger}$ & 26.8$^{\dagger}$ \\
+\texttt{sponza} & 47.1 & 45.5 & 83.5$^{\dagger}$ & 69.8$^{\dagger}$ \\
+\texttt{dragon} & 53.9 & 53.2 & 27.3 & 22.9 \\
+\texttt{sponza\_2x2x1} & 54.0 & 53.6 & 32.5 & 28.6 \\
+\texttt{bistro} & 54.7 & 54.3 & 38.7 & 36.9 \\
+\texttt{sponza\_large} & 56.0 & 55.8 & 50.5 & 49.7 \\
+\texttt{dragon\_2x2x2} & 56.3 & 56.2 & 53.3 & 52.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{plots/fidelity_rtx2070s_bounce_closest.png}
+\caption{RTX~2070~Super: predicted DRAM bytes per ray ($A_0$ at 4~MiB, from each tree's 1M-ray trace) against measured bytes per ray, one point per tree. \texttt{t8\_small} fits in L2, so every prediction is zero.}
+\label{fig:fidelity-2070s}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.82\linewidth]{plots/fidelity_rtx5070_bounce_closest.png}
+\caption{RTX~5070: the same comparison at 48~MiB. \texttt{t8\_small}, \texttt{t8\_large} and \texttt{sponza} fit in L2, so every prediction is zero while the GPU still reads 33 to 84~B/ray.}
+\label{fig:fidelity-5070}
+\end{figure}
 
 We also deployed a project website at \url{https://cache-aware-bvh.vercel.app}. It plays recorded \texttt{bvhview} traversals of one ray through the stock MSAH4 trees of Dragon, Sponza and Bistro, shows per-ray DRAM traffic on both GPUs for the same three scenes, and has a before/after slider over the stock and compact renders with their pixel counts. The slider's Memory view colors each pixel by the tree bytes its ray requests, as in Figure~\ref{fig:memory-per-pixel}.
 
+\FloatBarrier
 \section{Limitations}
 \label{sec:limitations}
 

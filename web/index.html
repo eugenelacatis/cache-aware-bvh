@@ -35,7 +35,7 @@
       <h1 class="hero-title">Can software beat<br />the GPU market?</h1>
       <p class="hero-subtitle">Cutting ray-tracing DRAM accesses to make older GPUs last longer</p>
       <p class="hero-lead">
-        Older GPUs have small L2 caches, so ray traversal often waits on DRAM. We repacked the BVH, the tree each ray walks, into 43% to 46% less memory, and it renders identical pixels. On an RTX 2070 Super, DRAM reads per ray fell by 40% to 48% across four scenes. An RTX 5070, with twelve times the L2, still reads less with the original tree.
+        Older GPUs have L2 caches smaller than a medium scene's BVH, the tree each ray walks. We repacked the BVH into 43% to 46% less memory, and it renders identical pixels. On an RTX 2070 Super, DRAM reads per ray fell by 40% to 48% across four scenes. An RTX 5070, with twelve times the L2, still reads less with the original tree.
       </p>
 
       <div class="author-row" aria-label="Authors">
@@ -64,7 +64,7 @@
           <div class="metric-note">Three image pairs, each at 1920 × 1080</div>
         </div>
         <div class="metric-cell">
-          <div class="metric-label">Faster traversal</div>
+          <div class="metric-label">Less traversal time</div>
           <div class="metric-value">7.5–12.5%</div>
           <div class="metric-note">Same four scenes, median of five paired runs on the RTX 2070 Super</div>
         </div>
@@ -132,13 +132,13 @@
               <dt>Sibling Prepared</dt>
               <dd>Compact nodes and shared-vertex leaves. The headline numbers and Figure 3 use this layout.</dd>
               <dt>Sibling Direct</dt>
-              <dd>The same data in direct child order. Against Sibling Prepared on Dragon and Sponza, it slowed traversal by about 22% on the RTX 2070 Super and sped it up by 12% to 13% on the RTX 5070.</dd>
+              <dd>The same data in direct child order. Against Sibling Prepared on Dragon and Sponza, it took about 22% more time on the RTX 2070 Super and 12% to 13% less on the RTX 5070.</dd>
             </dl>
           </div>
         </div>
 
         <p class="scope-note">
-          <strong>Scope.</strong> Our traversal is a CUDA kernel on the shader cores. RT cores walk a BVH that the driver builds, in a format applications cannot change, so these results apply to ray tracing in compute kernels and on GPUs without RT cores. They are also evidence for how much node compression saves in DRAM traffic.
+          <strong>Scope.</strong> Our traversal is a CUDA kernel on the shader cores. RT cores walk a BVH that the driver builds, in a format applications cannot change, so these results cover ray tracing in compute kernels only.
         </p>
       </div>
     </section>
@@ -353,10 +353,10 @@
             <div class="hardware-spec setup-spec">
               <div class="spec-row"><span>RTX 2070 Super</span><strong>Turing, sm_75, 4 MiB L2. Ubuntu 24.04.3 under WSL2, driver 610.88, CUDA 13.3</strong></div>
               <div class="spec-row"><span>RTX 5070</span><strong>Blackwell, sm_120, 48 MiB L2. Ubuntu 26.04.1, driver 620.73.04, CUDA 13.4</strong></div>
-              <div class="spec-row"><span>Traversal</span><strong>CUDA kernel on the shader cores with a 12-entry stack in shared memory per thread</strong></div>
+              <div class="spec-row"><span>Traversal</span><strong>CUDA kernel on the shader cores. Each thread keeps its first 12 stack entries in shared memory and spills deeper ones to local memory</strong></div>
               <div class="spec-row"><span>Rays</span><strong>1,000,000 closest-hit bounce rays per scene, with the same seed on both GPUs</strong></div>
-              <div class="spec-row"><span>Correctness</span><strong>Before timing, each layout traces 32,768 separate rays and must match a CPU reference tracer on every hit and distance</strong></div>
-              <div class="spec-row"><span>DRAM traffic</span><strong>Nsight Compute <code>dram__bytes_read.sum</code> per ray, warm L2, base clocks</strong></div>
+              <div class="spec-row"><span>Correctness</span><strong>Before timing, each layout traces 32,768 separate rays and must match a CPU reference tracer on every hit or miss, with hit distances within 10<sup>−4</sup> × max(1, t)</strong></div>
+              <div class="spec-row"><span>DRAM traffic</span><strong>Nsight Compute <code>dram__bytes_read.sum</code> per ray, warm L2, base clocks. The RTX 5070 names this counter <code>dram__bytes_op_read.sum</code></strong></div>
               <div class="spec-row"><span>Timing</span><strong>Mean of 20 launches after 5 warmups. RTX 2070 Super times are medians of five runs</strong></div>
             </div>
           </div>

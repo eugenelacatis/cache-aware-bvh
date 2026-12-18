@@ -5,13 +5,13 @@
 
   function positionHighlight(tabs) {
     const active = tabs.querySelector(".active");
+    tabs.classList.toggle("has-highlight", Boolean(active));
     if (!active) return;
     const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = active;
     tabs.style.setProperty("--tab-x", offsetLeft + "px");
     tabs.style.setProperty("--tab-y", offsetTop + "px");
     tabs.style.setProperty("--tab-width", offsetWidth + "px");
     tabs.style.setProperty("--tab-height", offsetHeight + "px");
-    tabs.classList.add("has-highlight");
   }
 
   // Buttons can wrap onto another row or change width when fonts load.
@@ -666,9 +666,11 @@
   const dock = document.querySelector(".floating-dock");
   const dockLinks = Array.from(dock.querySelectorAll(".dock-link"));
   const sections = dockLinks.map((link) => document.getElementById(link.dataset.dock));
+  // Context and Setup have no menu entry, so no link is highlighted there.
+  const unlisted = document.getElementById("context");
 
   function highlightSection(index) {
-    if (dockLinks[index].classList.contains("active")) return;
+    if (dockLinks[index]?.classList.contains("active")) return;
     dockLinks.forEach((link, i) => link.classList.toggle("active", i === index));
     positionHighlight(dock);
   }
@@ -699,7 +701,7 @@
       return;
     }
     destination = null;
-    highlightSection(Math.max(0, current));
+    highlightSection(unlisted.getBoundingClientRect().top <= marker ? -1 : Math.max(0, current));
   }
 
   window.addEventListener("scroll", syncDock, { passive: true });

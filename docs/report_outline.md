@@ -1,6 +1,6 @@
 # Report outline
 
-This outline follows the section order of `docs/report.tex`. Each section lists the points to make, the numbers and figures behind them, and anything still missing. The numbers match the current `report.tex`.
+This outline follows the section order of the first draft, `docs/report.tex`, which the IEEE paper (`docs/report_ieee.tex`) replaced. Each section lists the points to make, the numbers and figures behind them, and anything still missing. The numbers matched that draft.
 
 Data sources:
 
@@ -31,7 +31,7 @@ Data sources:
 - A0 policy: pin the C sectors with the highest P (theorem T4').
 - T7 bound: F_LRU(k) <= k / (k - h + 1) * (F_A0(h - 1) + h - 1) + h.
 - mem4 is optimal inside the independent-ray model. Section 8 tests how well that model predicts the hardware.
-- Proofs are in Appendix A (`docs/appendix_proofs.tex`).
+- Proofs are in the supplement (`docs/appendix_proofs_ieee.tex`).
 
 ## 3. Experimental setup
 

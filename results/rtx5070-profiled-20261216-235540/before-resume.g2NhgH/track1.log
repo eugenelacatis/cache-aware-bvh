@@ -1,0 +1,4194 @@
+Nsight Compute counters: dram__bytes_op_read.sum,dram__sectors_op_read.sum,lts__t_sector_hit_rate.pct,smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct
+=== Scene: t8_small ===
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah2.bvh
+  Layout        sah2, 2-wide, depth 16
+  Geometry      4,480 triangles, 4,113 nodes, 4,114 leaves
+  Size          526.0 KiB (120.2 B/triangle)
+  Leaf size     1.09 triangles on average, 3 max
+  Child counts  1: 0   2: 4,113   3: 0   4: 0
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 3.248, MSAH 6.495 sectors, E_mem 1.101 sectors
+                0.521 uncached sectors, 58 cached sectors (1.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah4.bvh
+  Layout        sah4, 4-wide, depth 9
+  Geometry      4,480 triangles, 1,722 nodes, 4,114 leaves
+  Size          484.1 KiB (110.7 B/triangle)
+  Leaf size     1.09 triangles on average, 3 max
+  Child counts  1: 0   2: 362   3: 329   4: 1,031
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 1.918, MSAH 7.659 sectors, E_mem 1.106 sectors
+                0.506 uncached sectors, 60 cached sectors (1.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_msah4.bvh
+  Layout        msah4, 4-wide, depth 8
+  Geometry      4,480 triangles, 982 nodes, 2,891 leaves
+  Size          360.5 KiB (82.4 B/triangle)
+  Leaf size     1.55 triangles on average, 4 max
+  Child counts  1: 0   2: 0   3: 56   4: 926
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 1.920, MSAH 7.654 sectors, E_mem 1.102 sectors
+                0.502 uncached sectors, 60 cached sectors (1.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.1.bvh
+  Layout        mem4, 4-wide, depth 8
+  Geometry      4,480 triangles, 980 nodes, 2,886 leaves
+  Size          360.2 KiB (82.3 B/triangle)
+  Leaf size     1.55 triangles on average, 4 max
+  Child counts  1: 0   2: 0   3: 55   4: 925
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.1
+                SAH 2.060, MSAH 8.215 sectors, E_mem 2.914 sectors
+                1.714 uncached sectors, 12 cached sectors (384 B)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.03.bvh
+  Layout        mem4, 4-wide, depth 9
+  Geometry      4,480 triangles, 974 nodes, 2,858 leaves
+  Size          359.0 KiB (82.0 B/triangle)
+  Leaf size     1.57 triangles on average, 4 max
+  Child counts  1: 0   2: 0   3: 65   4: 909
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.03
+                SAH 2.079, MSAH 8.289 sectors, E_mem 1.710 sectors
+                0.870 uncached sectors, 28 cached sectors (896 B)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.01.bvh
+  Layout        mem4, 4-wide, depth 9
+  Geometry      4,480 triangles, 988 nodes, 2,905 leaves
+  Size          361.5 KiB (82.6 B/triangle)
+  Leaf size     1.54 triangles on average, 4 max
+  Child counts  1: 0   2: 0   3: 60   4: 928
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 2.060, MSAH 8.214 sectors, E_mem 1.080 sectors
+                0.560 uncached sectors, 52 cached sectors (1.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.003.bvh
+  Layout        mem4, 4-wide, depth 10
+  Geometry      4,480 triangles, 950 nodes, 2,794 leaves
+  Size          354.5 KiB (81.0 B/triangle)
+  Leaf size     1.60 triangles on average, 4 max
+  Child counts  1: 0   2: 0   3: 57   4: 893
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.003
+                SAH 2.244, MSAH 8.945 sectors, E_mem 0.523 sectors
+                0.127 uncached sectors, 132 cached sectors (4.1 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.001.bvh
+  Layout        mem4, 4-wide, depth 10
+  Geometry      4,480 triangles, 954 nodes, 2,810 leaves
+  Size          355.2 KiB (81.2 B/triangle)
+  Leaf size     1.59 triangles on average, 4 max
+  Child counts  1: 0   2: 0   3: 53   4: 901
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.001
+                SAH 2.271, MSAH 9.055 sectors, E_mem 0.242 sectors
+                0.086 uncached sectors, 156 cached sectors (4.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, depth 10
+  Geometry      4,480 triangles, 954 nodes, 2,810 leaves
+  Size          355.2 KiB (81.2 B/triangle)
+  Leaf size     1.59 triangles on average, 4 max
+  Child counts  1: 0   2: 0   3: 53   4: 901
+  Binary T5     719/1,668 (43.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.0003
+                SAH 2.271, MSAH 9.055 sectors, E_mem 0.133 sectors
+                0.086 uncached sectors, 156 cached sectors (4.9 KiB)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_isotropic.rays
+  Workload      1,000,000 isotropic lines (seed 1)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_camera.rays
+  Workload      1,000,000 camera rays (seed 2)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_bounce.rays
+  Workload      1,000,000 bounce rays (seed 3)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_meas_bounce.rays
+  Workload      32,768 bounce rays (seed 99)
+Wrote 497567 events for 32768 rays to build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_meas_bounce.trace (closest-hit)
+Per ray: 28.23 boxes visited, 1.29 triangles tested
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, depth 9
+  Geometry      4,480 triangles, 1,011 nodes, 2,969 leaves
+  Size          366.0 KiB (83.7 B/triangle)
+  Leaf size     1.51 triangles on average, 4 max
+  Child counts  1: 0   2: 1   3: 63   4: 947
+  Binary T5     994/1,668 (59.6%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.01
+                SAH 9.116, MSAH 31.077 sectors, E_mem 15.952 sectors
+                12.752 uncached sectors, 320 cached sectors (10.0 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, depth 10
+  Geometry      4,480 triangles, 980 nodes, 2,897 leaves
+  Size          360.1 KiB (82.3 B/triangle)
+  Leaf size     1.55 triangles on average, 4 max
+  Child counts  1: 0   2: 0   3: 44   4: 936
+  Binary T5     994/1,668 (59.6%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.003
+                SAH 9.330, MSAH 31.773 sectors, E_mem 12.086 sectors
+                8.234 uncached sectors, 1,284 cached sectors (40.1 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, depth 11
+  Geometry      4,480 triangles, 756 nodes, 2,252 leaves
+  Size          321.2 KiB (73.4 B/triangle)
+  Leaf size     1.99 triangles on average, 8 max
+  Child counts  1: 0   2: 0   3: 17   4: 739
+  Binary T5     994/1,668 (59.6%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.001
+                SAH 11.105, MSAH 34.055 sectors, E_mem 7.016 sectors
+                2.161 uncached sectors, 4,855 cached sectors (151.7 KiB)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah2.bvh
+  Layout        sah2, 2-wide, 526.0 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.357 ms mean, 0.001 ms std dev
+  Throughput    2797.67 Mrays/s
+  Hits          309
+  Work per ray  2.41 boxes visited, 0.00 triangles tested
+  CPU check     PASS (0 mismatches)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah2.bvh
+  Layout        sah2, 2-wide, 526.0 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.361 ms mean, 0.001 ms std dev
+  Throughput    2772.31 Mrays/s
+  Hits          309
+  Work per ray  2.41 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah2.bvh
+  Layout        sah2, 2-wide, 526.0 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.346 ms mean, 0.002 ms std dev
+  Throughput    742.90 Mrays/s
+  Hits          89,625
+  Work per ray  28.29 boxes visited, 1.29 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah2.bvh
+  Layout        sah2, 2-wide, 526.0 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.298 ms mean, 0.002 ms std dev
+  Throughput    3353.94 Mrays/s
+  Hits          178
+  Work per ray  1.06 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah4.bvh
+  Layout        sah4, 4-wide, 484.1 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.334 ms mean, 0.001 ms std dev
+  Throughput    2995.88 Mrays/s
+  Hits          309
+  Work per ray  2.84 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah4.bvh
+  Layout        sah4, 4-wide, 484.1 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.325 ms mean, 0.001 ms std dev
+  Throughput    3075.24 Mrays/s
+  Hits          309
+  Work per ray  2.84 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah4.bvh
+  Layout        sah4, 4-wide, 484.1 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.345 ms mean, 0.001 ms std dev
+  Throughput    743.64 Mrays/s
+  Hits          89,625
+  Work per ray  28.13 boxes visited, 1.29 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_sah4.bvh
+  Layout        sah4, 4-wide, 484.1 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.284 ms mean, 0.002 ms std dev
+  Throughput    3524.62 Mrays/s
+  Hits          178
+  Work per ray  1.36 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_msah4.bvh
+  Layout        msah4, 4-wide, 360.5 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.333 ms mean, 0.001 ms std dev
+  Throughput    3001.52 Mrays/s
+  Hits          309
+  Work per ray  2.84 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_msah4.bvh
+  Layout        msah4, 4-wide, 360.5 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.326 ms mean, 0.001 ms std dev
+  Throughput    3068.30 Mrays/s
+  Hits          309
+  Work per ray  2.84 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_msah4.bvh
+  Layout        msah4, 4-wide, 360.5 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.285 ms mean, 0.002 ms std dev
+  Throughput    777.93 Mrays/s
+  Hits          89,625
+  Work per ray  26.46 boxes visited, 2.34 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_msah4.bvh
+  Layout        msah4, 4-wide, 360.5 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.283 ms mean, 0.001 ms std dev
+  Throughput    3529.72 Mrays/s
+  Hits          178
+  Work per ray  1.36 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 360.2 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.334 ms mean, 0.001 ms std dev
+  Throughput    2990.37 Mrays/s
+  Hits          309
+  Work per ray  3.05 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 360.2 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.329 ms mean, 0.002 ms std dev
+  Throughput    3040.89 Mrays/s
+  Hits          309
+  Work per ray  3.04 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 360.2 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.287 ms mean, 0.003 ms std dev
+  Throughput    777.18 Mrays/s
+  Hits          89,625
+  Work per ray  26.95 boxes visited, 2.34 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 360.2 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.283 ms mean, 0.001 ms std dev
+  Throughput    3534.67 Mrays/s
+  Hits          178
+  Work per ray  1.44 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 359.0 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.338 ms mean, 0.002 ms std dev
+  Throughput    2956.37 Mrays/s
+  Hits          309
+  Work per ray  3.07 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 359.0 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.332 ms mean, 0.001 ms std dev
+  Throughput    3011.12 Mrays/s
+  Hits          309
+  Work per ray  3.07 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 359.0 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.295 ms mean, 0.002 ms std dev
+  Throughput    772.10 Mrays/s
+  Hits          89,625
+  Work per ray  26.97 boxes visited, 2.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 359.0 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.284 ms mean, 0.001 ms std dev
+  Throughput    3518.11 Mrays/s
+  Hits          178
+  Work per ray  1.43 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 361.5 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.342 ms mean, 0.001 ms std dev
+  Throughput    2921.60 Mrays/s
+  Hits          309
+  Work per ray  3.05 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 361.5 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.336 ms mean, 0.001 ms std dev
+  Throughput    2979.08 Mrays/s
+  Hits          309
+  Work per ray  3.04 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 361.5 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.314 ms mean, 0.002 ms std dev
+  Throughput    761.04 Mrays/s
+  Hits          89,625
+  Work per ray  27.99 boxes visited, 2.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 361.5 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.282 ms mean, 0.000 ms std dev
+  Throughput    3544.45 Mrays/s
+  Hits          178
+  Work per ray  1.45 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 354.5 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.349 ms mean, 0.001 ms std dev
+  Throughput    2868.60 Mrays/s
+  Hits          309
+  Work per ray  3.32 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 354.5 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.342 ms mean, 0.002 ms std dev
+  Throughput    2922.86 Mrays/s
+  Hits          309
+  Work per ray  3.32 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 354.5 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.328 ms mean, 0.002 ms std dev
+  Throughput    752.80 Mrays/s
+  Hits          89,625
+  Work per ray  28.34 boxes visited, 2.44 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 354.5 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.283 ms mean, 0.001 ms std dev
+  Throughput    3527.49 Mrays/s
+  Hits          178
+  Work per ray  1.51 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 355.2 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.353 ms mean, 0.001 ms std dev
+  Throughput    2829.80 Mrays/s
+  Hits          309
+  Work per ray  3.36 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 355.2 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.348 ms mean, 0.002 ms std dev
+  Throughput    2876.16 Mrays/s
+  Hits          309
+  Work per ray  3.36 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 355.2 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.343 ms mean, 0.002 ms std dev
+  Throughput    744.79 Mrays/s
+  Hits          89,625
+  Work per ray  28.36 boxes visited, 2.42 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 355.2 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.283 ms mean, 0.001 ms std dev
+  Throughput    3530.44 Mrays/s
+  Hits          178
+  Work per ray  1.52 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 355.2 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.353 ms mean, 0.001 ms std dev
+  Throughput    2833.03 Mrays/s
+  Hits          309
+  Work per ray  3.36 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 355.2 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.346 ms mean, 0.000 ms std dev
+  Throughput    2892.02 Mrays/s
+  Hits          309
+  Work per ray  3.36 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 355.2 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.344 ms mean, 0.003 ms std dev
+  Throughput    744.09 Mrays/s
+  Hits          89,625
+  Work per ray  28.36 boxes visited, 2.42 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 355.2 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.283 ms mean, 0.001 ms std dev
+  Throughput    3531.79 Mrays/s
+  Hits          178
+  Work per ray  1.52 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 366.0 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.351 ms mean, 0.001 ms std dev
+  Throughput    2848.99 Mrays/s
+  Hits          309
+  Work per ray  3.10 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 366.0 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.346 ms mean, 0.001 ms std dev
+  Throughput    2893.84 Mrays/s
+  Hits          309
+  Work per ray  3.09 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 366.0 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.335 ms mean, 0.001 ms std dev
+  Throughput    748.83 Mrays/s
+  Hits          89,625
+  Work per ray  27.42 boxes visited, 2.29 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 366.0 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.285 ms mean, 0.002 ms std dev
+  Throughput    3510.13 Mrays/s
+  Hits          178
+  Work per ray  1.39 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 360.1 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.342 ms mean, 0.001 ms std dev
+  Throughput    2921.49 Mrays/s
+  Hits          309
+  Work per ray  3.22 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 360.1 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.334 ms mean, 0.001 ms std dev
+  Throughput    2998.35 Mrays/s
+  Hits          309
+  Work per ray  3.22 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 360.1 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.327 ms mean, 0.003 ms std dev
+  Throughput    753.71 Mrays/s
+  Hits          89,625
+  Work per ray  28.10 boxes visited, 2.35 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 360.1 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.285 ms mean, 0.001 ms std dev
+  Throughput    3512.58 Mrays/s
+  Hits          178
+  Work per ray  1.46 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 321.2 KiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.350 ms mean, 0.001 ms std dev
+  Throughput    2860.57 Mrays/s
+  Hits          309
+  Work per ray  3.13 boxes visited, 0.01 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 321.2 KiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.343 ms mean, 0.001 ms std dev
+  Throughput    2912.72 Mrays/s
+  Hits          309
+  Work per ray  3.13 boxes visited, 0.01 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 321.2 KiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.417 ms mean, 0.001 ms std dev
+  Throughput    705.87 Mrays/s
+  Hits          89,625
+  Work per ray  27.70 boxes visited, 4.15 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_small_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 321.2 KiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.285 ms mean, 0.001 ms std dev
+  Throughput    3512.74 Mrays/s
+  Hits          178
+  Work per ray  1.41 boxes visited, 0.01 triangles tested
+=== Scene: t8_large ===
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah2.bvh
+  Layout        sah2, 2-wide, depth 21
+  Geometry      86,016 triangles, 77,486 nodes, 77,487 leaves
+  Size          9.7 MiB (118.6 B/triangle)
+  Leaf size     1.11 triangles on average, 3 max
+  Child counts  1: 0   2: 77,486   3: 0   4: 0
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 5.789, MSAH 11.577 sectors, E_mem 3.039 sectors
+                1.779 uncached sectors, 126 cached sectors (3.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah4.bvh
+  Layout        sah4, 4-wide, depth 11
+  Geometry      86,016 triangles, 32,695 nodes, 77,486 leaves
+  Size          9.0 MiB (109.6 B/triangle)
+  Leaf size     1.11 triangles on average, 3 max
+  Child counts  1: 0   2: 7,314   3: 5,972   4: 19,409
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 3.152, MSAH 12.593 sectors, E_mem 3.039 sectors
+                1.719 uncached sectors, 132 cached sectors (4.1 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_msah4.bvh
+  Layout        msah4, 4-wide, depth 10
+  Geometry      86,016 triangles, 18,221 nodes, 53,734 leaves
+  Size          6.6 MiB (80.8 B/triangle)
+  Leaf size     1.60 triangles on average, 5 max
+  Child counts  1: 0   2: 7   3: 916   4: 17,298
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 3.154, MSAH 12.588 sectors, E_mem 3.034 sectors
+                1.714 uncached sectors, 132 cached sectors (4.1 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, depth 10
+  Geometry      86,016 triangles, 18,221 nodes, 53,734 leaves
+  Size          6.6 MiB (80.8 B/triangle)
+  Leaf size     1.60 triangles on average, 5 max
+  Child counts  1: 0   2: 7   3: 916   4: 17,298
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.1
+                SAH 3.154, MSAH 12.588 sectors, E_mem 6.939 sectors
+                4.939 uncached sectors, 20 cached sectors (640 B)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.03.bvh
+  Layout        mem4, 4-wide, depth 11
+  Geometry      86,016 triangles, 18,244 nodes, 53,805 leaves
+  Size          6.6 MiB (80.9 B/triangle)
+  Leaf size     1.60 triangles on average, 5 max
+  Child counts  1: 0   2: 7   3: 914   4: 17,323
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.03
+                SAH 3.327, MSAH 13.279 sectors, E_mem 4.372 sectors
+                2.572 uncached sectors, 60 cached sectors (1.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.01.bvh
+  Layout        mem4, 4-wide, depth 12
+  Geometry      86,016 triangles, 18,216 nodes, 53,739 leaves
+  Size          6.6 MiB (80.9 B/triangle)
+  Leaf size     1.60 triangles on average, 5 max
+  Child counts  1: 0   2: 6   3: 898   4: 17,312
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 3.447, MSAH 13.760 sectors, E_mem 2.860 sectors
+                1.780 uncached sectors, 108 cached sectors (3.4 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.003.bvh
+  Layout        mem4, 4-wide, depth 11
+  Geometry      86,016 triangles, 18,168 nodes, 53,585 leaves
+  Size          6.6 MiB (80.7 B/triangle)
+  Leaf size     1.61 triangles on average, 5 max
+  Child counts  1: 0   2: 7   3: 906   4: 17,255
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.003
+                SAH 3.354, MSAH 13.384 sectors, E_mem 1.918 sectors
+                1.354 uncached sectors, 188 cached sectors (5.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.001.bvh
+  Layout        mem4, 4-wide, depth 12
+  Geometry      86,016 triangles, 18,135 nodes, 53,497 leaves
+  Size          6.6 MiB (80.7 B/triangle)
+  Leaf size     1.61 triangles on average, 5 max
+  Child counts  1: 0   2: 6   3: 897   4: 17,232
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.001
+                SAH 3.454, MSAH 13.785 sectors, E_mem 1.305 sectors
+                0.801 uncached sectors, 504 cached sectors (15.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, depth 12
+  Geometry      86,016 triangles, 18,113 nodes, 53,413 leaves
+  Size          6.6 MiB (80.7 B/triangle)
+  Leaf size     1.61 triangles on average, 5 max
+  Child counts  1: 0   2: 6   3: 915   4: 17,192
+  Binary T5     14,771/31,378 (47.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.0003
+                SAH 3.436, MSAH 13.716 sectors, E_mem 0.724 sectors
+                0.253 uncached sectors, 1,572 cached sectors (49.1 KiB)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_isotropic.rays
+  Workload      1,000,000 isotropic lines (seed 1)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_camera.rays
+  Workload      1,000,000 camera rays (seed 2)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_bounce.rays
+  Workload      1,000,000 bounce rays (seed 3)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_meas_bounce.rays
+  Workload      32,768 bounce rays (seed 99)
+Wrote 572772 events for 32768 rays to build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_meas_bounce.trace (closest-hit)
+Per ray: 33.87 boxes visited, 0.70 triangles tested
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, depth 12
+  Geometry      86,016 triangles, 15,135 nodes, 40,612 leaves
+  Size          6.1 MiB (74.7 B/triangle)
+  Leaf size     2.12 triangles on average, 8 max
+  Child counts  1: 0   2: 1,181   3: 2,432   4: 11,522
+  Binary T5     7,616/31,378 (24.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.01
+                SAH 9.676, MSAH 35.676 sectors, E_mem 20.278 sectors
+                17.238 uncached sectors, 304 cached sectors (9.5 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, depth 13
+  Geometry      86,016 triangles, 15,155 nodes, 40,668 leaves
+  Size          6.1 MiB (74.7 B/triangle)
+  Leaf size     2.12 triangles on average, 8 max
+  Child counts  1: 0   2: 1,184   3: 2,430   4: 11,541
+  Binary T5     7,616/31,378 (24.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.003
+                SAH 10.000, MSAH 36.987 sectors, E_mem 16.541 sectors
+                13.493 uncached sectors, 1,016 cached sectors (31.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, depth 14
+  Geometry      86,016 triangles, 15,085 nodes, 40,514 leaves
+  Size          6.1 MiB (74.6 B/triangle)
+  Leaf size     2.12 triangles on average, 8 max
+  Child counts  1: 0   2: 1,175   3: 2,392   4: 11,518
+  Binary T5     7,616/31,378 (24.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.001
+                SAH 10.182, MSAH 37.690 sectors, E_mem 13.176 sectors
+                10.664 uncached sectors, 2,512 cached sectors (78.5 KiB)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah2.bvh
+  Layout        sah2, 2-wide, 9.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.475 ms mean, 0.002 ms std dev
+  Throughput    2105.71 Mrays/s
+  Hits          283
+  Work per ray  3.82 boxes visited, 0.00 triangles tested
+  CPU check     PASS (0 mismatches)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah2.bvh
+  Layout        sah2, 2-wide, 9.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.482 ms mean, 0.003 ms std dev
+  Throughput    2076.77 Mrays/s
+  Hits          283
+  Work per ray  3.82 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah2.bvh
+  Layout        sah2, 2-wide, 9.7 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.818 ms mean, 0.004 ms std dev
+  Throughput    550.11 Mrays/s
+  Hits          69,598
+  Work per ray  33.88 boxes visited, 0.69 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah2.bvh
+  Layout        sah2, 2-wide, 9.7 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.323 ms mean, 0.001 ms std dev
+  Throughput    3098.23 Mrays/s
+  Hits          227
+  Work per ray  2.34 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah4.bvh
+  Layout        sah4, 4-wide, 9.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.436 ms mean, 0.002 ms std dev
+  Throughput    2292.80 Mrays/s
+  Hits          283
+  Work per ray  4.16 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah4.bvh
+  Layout        sah4, 4-wide, 9.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.433 ms mean, 0.002 ms std dev
+  Throughput    2311.01 Mrays/s
+  Hits          283
+  Work per ray  4.15 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah4.bvh
+  Layout        sah4, 4-wide, 9.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.836 ms mean, 0.003 ms std dev
+  Throughput    544.67 Mrays/s
+  Hits          69,598
+  Work per ray  34.21 boxes visited, 0.69 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah4.bvh
+  Layout        sah4, 4-wide, 9.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.304 ms mean, 0.003 ms std dev
+  Throughput    3285.05 Mrays/s
+  Hits          227
+  Work per ray  2.53 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_msah4.bvh
+  Layout        msah4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.437 ms mean, 0.001 ms std dev
+  Throughput    2290.72 Mrays/s
+  Hits          283
+  Work per ray  4.15 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_msah4.bvh
+  Layout        msah4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.433 ms mean, 0.001 ms std dev
+  Throughput    2308.18 Mrays/s
+  Hits          283
+  Work per ray  4.15 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_msah4.bvh
+  Layout        msah4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.801 ms mean, 0.008 ms std dev
+  Throughput    555.10 Mrays/s
+  Hits          69,598
+  Work per ray  33.12 boxes visited, 1.41 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_msah4.bvh
+  Layout        msah4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.302 ms mean, 0.002 ms std dev
+  Throughput    3312.70 Mrays/s
+  Hits          227
+  Work per ray  2.53 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.436 ms mean, 0.002 ms std dev
+  Throughput    2291.96 Mrays/s
+  Hits          283
+  Work per ray  4.15 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.432 ms mean, 0.002 ms std dev
+  Throughput    2317.46 Mrays/s
+  Hits          283
+  Work per ray  4.15 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.810 ms mean, 0.004 ms std dev
+  Throughput    552.39 Mrays/s
+  Hits          69,598
+  Work per ray  33.12 boxes visited, 1.41 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.302 ms mean, 0.001 ms std dev
+  Throughput    3306.18 Mrays/s
+  Hits          227
+  Work per ray  2.53 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.438 ms mean, 0.001 ms std dev
+  Throughput    2282.72 Mrays/s
+  Hits          283
+  Work per ray  4.38 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.436 ms mean, 0.003 ms std dev
+  Throughput    2295.40 Mrays/s
+  Hits          283
+  Work per ray  4.38 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.809 ms mean, 0.006 ms std dev
+  Throughput    552.90 Mrays/s
+  Hits          69,598
+  Work per ray  33.69 boxes visited, 1.41 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.301 ms mean, 0.001 ms std dev
+  Throughput    3318.18 Mrays/s
+  Hits          227
+  Work per ray  2.67 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.440 ms mean, 0.002 ms std dev
+  Throughput    2270.61 Mrays/s
+  Hits          283
+  Work per ray  4.54 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.437 ms mean, 0.003 ms std dev
+  Throughput    2287.40 Mrays/s
+  Hits          283
+  Work per ray  4.54 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.794 ms mean, 0.005 ms std dev
+  Throughput    557.56 Mrays/s
+  Hits          69,598
+  Work per ray  34.17 boxes visited, 1.41 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.300 ms mean, 0.002 ms std dev
+  Throughput    3333.90 Mrays/s
+  Hits          227
+  Work per ray  2.53 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.449 ms mean, 0.002 ms std dev
+  Throughput    2227.94 Mrays/s
+  Hits          283
+  Work per ray  4.42 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.446 ms mean, 0.002 ms std dev
+  Throughput    2244.33 Mrays/s
+  Hits          283
+  Work per ray  4.42 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.836 ms mean, 0.006 ms std dev
+  Throughput    544.57 Mrays/s
+  Hits          69,598
+  Work per ray  34.14 boxes visited, 1.42 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.302 ms mean, 0.001 ms std dev
+  Throughput    3307.16 Mrays/s
+  Hits          227
+  Work per ray  2.65 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.448 ms mean, 0.002 ms std dev
+  Throughput    2230.93 Mrays/s
+  Hits          283
+  Work per ray  4.55 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.444 ms mean, 0.001 ms std dev
+  Throughput    2250.11 Mrays/s
+  Hits          283
+  Work per ray  4.55 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.809 ms mean, 0.003 ms std dev
+  Throughput    552.86 Mrays/s
+  Hits          69,598
+  Work per ray  34.35 boxes visited, 1.43 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.303 ms mean, 0.002 ms std dev
+  Throughput    3299.06 Mrays/s
+  Hits          227
+  Work per ray  2.70 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.454 ms mean, 0.001 ms std dev
+  Throughput    2205.05 Mrays/s
+  Hits          283
+  Work per ray  4.53 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.450 ms mean, 0.002 ms std dev
+  Throughput    2222.43 Mrays/s
+  Hits          283
+  Work per ray  4.53 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.856 ms mean, 0.004 ms std dev
+  Throughput    538.67 Mrays/s
+  Hits          69,598
+  Work per ray  34.44 boxes visited, 1.43 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 6.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.303 ms mean, 0.002 ms std dev
+  Throughput    3304.57 Mrays/s
+  Hits          227
+  Work per ray  2.67 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.452 ms mean, 0.001 ms std dev
+  Throughput    2210.14 Mrays/s
+  Hits          283
+  Work per ray  4.46 boxes visited, 0.01 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.452 ms mean, 0.001 ms std dev
+  Throughput    2212.04 Mrays/s
+  Hits          283
+  Work per ray  4.46 boxes visited, 0.01 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.879 ms mean, 0.005 ms std dev
+  Throughput    532.32 Mrays/s
+  Hits          69,598
+  Work per ray  33.84 boxes visited, 2.20 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.302 ms mean, 0.002 ms std dev
+  Throughput    3310.24 Mrays/s
+  Hits          227
+  Work per ray  2.69 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.462 ms mean, 0.001 ms std dev
+  Throughput    2162.81 Mrays/s
+  Hits          283
+  Work per ray  4.86 boxes visited, 0.01 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.458 ms mean, 0.002 ms std dev
+  Throughput    2184.25 Mrays/s
+  Hits          283
+  Work per ray  4.86 boxes visited, 0.01 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.875 ms mean, 0.004 ms std dev
+  Throughput    533.31 Mrays/s
+  Hits          69,598
+  Work per ray  35.11 boxes visited, 2.19 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.303 ms mean, 0.002 ms std dev
+  Throughput    3297.60 Mrays/s
+  Hits          227
+  Work per ray  2.79 boxes visited, 0.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        0.473 ms mean, 0.003 ms std dev
+  Throughput    2112.29 Mrays/s
+  Hits          283
+  Work per ray  4.78 boxes visited, 0.01 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        0.469 ms mean, 0.003 ms std dev
+  Throughput    2132.44 Mrays/s
+  Hits          283
+  Work per ray  4.78 boxes visited, 0.01 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        1.960 ms mean, 0.006 ms std dev
+  Throughput    510.21 Mrays/s
+  Hits          69,598
+  Work per ray  35.78 boxes visited, 2.20 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 6.1 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.306 ms mean, 0.002 ms std dev
+  Throughput    3271.50 Mrays/s
+  Hits          227
+  Work per ray  3.11 boxes visited, 0.00 triangles tested
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_bf.rays
+  Workload      16,384 isotropic lines (seed 7)
+16384 rays x 86016 triangles in 19.373 ms (0.85 Mrays/s)
+6 hits; 16381 of 16384 rays match CPU traversal exactly; 0 mismatches
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/t8_large_sah2.bvh
+  Layout        sah2, 2-wide, 9.7 MiB on GPU
+  Workload      16,384 isotropic rays, closest-hit
+  Timing        0.037 ms mean, 0.001 ms std dev
+  Throughput    443.06 Mrays/s
+  Hits          6
+=== Scene: dragon ===
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah2.bvh
+  Layout        sah2, 2-wide, depth 26
+  Geometry      871,414 triangles, 480,258 nodes, 480,259 leaves
+  Size          72.6 MiB (87.4 B/triangle)
+  Leaf size     1.81 triangles on average, 8 max
+  Child counts  1: 0   2: 480,258   3: 0   4: 0
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 49.377, MSAH 95.883 sectors, E_mem 76.462 sectors
+                69.302 uncached sectors, 716 cached sectors (22.4 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah4.bvh
+  Layout        sah4, 4-wide, depth 16
+  Geometry      871,414 triangles, 197,167 nodes, 480,259 leaves
+  Size          67.4 MiB (81.1 B/triangle)
+  Leaf size     1.81 triangles on average, 8 max
+  Child counts  1: 0   2: 38,388   3: 34,467   4: 124,312
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 27.980, MSAH 94.832 sectors, E_mem 74.562 sectors
+                66.842 uncached sectors, 772 cached sectors (24.1 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_msah4.bvh
+  Layout        msah4, 4-wide, depth 15
+  Geometry      871,414 triangles, 131,339 nodes, 379,002 leaves
+  Size          58.3 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 818   3: 13,380   4: 117,141
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 28.597, MSAH 93.846 sectors, E_mem 73.577 sectors
+                65.857 uncached sectors, 772 cached sectors (24.1 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.1.bvh
+  Layout        mem4, 4-wide, depth 16
+  Geometry      871,414 triangles, 131,389 nodes, 379,189 leaves
+  Size          58.3 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 829   3: 13,321   4: 117,239
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.1
+                SAH 28.811, MSAH 94.703 sectors, E_mem 86.556 sectors
+                82.556 uncached sectors, 40 cached sectors (1.2 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.03.bvh
+  Layout        mem4, 4-wide, depth 16
+  Geometry      871,414 triangles, 131,370 nodes, 379,102 leaves
+  Size          58.3 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 829   3: 13,351   4: 117,190
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.03
+                SAH 28.796, MSAH 94.643 sectors, E_mem 80.361 sectors
+                74.361 uncached sectors, 200 cached sectors (6.2 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.01.bvh
+  Layout        mem4, 4-wide, depth 16
+  Geometry      871,414 triangles, 131,431 nodes, 379,231 leaves
+  Size          58.3 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 830   3: 13,403   4: 117,198
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 29.064, MSAH 95.710 sectors, E_mem 73.170 sectors
+                66.130 uncached sectors, 704 cached sectors (22.0 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.003.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      871,414 triangles, 131,451 nodes, 379,278 leaves
+  Size          58.4 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 841   3: 13,394   4: 117,216
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.003
+                SAH 29.603, MSAH 97.868 sectors, E_mem 64.197 sectors
+                56.589 uncached sectors, 2,536 cached sectors (79.2 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.001.bvh
+  Layout        mem4, 4-wide, depth 16
+  Geometry      871,414 triangles, 131,340 nodes, 379,032 leaves
+  Size          58.3 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 816   3: 13,357   4: 117,167
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.001
+                SAH 29.495, MSAH 97.449 sectors, E_mem 55.522 sectors
+                47.474 uncached sectors, 8,048 cached sectors (251.5 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      871,414 triangles, 131,138 nodes, 378,780 leaves
+  Size          58.3 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 756   3: 13,123   4: 117,259
+  Binary T5     115,329/188,041 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.0003
+                SAH 29.883, MSAH 99.007 sectors, E_mem 45.513 sectors
+                37.034 uncached sectors, 28,264 cached sectors (883.2 KiB)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_isotropic.rays
+  Workload      1,000,000 isotropic lines (seed 1)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_camera.rays
+  Workload      1,000,000 camera rays (seed 2)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_bounce.rays
+  Workload      1,000,000 bounce rays (seed 3)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_meas_bounce.rays
+  Workload      32,768 bounce rays (seed 99)
+Wrote 1227433 events for 32768 rays to build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_meas_bounce.trace (closest-hit)
+Per ray: 71.29 boxes visited, 3.80 triangles tested
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, depth 14
+  Geometry      871,414 triangles, 84,276 nodes, 207,937 leaves
+  Size          51.6 MiB (62.1 B/triangle)
+  Leaf size     4.19 triangles on average, 8 max
+  Child counts  1: 0   2: 12,479   3: 19,934   4: 51,863
+  Binary T5     22,789/188,041 (12.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.01
+                SAH 21.813, MSAH 76.457 sectors, E_mem 53.677 sectors
+                47.397 uncached sectors, 628 cached sectors (19.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, depth 15
+  Geometry      871,414 triangles, 84,213 nodes, 207,866 leaves
+  Size          51.6 MiB (62.1 B/triangle)
+  Leaf size     4.19 triangles on average, 8 max
+  Child counts  1: 0   2: 12,450   3: 19,874   4: 51,889
+  Binary T5     22,789/188,041 (12.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.003
+                SAH 21.891, MSAH 76.761 sectors, E_mem 45.842 sectors
+                39.038 uncached sectors, 2,268 cached sectors (70.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, depth 14
+  Geometry      871,414 triangles, 84,299 nodes, 207,876 leaves
+  Size          51.6 MiB (62.1 B/triangle)
+  Leaf size     4.19 triangles on average, 8 max
+  Child counts  1: 0   2: 12,568   3: 19,886   4: 51,845
+  Binary T5     22,789/188,041 (12.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.001
+                SAH 22.216, MSAH 78.060 sectors, E_mem 38.319 sectors
+                31.315 uncached sectors, 7,004 cached sectors (218.9 KiB)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah2.bvh
+  Layout        sah2, 2-wide, 72.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.104 ms mean, 0.082 ms std dev
+  Throughput    140.77 Mrays/s
+  Hits          244,852
+  Work per ray  46.72 boxes visited, 3.94 triangles tested
+  CPU check     PASS (0 mismatches)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah2.bvh
+  Layout        sah2, 2-wide, 72.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.467 ms mean, 0.004 ms std dev
+  Throughput    405.29 Mrays/s
+  Hits          244,852
+  Work per ray  18.78 boxes visited, 1.11 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah2.bvh
+  Layout        sah2, 2-wide, 72.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        5.940 ms mean, 0.020 ms std dev
+  Throughput    168.35 Mrays/s
+  Hits          613,049
+  Work per ray  79.02 boxes visited, 4.35 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah2.bvh
+  Layout        sah2, 2-wide, 72.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.829 ms mean, 0.003 ms std dev
+  Throughput    1206.99 Mrays/s
+  Hits          228,945
+  Work per ray  16.13 boxes visited, 0.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah4.bvh
+  Layout        sah4, 4-wide, 67.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.420 ms mean, 0.006 ms std dev
+  Throughput    155.78 Mrays/s
+  Hits          244,852
+  Work per ray  45.46 boxes visited, 3.94 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah4.bvh
+  Layout        sah4, 4-wide, 67.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.297 ms mean, 0.003 ms std dev
+  Throughput    435.26 Mrays/s
+  Hits          244,852
+  Work per ray  18.94 boxes visited, 1.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah4.bvh
+  Layout        sah4, 4-wide, 67.4 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        5.876 ms mean, 0.014 ms std dev
+  Throughput    170.17 Mrays/s
+  Hits          613,049
+  Work per ray  78.12 boxes visited, 4.34 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_sah4.bvh
+  Layout        sah4, 4-wide, 67.4 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.767 ms mean, 0.004 ms std dev
+  Throughput    1303.65 Mrays/s
+  Hits          228,945
+  Work per ray  16.41 boxes visited, 0.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_msah4.bvh
+  Layout        msah4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.237 ms mean, 0.012 ms std dev
+  Throughput    160.34 Mrays/s
+  Hits          244,852
+  Work per ray  44.30 boxes visited, 4.70 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_msah4.bvh
+  Layout        msah4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.255 ms mean, 0.004 ms std dev
+  Throughput    443.42 Mrays/s
+  Hits          244,852
+  Work per ray  18.61 boxes visited, 1.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_msah4.bvh
+  Layout        msah4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        5.730 ms mean, 0.014 ms std dev
+  Throughput    174.53 Mrays/s
+  Hits          613,049
+  Work per ray  76.66 boxes visited, 5.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_msah4.bvh
+  Layout        msah4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.750 ms mean, 0.006 ms std dev
+  Throughput    1332.50 Mrays/s
+  Hits          228,945
+  Work per ray  16.14 boxes visited, 1.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.553 ms mean, 0.304 ms std dev
+  Throughput    152.60 Mrays/s
+  Hits          244,852
+  Work per ray  44.78 boxes visited, 4.70 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.311 ms mean, 0.082 ms std dev
+  Throughput    432.71 Mrays/s
+  Hits          244,852
+  Work per ray  19.06 boxes visited, 1.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        5.764 ms mean, 0.010 ms std dev
+  Throughput    173.50 Mrays/s
+  Hits          613,049
+  Work per ray  77.41 boxes visited, 5.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.754 ms mean, 0.004 ms std dev
+  Throughput    1326.64 Mrays/s
+  Hits          228,945
+  Work per ray  16.80 boxes visited, 1.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.252 ms mean, 0.007 ms std dev
+  Throughput    159.95 Mrays/s
+  Hits          244,852
+  Work per ray  44.74 boxes visited, 4.70 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.273 ms mean, 0.004 ms std dev
+  Throughput    439.87 Mrays/s
+  Hits          244,852
+  Work per ray  18.90 boxes visited, 1.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        5.778 ms mean, 0.013 ms std dev
+  Throughput    173.06 Mrays/s
+  Hits          613,049
+  Work per ray  77.49 boxes visited, 5.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.752 ms mean, 0.004 ms std dev
+  Throughput    1329.75 Mrays/s
+  Hits          228,945
+  Work per ray  16.15 boxes visited, 1.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.315 ms mean, 0.013 ms std dev
+  Throughput    158.35 Mrays/s
+  Hits          244,852
+  Work per ray  45.32 boxes visited, 4.70 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.299 ms mean, 0.006 ms std dev
+  Throughput    434.94 Mrays/s
+  Hits          244,852
+  Work per ray  19.18 boxes visited, 1.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        5.901 ms mean, 0.177 ms std dev
+  Throughput    169.47 Mrays/s
+  Hits          613,049
+  Work per ray  78.44 boxes visited, 5.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.757 ms mean, 0.004 ms std dev
+  Throughput    1321.77 Mrays/s
+  Hits          228,945
+  Work per ray  16.52 boxes visited, 1.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 58.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.371 ms mean, 0.010 ms std dev
+  Throughput    156.96 Mrays/s
+  Hits          244,852
+  Work per ray  46.52 boxes visited, 4.70 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 58.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.337 ms mean, 0.003 ms std dev
+  Throughput    427.88 Mrays/s
+  Hits          244,852
+  Work per ray  20.01 boxes visited, 1.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 58.4 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        5.912 ms mean, 0.009 ms std dev
+  Throughput    169.14 Mrays/s
+  Hits          613,049
+  Work per ray  80.41 boxes visited, 5.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 58.4 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.761 ms mean, 0.005 ms std dev
+  Throughput    1313.91 Mrays/s
+  Hits          228,945
+  Work per ray  17.85 boxes visited, 1.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.516 ms mean, 0.199 ms std dev
+  Throughput    153.47 Mrays/s
+  Hits          244,852
+  Work per ray  46.30 boxes visited, 4.70 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.343 ms mean, 0.003 ms std dev
+  Throughput    426.89 Mrays/s
+  Hits          244,852
+  Work per ray  19.63 boxes visited, 1.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        5.921 ms mean, 0.006 ms std dev
+  Throughput    168.88 Mrays/s
+  Hits          613,049
+  Work per ray  79.98 boxes visited, 5.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.766 ms mean, 0.005 ms std dev
+  Throughput    1305.74 Mrays/s
+  Hits          228,945
+  Work per ray  16.77 boxes visited, 1.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.470 ms mean, 0.014 ms std dev
+  Throughput    154.56 Mrays/s
+  Hits          244,852
+  Work per ray  47.16 boxes visited, 4.69 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.368 ms mean, 0.004 ms std dev
+  Throughput    422.38 Mrays/s
+  Hits          244,852
+  Work per ray  19.96 boxes visited, 1.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.064 ms mean, 0.079 ms std dev
+  Throughput    164.91 Mrays/s
+  Hits          613,049
+  Work per ray  81.74 boxes visited, 5.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 58.3 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.759 ms mean, 0.003 ms std dev
+  Throughput    1317.71 Mrays/s
+  Hits          228,945
+  Work per ray  16.98 boxes visited, 1.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.700 ms mean, 0.010 ms std dev
+  Throughput    149.24 Mrays/s
+  Hits          244,852
+  Work per ray  43.84 boxes visited, 7.91 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.408 ms mean, 0.002 ms std dev
+  Throughput    415.25 Mrays/s
+  Hits          244,852
+  Work per ray  18.93 boxes visited, 2.24 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.118 ms mean, 0.016 ms std dev
+  Throughput    163.44 Mrays/s
+  Hits          613,049
+  Work per ray  76.49 boxes visited, 10.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.804 ms mean, 0.005 ms std dev
+  Throughput    1243.28 Mrays/s
+  Hits          228,945
+  Work per ray  16.20 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.739 ms mean, 0.029 ms std dev
+  Throughput    148.40 Mrays/s
+  Hits          244,852
+  Work per ray  44.00 boxes visited, 7.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.427 ms mean, 0.003 ms std dev
+  Throughput    412.06 Mrays/s
+  Hits          244,852
+  Work per ray  18.82 boxes visited, 2.24 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.142 ms mean, 0.008 ms std dev
+  Throughput    162.81 Mrays/s
+  Hits          613,049
+  Work per ray  76.91 boxes visited, 10.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.794 ms mean, 0.003 ms std dev
+  Throughput    1258.78 Mrays/s
+  Hits          228,945
+  Work per ray  16.32 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.808 ms mean, 0.017 ms std dev
+  Throughput    146.88 Mrays/s
+  Hits          244,852
+  Work per ray  44.75 boxes visited, 7.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.449 ms mean, 0.004 ms std dev
+  Throughput    408.38 Mrays/s
+  Hits          244,852
+  Work per ray  19.14 boxes visited, 2.24 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.247 ms mean, 0.014 ms std dev
+  Throughput    160.08 Mrays/s
+  Hits          613,049
+  Work per ray  78.05 boxes visited, 10.37 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 51.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.803 ms mean, 0.004 ms std dev
+  Throughput    1245.22 Mrays/s
+  Hits          228,945
+  Work per ray  16.39 boxes visited, 1.86 triangles tested
+=== Scene: dragon_2x2x2 ===
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah2.bvh
+  Layout        sah2, 2-wide, depth 29
+  Geometry      6,971,312 triangles, 3,841,858 nodes, 3,841,859 leaves
+  Size          581.0 MiB (87.4 B/triangle)
+  Leaf size     1.81 triangles on average, 8 max
+  Child counts  1: 0   2: 3,841,858   3: 0   4: 0
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 97.440, MSAH 189.415 sectors, E_mem 163.103 sectors
+                152.083 uncached sectors, 1,102 cached sectors (34.4 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah4.bvh
+  Layout        sah4, 4-wide, depth 18
+  Geometry      6,971,312 triangles, 1,577,433 nodes, 3,841,859 leaves
+  Size          539.0 MiB (81.1 B/triangle)
+  Leaf size     1.81 triangles on average, 8 max
+  Child counts  1: 0   2: 307,735   3: 274,971   4: 994,727
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 54.795, MSAH 186.651 sectors, E_mem 159.135 sectors
+                148.375 uncached sectors, 1,076 cached sectors (33.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_msah4.bvh
+  Layout        msah4, 4-wide, depth 17
+  Geometry      6,971,312 triangles, 1,050,334 nodes, 3,031,688 leaves
+  Size          466.6 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 6,570   3: 106,175   4: 937,589
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 55.971, MSAH 184.775 sectors, E_mem 157.258 sectors
+                146.498 uncached sectors, 1,076 cached sectors (33.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.1.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      6,971,312 triangles, 1,050,539 nodes, 3,032,232 leaves
+  Size          466.7 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 6,573   3: 106,240   4: 937,726
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.1
+                SAH 56.134, MSAH 185.429 sectors, E_mem 174.864 sectors
+                169.264 uncached sectors, 56 cached sectors (1.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.03.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      6,971,312 triangles, 1,050,657 nodes, 3,032,095 leaves
+  Size          466.7 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 6,681   3: 106,515   4: 937,461
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.03
+                SAH 56.512, MSAH 186.920 sectors, E_mem 166.804 sectors
+                159.004 uncached sectors, 260 cached sectors (8.1 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.01.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      6,971,312 triangles, 1,051,122 nodes, 3,033,163 leaves
+  Size          466.7 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 6,699   3: 106,806   4: 937,617
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 56.547, MSAH 187.072 sectors, E_mem 156.859 sectors
+                146.379 uncached sectors, 1,048 cached sectors (32.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.003.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      6,971,312 triangles, 1,050,612 nodes, 3,032,111 leaves
+  Size          466.7 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 6,602   3: 106,522   4: 937,488
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.003
+                SAH 56.912, MSAH 188.548 sectors, E_mem 142.367 sectors
+                129.611 uncached sectors, 4,252 cached sectors (132.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.001.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      6,971,312 triangles, 1,050,923 nodes, 3,032,510 leaves
+  Size          466.7 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 6,562   3: 107,136   4: 937,225
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.001
+                SAH 57.238, MSAH 189.874 sectors, E_mem 127.095 sectors
+                112.619 uncached sectors, 14,476 cached sectors (452.4 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      6,971,312 triangles, 1,050,262 nodes, 3,031,658 leaves
+  Size          466.6 MiB (70.2 B/triangle)
+  Leaf size     2.30 triangles on average, 8 max
+  Child counts  1: 0   2: 6,546   3: 106,037   4: 937,679
+  Binary T5     922,571/1,504,537 (61.3%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.0003
+                SAH 57.853, MSAH 192.346 sectors, E_mem 109.244 sectors
+                94.025 uncached sectors, 50,732 cached sectors (1.5 MiB)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_isotropic.rays
+  Workload      1,000,000 isotropic lines (seed 1)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_camera.rays
+  Workload      1,000,000 camera rays (seed 2)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_bounce.rays
+  Workload      1,000,000 bounce rays (seed 3)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_meas_bounce.rays
+  Workload      32,768 bounce rays (seed 99)
+Wrote 1462521 events for 32768 rays to build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_meas_bounce.trace (closest-hit)
+Per ray: 85.34 boxes visited, 4.11 triangles tested
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, depth 16
+  Geometry      6,971,312 triangles, 518,069 nodes, 1,302,426 leaves
+  Size          391.4 MiB (58.9 B/triangle)
+  Leaf size     5.35 triangles on average, 8 max
+  Child counts  1: 0   2: 44,196   3: 163,390   4: 310,483
+  Binary T5     52,027/1,504,537 (3.5%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.01
+                SAH 24.395, MSAH 85.940 sectors, E_mem 65.639 sectors
+                60.359 uncached sectors, 528 cached sectors (16.5 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, depth 17
+  Geometry      6,971,312 triangles, 518,029 nodes, 1,302,440 leaves
+  Size          391.4 MiB (58.9 B/triangle)
+  Leaf size     5.35 triangles on average, 8 max
+  Child counts  1: 0   2: 44,131   3: 163,386   4: 310,512
+  Binary T5     52,027/1,504,537 (3.5%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.003
+                SAH 24.500, MSAH 86.361 sectors, E_mem 58.420 sectors
+                52.048 uncached sectors, 2,124 cached sectors (66.4 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, depth 17
+  Geometry      6,971,312 triangles, 518,008 nodes, 1,302,424 leaves
+  Size          391.4 MiB (58.9 B/triangle)
+  Leaf size     5.35 triangles on average, 8 max
+  Child counts  1: 0   2: 44,130   3: 163,341   4: 310,537
+  Binary T5     52,027/1,504,537 (3.5%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.001
+                SAH 24.891, MSAH 87.924 sectors, E_mem 51.090 sectors
+                44.142 uncached sectors, 6,948 cached sectors (217.1 KiB)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah2.bvh
+  Layout        sah2, 2-wide, 581.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        13.848 ms mean, 0.312 ms std dev
+  Throughput    72.21 Mrays/s
+  Hits          345,777
+  Work per ray  92.48 boxes visited, 7.47 triangles tested
+  CPU check     PASS (0 mismatches)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah2.bvh
+  Layout        sah2, 2-wide, 581.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.810 ms mean, 0.152 ms std dev
+  Throughput    262.48 Mrays/s
+  Hits          345,777
+  Work per ray  29.88 boxes visited, 1.56 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah2.bvh
+  Layout        sah2, 2-wide, 581.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.170 ms mean, 0.268 ms std dev
+  Throughput    122.39 Mrays/s
+  Hits          694,217
+  Work per ray  92.26 boxes visited, 4.72 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah2.bvh
+  Layout        sah2, 2-wide, 581.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.390 ms mean, 0.009 ms std dev
+  Throughput    719.23 Mrays/s
+  Hits          325,108
+  Work per ray  25.77 boxes visited, 1.33 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah4.bvh
+  Layout        sah4, 4-wide, 539.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        12.503 ms mean, 0.016 ms std dev
+  Throughput    79.98 Mrays/s
+  Hits          345,777
+  Work per ray  89.66 boxes visited, 7.47 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah4.bvh
+  Layout        sah4, 4-wide, 539.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.534 ms mean, 0.007 ms std dev
+  Throughput    282.99 Mrays/s
+  Hits          345,777
+  Work per ray  29.97 boxes visited, 1.55 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah4.bvh
+  Layout        sah4, 4-wide, 539.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.839 ms mean, 0.005 ms std dev
+  Throughput    127.57 Mrays/s
+  Hits          694,217
+  Work per ray  91.38 boxes visited, 4.71 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_sah4.bvh
+  Layout        sah4, 4-wide, 539.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.291 ms mean, 0.003 ms std dev
+  Throughput    774.53 Mrays/s
+  Hits          325,108
+  Work per ray  25.82 boxes visited, 1.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_msah4.bvh
+  Layout        msah4, 4-wide, 466.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        12.309 ms mean, 0.020 ms std dev
+  Throughput    81.24 Mrays/s
+  Hits          345,777
+  Work per ray  87.45 boxes visited, 8.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_msah4.bvh
+  Layout        msah4, 4-wide, 466.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.495 ms mean, 0.006 ms std dev
+  Throughput    286.08 Mrays/s
+  Hits          345,777
+  Work per ray  29.50 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_msah4.bvh
+  Layout        msah4, 4-wide, 466.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.722 ms mean, 0.008 ms std dev
+  Throughput    129.50 Mrays/s
+  Hits          694,217
+  Work per ray  89.80 boxes visited, 5.82 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_msah4.bvh
+  Layout        msah4, 4-wide, 466.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.272 ms mean, 0.002 ms std dev
+  Throughput    786.20 Mrays/s
+  Hits          325,108
+  Work per ray  25.44 boxes visited, 1.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        12.410 ms mean, 0.092 ms std dev
+  Throughput    80.58 Mrays/s
+  Hits          345,777
+  Work per ray  87.82 boxes visited, 8.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.511 ms mean, 0.004 ms std dev
+  Throughput    284.78 Mrays/s
+  Hits          345,777
+  Work per ray  29.83 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.754 ms mean, 0.010 ms std dev
+  Throughput    128.97 Mrays/s
+  Hits          694,217
+  Work per ray  90.48 boxes visited, 5.82 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.272 ms mean, 0.003 ms std dev
+  Throughput    786.01 Mrays/s
+  Hits          325,108
+  Work per ray  25.68 boxes visited, 1.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        12.652 ms mean, 0.157 ms std dev
+  Throughput    79.04 Mrays/s
+  Hits          345,777
+  Work per ray  88.63 boxes visited, 8.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.551 ms mean, 0.008 ms std dev
+  Throughput    281.62 Mrays/s
+  Hits          345,777
+  Work per ray  30.47 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.820 ms mean, 0.014 ms std dev
+  Throughput    127.88 Mrays/s
+  Hits          694,217
+  Work per ray  91.68 boxes visited, 5.82 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.276 ms mean, 0.008 ms std dev
+  Throughput    783.41 Mrays/s
+  Hits          325,108
+  Work per ray  26.39 boxes visited, 1.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        12.522 ms mean, 0.072 ms std dev
+  Throughput    79.86 Mrays/s
+  Hits          345,777
+  Work per ray  88.71 boxes visited, 8.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.552 ms mean, 0.002 ms std dev
+  Throughput    281.55 Mrays/s
+  Hits          345,777
+  Work per ray  30.51 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.058 ms mean, 0.329 ms std dev
+  Throughput    124.09 Mrays/s
+  Hits          694,217
+  Work per ray  91.67 boxes visited, 5.82 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.286 ms mean, 0.007 ms std dev
+  Throughput    777.54 Mrays/s
+  Hits          325,108
+  Work per ray  26.59 boxes visited, 1.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        13.182 ms mean, 0.403 ms std dev
+  Throughput    75.86 Mrays/s
+  Hits          345,777
+  Work per ray  89.53 boxes visited, 8.92 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.666 ms mean, 0.149 ms std dev
+  Throughput    272.74 Mrays/s
+  Hits          345,777
+  Work per ray  30.47 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.122 ms mean, 0.220 ms std dev
+  Throughput    123.12 Mrays/s
+  Hits          694,217
+  Work per ray  91.97 boxes visited, 5.82 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.284 ms mean, 0.003 ms std dev
+  Throughput    779.07 Mrays/s
+  Hits          325,108
+  Work per ray  26.36 boxes visited, 1.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        12.670 ms mean, 0.115 ms std dev
+  Throughput    78.92 Mrays/s
+  Hits          345,777
+  Work per ray  90.26 boxes visited, 8.91 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.618 ms mean, 0.090 ms std dev
+  Throughput    276.43 Mrays/s
+  Hits          345,777
+  Work per ray  30.59 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.894 ms mean, 0.018 ms std dev
+  Throughput    126.67 Mrays/s
+  Hits          694,217
+  Work per ray  92.36 boxes visited, 5.81 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 466.7 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.284 ms mean, 0.004 ms std dev
+  Throughput    778.56 Mrays/s
+  Hits          325,108
+  Work per ray  26.02 boxes visited, 1.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 466.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        12.660 ms mean, 0.019 ms std dev
+  Throughput    78.99 Mrays/s
+  Hits          345,777
+  Work per ray  91.63 boxes visited, 8.91 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 466.6 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.696 ms mean, 0.091 ms std dev
+  Throughput    270.54 Mrays/s
+  Hits          345,777
+  Work per ray  31.14 boxes visited, 1.86 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 466.6 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.007 ms mean, 0.010 ms std dev
+  Throughput    124.89 Mrays/s
+  Hits          694,217
+  Work per ray  93.89 boxes visited, 5.81 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 466.6 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.295 ms mean, 0.004 ms std dev
+  Throughput    772.15 Mrays/s
+  Hits          325,108
+  Work per ray  26.89 boxes visited, 1.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        14.370 ms mean, 0.197 ms std dev
+  Throughput    69.59 Mrays/s
+  Hits          345,777
+  Work per ray  84.15 boxes visited, 18.39 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.930 ms mean, 0.088 ms std dev
+  Throughput    254.42 Mrays/s
+  Hits          345,777
+  Work per ray  29.05 boxes visited, 3.89 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.630 ms mean, 0.103 ms std dev
+  Throughput    115.87 Mrays/s
+  Hits          694,217
+  Work per ray  88.09 boxes visited, 13.83 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.381 ms mean, 0.004 ms std dev
+  Throughput    724.37 Mrays/s
+  Hits          325,108
+  Work per ray  25.27 boxes visited, 3.33 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        13.985 ms mean, 0.163 ms std dev
+  Throughput    71.51 Mrays/s
+  Hits          345,777
+  Work per ray  84.65 boxes visited, 18.39 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.950 ms mean, 0.097 ms std dev
+  Throughput    253.16 Mrays/s
+  Hits          345,777
+  Work per ray  29.28 boxes visited, 3.89 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.876 ms mean, 0.098 ms std dev
+  Throughput    112.66 Mrays/s
+  Hits          694,217
+  Work per ray  88.54 boxes visited, 13.83 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.382 ms mean, 0.006 ms std dev
+  Throughput    723.49 Mrays/s
+  Hits          325,108
+  Work per ray  25.04 boxes visited, 3.33 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        14.089 ms mean, 0.174 ms std dev
+  Throughput    70.98 Mrays/s
+  Hits          345,777
+  Work per ray  85.79 boxes visited, 18.39 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.991 ms mean, 0.079 ms std dev
+  Throughput    250.55 Mrays/s
+  Hits          345,777
+  Work per ray  29.74 boxes visited, 3.89 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.837 ms mean, 0.234 ms std dev
+  Throughput    113.16 Mrays/s
+  Hits          694,217
+  Work per ray  89.82 boxes visited, 13.83 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/dragon_2x2x2_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 391.4 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.385 ms mean, 0.004 ms std dev
+  Throughput    722.27 Mrays/s
+  Hits          325,108
+  Work per ray  25.47 boxes visited, 3.33 triangles tested
+=== Scene: sponza ===
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah2.bvh
+  Layout        sah2, 2-wide, depth 28
+  Geometry      262,267 triangles, 130,977 nodes, 130,978 leaves
+  Size          20.4 MiB (81.4 B/triangle)
+  Leaf size     2.00 triangles on average, 7 max
+  Child counts  1: 0   2: 130,977   3: 0   4: 0
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 72.591, MSAH 133.654 sectors, E_mem 60.319 sectors
+                48.589 uncached sectors, 1,173 cached sectors (36.7 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah4.bvh
+  Layout        sah4, 4-wide, depth 18
+  Geometry      262,267 triangles, 52,495 nodes, 130,978 leaves
+  Size          18.8 MiB (75.0 B/triangle)
+  Leaf size     2.00 triangles on average, 7 max
+  Child counts  1: 0   2: 8,920   3: 8,668   4: 34,907
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 45.779, MSAH 123.451 sectors, E_mem 56.599 sectors
+                45.629 uncached sectors, 1,097 cached sectors (34.3 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_msah4.bvh
+  Layout        msah4, 4-wide, depth 17
+  Geometry      262,267 triangles, 38,521 nodes, 110,649 leaves
+  Size          17.0 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 187   3: 4,541   4: 33,793
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 46.445, MSAH 122.533 sectors, E_mem 55.746 sectors
+                44.676 uncached sectors, 1,107 cached sectors (34.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.1.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      262,267 triangles, 38,513 nodes, 110,629 leaves
+  Size          17.0 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 188   3: 4,535   4: 33,790
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.1
+                SAH 51.437, MSAH 131.231 sectors, E_mem 86.489 sectors
+                68.189 uncached sectors, 183 cached sectors (5.7 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.03.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      262,267 triangles, 38,527 nodes, 110,660 leaves
+  Size          17.0 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 188   3: 4,546   4: 33,793
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.03
+                SAH 51.843, MSAH 132.853 sectors, E_mem 68.320 sectors
+                55.090 uncached sectors, 441 cached sectors (13.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.01.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      262,267 triangles, 38,505 nodes, 110,601 leaves
+  Size          17.0 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 185   3: 4,545   4: 33,775
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 52.505, MSAH 134.898 sectors, E_mem 54.930 sectors
+                44.260 uncached sectors, 1,067 cached sectors (33.3 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.003.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      262,267 triangles, 38,468 nodes, 110,555 leaves
+  Size          17.0 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 178   3: 4,494   4: 33,796
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.003
+                SAH 54.272, MSAH 140.074 sectors, E_mem 42.890 sectors
+                33.737 uncached sectors, 3,051 cached sectors (95.3 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.001.bvh
+  Layout        mem4, 4-wide, depth 17
+  Geometry      262,267 triangles, 38,441 nodes, 110,450 leaves
+  Size          17.0 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 174   3: 4,526   4: 33,741
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.001
+                SAH 55.882, MSAH 143.245 sectors, E_mem 31.380 sectors
+                17.268 uncached sectors, 14,112 cached sectors (441.0 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, depth 16
+  Geometry      262,267 triangles, 38,140 nodes, 109,686 leaves
+  Size          16.9 MiB (67.7 B/triangle)
+  Leaf size     2.39 triangles on average, 8 max
+  Child counts  1: 0   2: 167   3: 4,401   4: 33,572
+  Binary T5     44,435/55,764 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.0003
+                SAH 57.713, MSAH 143.589 sectors, E_mem 17.183 sectors
+                8.673 uncached sectors, 28,366 cached sectors (886.4 KiB)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_isotropic.rays
+  Workload      1,000,000 isotropic lines (seed 1)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_camera.rays
+  Workload      1,000,000 interior camera rays (seed 2)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_bounce.rays
+  Workload      1,000,000 bounce rays (seed 3)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_meas_bounce.rays
+  Workload      32,768 bounce rays (seed 99)
+Wrote 712372 events for 32768 rays to build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_meas_bounce.trace (closest-hit)
+Per ray: 40.33 boxes visited, 5.36 triangles tested
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, depth 17
+  Geometry      262,267 triangles, 19,434 nodes, 49,926 leaves
+  Size          14.5 MiB (58.1 B/triangle)
+  Leaf size     5.25 triangles on average, 8 max
+  Child counts  1: 0   2: 1,723   3: 4,931   4: 12,780
+  Binary T5     3,299/55,764 (5.9%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.01
+                SAH 19.456, MSAH 54.431 sectors, E_mem 17.565 sectors
+                13.555 uncached sectors, 401 cached sectors (12.5 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, depth 17
+  Geometry      262,267 triangles, 19,439 nodes, 49,936 leaves
+  Size          14.5 MiB (58.1 B/triangle)
+  Leaf size     5.25 triangles on average, 8 max
+  Child counts  1: 0   2: 1,724   3: 4,934   4: 12,781
+  Binary T5     3,299/55,764 (5.9%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.003
+                SAH 19.488, MSAH 54.246 sectors, E_mem 13.135 sectors
+                9.739 uncached sectors, 1,132 cached sectors (35.4 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, depth 17
+  Geometry      262,267 triangles, 19,421 nodes, 49,923 leaves
+  Size          14.5 MiB (58.1 B/triangle)
+  Leaf size     5.25 triangles on average, 8 max
+  Child counts  1: 0   2: 1,725   3: 4,891   4: 12,805
+  Binary T5     3,299/55,764 (5.9%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.001
+                SAH 19.385, MSAH 53.179 sectors, E_mem 9.799 sectors
+                7.090 uncached sectors, 2,709 cached sectors (84.7 KiB)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah2.bvh
+  Layout        sah2, 2-wide, 20.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.626 ms mean, 0.167 ms std dev
+  Throughput    131.12 Mrays/s
+  Hits          494,245
+  Work per ray  51.31 boxes visited, 12.70 triangles tested
+  CPU check     PASS (0 mismatches)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah2.bvh
+  Layout        sah2, 2-wide, 20.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.988 ms mean, 0.075 ms std dev
+  Throughput    334.65 Mrays/s
+  Hits          494,245
+  Work per ray  19.02 boxes visited, 3.95 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah2.bvh
+  Layout        sah2, 2-wide, 20.4 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.925 ms mean, 0.197 ms std dev
+  Throughput    144.41 Mrays/s
+  Hits          883,996
+  Work per ray  94.20 boxes visited, 8.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah2.bvh
+  Layout        sah2, 2-wide, 20.4 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.772 ms mean, 0.011 ms std dev
+  Throughput    564.41 Mrays/s
+  Hits          978,445
+  Work per ray  89.35 boxes visited, 5.84 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah4.bvh
+  Layout        sah4, 4-wide, 18.8 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.774 ms mean, 0.011 ms std dev
+  Throughput    147.62 Mrays/s
+  Hits          494,245
+  Work per ray  45.25 boxes visited, 12.70 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah4.bvh
+  Layout        sah4, 4-wide, 18.8 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.391 ms mean, 0.092 ms std dev
+  Throughput    418.20 Mrays/s
+  Hits          494,245
+  Work per ray  13.80 boxes visited, 3.34 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah4.bvh
+  Layout        sah4, 4-wide, 18.8 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.523 ms mean, 0.116 ms std dev
+  Throughput    153.31 Mrays/s
+  Hits          883,996
+  Work per ray  83.80 boxes visited, 8.11 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_sah4.bvh
+  Layout        sah4, 4-wide, 18.8 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.489 ms mean, 0.007 ms std dev
+  Throughput    671.70 Mrays/s
+  Hits          978,445
+  Work per ray  83.81 boxes visited, 5.78 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_msah4.bvh
+  Layout        msah4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.792 ms mean, 0.177 ms std dev
+  Throughput    147.24 Mrays/s
+  Hits          494,245
+  Work per ray  44.24 boxes visited, 13.42 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_msah4.bvh
+  Layout        msah4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.388 ms mean, 0.111 ms std dev
+  Throughput    418.83 Mrays/s
+  Hits          494,245
+  Work per ray  13.70 boxes visited, 3.43 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_msah4.bvh
+  Layout        msah4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.543 ms mean, 0.274 ms std dev
+  Throughput    152.84 Mrays/s
+  Hits          883,996
+  Work per ray  82.35 boxes visited, 9.21 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_msah4.bvh
+  Layout        msah4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.480 ms mean, 0.015 ms std dev
+  Throughput    675.82 Mrays/s
+  Hits          978,445
+  Work per ray  83.09 boxes visited, 6.44 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        6.770 ms mean, 0.128 ms std dev
+  Throughput    147.72 Mrays/s
+  Hits          494,245
+  Work per ray  45.27 boxes visited, 15.81 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.954 ms mean, 0.078 ms std dev
+  Throughput    338.52 Mrays/s
+  Hits          494,245
+  Work per ray  16.62 boxes visited, 5.95 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.276 ms mean, 0.008 ms std dev
+  Throughput    159.33 Mrays/s
+  Hits          883,996
+  Work per ray  84.11 boxes visited, 12.74 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.463 ms mean, 0.003 ms std dev
+  Throughput    683.61 Mrays/s
+  Hits          978,445
+  Work per ray  82.87 boxes visited, 10.75 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.400 ms mean, 0.338 ms std dev
+  Throughput    135.14 Mrays/s
+  Hits          494,245
+  Work per ray  46.17 boxes visited, 15.80 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.710 ms mean, 0.091 ms std dev
+  Throughput    369.00 Mrays/s
+  Hits          494,245
+  Work per ray  14.72 boxes visited, 5.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.745 ms mean, 0.190 ms std dev
+  Throughput    148.27 Mrays/s
+  Hits          883,996
+  Work per ray  85.61 boxes visited, 12.73 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.577 ms mean, 0.010 ms std dev
+  Throughput    634.15 Mrays/s
+  Hits          978,445
+  Work per ray  91.31 boxes visited, 10.70 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.173 ms mean, 0.246 ms std dev
+  Throughput    139.42 Mrays/s
+  Hits          494,245
+  Work per ray  47.04 boxes visited, 15.93 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.690 ms mean, 0.082 ms std dev
+  Throughput    371.75 Mrays/s
+  Hits          494,245
+  Work per ray  14.76 boxes visited, 5.59 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.939 ms mean, 0.260 ms std dev
+  Throughput    144.11 Mrays/s
+  Hits          883,996
+  Work per ray  87.54 boxes visited, 12.80 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.529 ms mean, 0.007 ms std dev
+  Throughput    654.18 Mrays/s
+  Hits          978,445
+  Work per ray  86.58 boxes visited, 10.83 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.127 ms mean, 0.181 ms std dev
+  Throughput    140.30 Mrays/s
+  Hits          494,245
+  Work per ray  49.17 boxes visited, 16.33 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.982 ms mean, 0.011 ms std dev
+  Throughput    335.39 Mrays/s
+  Hits          494,245
+  Work per ray  18.47 boxes visited, 6.21 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.558 ms mean, 0.011 ms std dev
+  Throughput    152.49 Mrays/s
+  Hits          883,996
+  Work per ray  87.81 boxes visited, 13.03 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.564 ms mean, 0.010 ms std dev
+  Throughput    639.34 Mrays/s
+  Hits          978,445
+  Work per ray  86.62 boxes visited, 11.49 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.000 ms mean, 0.012 ms std dev
+  Throughput    142.85 Mrays/s
+  Hits          494,245
+  Work per ray  49.72 boxes visited, 17.02 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.732 ms mean, 0.010 ms std dev
+  Throughput    366.02 Mrays/s
+  Hits          494,245
+  Work per ray  18.52 boxes visited, 5.97 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.481 ms mean, 0.359 ms std dev
+  Throughput    133.66 Mrays/s
+  Hits          883,996
+  Work per ray  94.22 boxes visited, 13.73 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 17.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.583 ms mean, 0.006 ms std dev
+  Throughput    631.81 Mrays/s
+  Hits          978,445
+  Work per ray  92.49 boxes visited, 11.90 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 16.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.301 ms mean, 0.202 ms std dev
+  Throughput    136.96 Mrays/s
+  Hits          494,245
+  Work per ray  47.73 boxes visited, 18.49 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 16.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        3.162 ms mean, 0.012 ms std dev
+  Throughput    316.27 Mrays/s
+  Hits          494,245
+  Work per ray  19.02 boxes visited, 6.79 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 16.9 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.397 ms mean, 0.179 ms std dev
+  Throughput    135.19 Mrays/s
+  Hits          883,996
+  Work per ray  91.16 boxes visited, 14.98 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 16.9 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.638 ms mean, 0.009 ms std dev
+  Throughput    610.63 Mrays/s
+  Hits          978,445
+  Work per ray  94.11 boxes visited, 12.96 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.028 ms mean, 0.102 ms std dev
+  Throughput    142.29 Mrays/s
+  Hits          494,245
+  Work per ray  46.12 boxes visited, 16.87 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.770 ms mean, 0.084 ms std dev
+  Throughput    360.99 Mrays/s
+  Hits          494,245
+  Work per ray  17.18 boxes visited, 5.71 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.619 ms mean, 0.160 ms std dev
+  Throughput    131.25 Mrays/s
+  Hits          883,996
+  Work per ray  89.47 boxes visited, 19.17 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.605 ms mean, 0.009 ms std dev
+  Throughput    623.11 Mrays/s
+  Hits          978,445
+  Work per ray  92.91 boxes visited, 14.17 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.227 ms mean, 0.297 ms std dev
+  Throughput    138.38 Mrays/s
+  Hits          494,245
+  Work per ray  47.29 boxes visited, 17.00 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.685 ms mean, 0.130 ms std dev
+  Throughput    372.40 Mrays/s
+  Hits          494,245
+  Work per ray  15.41 boxes visited, 5.58 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        6.997 ms mean, 0.370 ms std dev
+  Throughput    142.92 Mrays/s
+  Hits          883,996
+  Work per ray  85.46 boxes visited, 18.89 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.575 ms mean, 0.006 ms std dev
+  Throughput    635.07 Mrays/s
+  Hits          978,445
+  Work per ray  88.09 boxes visited, 14.57 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        7.191 ms mean, 0.215 ms std dev
+  Throughput    139.06 Mrays/s
+  Hits          494,245
+  Work per ray  47.24 boxes visited, 17.32 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.852 ms mean, 0.084 ms std dev
+  Throughput    350.57 Mrays/s
+  Hits          494,245
+  Work per ray  14.32 boxes visited, 5.72 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.393 ms mean, 0.227 ms std dev
+  Throughput    135.25 Mrays/s
+  Hits          883,996
+  Work per ray  86.99 boxes visited, 19.02 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 14.5 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.599 ms mean, 0.009 ms std dev
+  Throughput    625.28 Mrays/s
+  Hits          978,445
+  Work per ray  92.31 boxes visited, 14.74 triangles tested
+=== Scene: sponza_2x2x1 ===
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah2.bvh
+  Layout        sah2, 2-wide, depth 30
+  Geometry      1,049,068 triangles, 523,911 nodes, 523,912 leaves
+  Size          81.4 MiB (81.4 B/triangle)
+  Leaf size     2.00 triangles on average, 7 max
+  Child counts  1: 0   2: 523,911   3: 0   4: 0
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 107.808, MSAH 198.833 sectors, E_mem 107.471 sectors
+                85.091 uncached sectors, 2,238 cached sectors (69.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah4.bvh
+  Layout        sah4, 4-wide, depth 19
+  Geometry      1,049,068 triangles, 209,985 nodes, 523,912 leaves
+  Size          75.1 MiB (75.0 B/triangle)
+  Leaf size     2.00 triangles on average, 7 max
+  Child counts  1: 0   2: 35,678   3: 34,688   4: 139,619
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 67.647, MSAH 183.724 sectors, E_mem 100.588 sectors
+                80.228 uncached sectors, 2,036 cached sectors (63.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_msah4.bvh
+  Layout        msah4, 4-wide, depth 18
+  Geometry      1,049,068 triangles, 154,080 nodes, 442,581 leaves
+  Size          68.0 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 750   3: 18,160   4: 135,170
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 68.616, MSAH 182.387 sectors, E_mem 99.346 sectors
+                78.986 uncached sectors, 2,036 cached sectors (63.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.1.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      1,049,068 triangles, 154,068 nodes, 442,533 leaves
+  Size          67.9 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 754   3: 18,164   4: 135,150
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.1
+                SAH 71.452, MSAH 187.691 sectors, E_mem 154.073 sectors
+                123.673 uncached sectors, 304 cached sectors (9.5 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.03.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      1,049,068 triangles, 154,052 nodes, 442,501 leaves
+  Size          67.9 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 758   3: 18,140   4: 135,154
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.03
+                SAH 76.132, MSAH 196.079 sectors, E_mem 121.113 sectors
+                96.153 uncached sectors, 832 cached sectors (26.0 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.01.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      1,049,068 triangles, 154,092 nodes, 442,609 leaves
+  Size          68.0 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 758   3: 18,152   4: 135,182
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 76.529, MSAH 197.656 sectors, E_mem 97.775 sectors
+                78.095 uncached sectors, 1,968 cached sectors (61.5 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.003.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      1,049,068 triangles, 153,979 nodes, 442,330 leaves
+  Size          67.9 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 734   3: 18,140   4: 135,105
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.003
+                SAH 78.568, MSAH 204.515 sectors, E_mem 76.995 sectors
+                61.107 uncached sectors, 5,296 cached sectors (165.5 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.001.bvh
+  Layout        mem4, 4-wide, depth 20
+  Geometry      1,049,068 triangles, 153,852 nodes, 442,241 leaves
+  Size          67.9 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 702   3: 17,912   4: 135,238
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.001
+                SAH 80.160, MSAH 208.399 sectors, E_mem 61.280 sectors
+                48.168 uncached sectors, 13,112 cached sectors (409.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      1,049,068 triangles, 153,500 nodes, 441,083 leaves
+  Size          67.9 MiB (67.8 B/triangle)
+  Leaf size     2.38 triangles on average, 8 max
+  Child counts  1: 0   2: 700   3: 18,018   4: 134,782
+  Binary T5     177,744/223,072 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.0003
+                SAH 82.138, MSAH 210.639 sectors, E_mem 41.633 sectors
+                20.585 uncached sectors, 70,160 cached sectors (2.1 MiB)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_isotropic.rays
+  Workload      1,000,000 isotropic lines (seed 1)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_camera.rays
+  Workload      1,000,000 interior camera rays (seed 2)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_bounce.rays
+  Workload      1,000,000 bounce rays (seed 3)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_meas_bounce.rays
+  Workload      32,768 bounce rays (seed 99)
+Wrote 831667 events for 32768 rays to build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_meas_bounce.trace (closest-hit)
+Per ray: 47.37 boxes visited, 5.73 triangles tested
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, depth 20
+  Geometry      1,049,068 triangles, 70,534 nodes, 184,796 leaves
+  Size          57.2 MiB (57.2 B/triangle)
+  Leaf size     5.68 triangles on average, 8 max
+  Child counts  1: 0   2: 3,736   3: 19,335   4: 47,463
+  Binary T5     6,865/223,072 (3.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.01
+                SAH 21.995, MSAH 62.651 sectors, E_mem 25.189 sectors
+                18.609 uncached sectors, 658 cached sectors (20.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      1,049,068 triangles, 70,535 nodes, 184,792 leaves
+  Size          57.2 MiB (57.2 B/triangle)
+  Leaf size     5.68 triangles on average, 8 max
+  Child counts  1: 0   2: 3,749   3: 19,316   4: 47,470
+  Binary T5     6,865/223,072 (3.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.003
+                SAH 21.565, MSAH 60.880 sectors, E_mem 18.701 sectors
+                14.429 uncached sectors, 1,424 cached sectors (44.5 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, depth 18
+  Geometry      1,049,068 triangles, 70,519 nodes, 184,812 leaves
+  Size          57.2 MiB (57.2 B/triangle)
+  Leaf size     5.68 triangles on average, 8 max
+  Child counts  1: 0   2: 3,725   3: 19,296   4: 47,498
+  Binary T5     6,865/223,072 (3.1%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.001
+                SAH 21.566, MSAH 60.789 sectors, E_mem 14.213 sectors
+                10.579 uncached sectors, 3,634 cached sectors (113.6 KiB)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah2.bvh
+  Layout        sah2, 2-wide, 81.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.951 ms mean, 0.222 ms std dev
+  Throughput    100.49 Mrays/s
+  Hits          404,059
+  Work per ray  61.84 boxes visited, 14.89 triangles tested
+  CPU check     PASS (0 mismatches)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah2.bvh
+  Layout        sah2, 2-wide, 81.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.593 ms mean, 0.107 ms std dev
+  Throughput    385.63 Mrays/s
+  Hits          404,059
+  Work per ray  16.58 boxes visited, 3.08 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah2.bvh
+  Layout        sah2, 2-wide, 81.4 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.965 ms mean, 0.294 ms std dev
+  Throughput    125.55 Mrays/s
+  Hits          911,233
+  Work per ray  99.21 boxes visited, 8.41 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah2.bvh
+  Layout        sah2, 2-wide, 81.4 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.320 ms mean, 0.005 ms std dev
+  Throughput    757.59 Mrays/s
+  Hits          1,000,000
+  Work per ray  75.56 boxes visited, 10.63 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah4.bvh
+  Layout        sah4, 4-wide, 75.1 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.242 ms mean, 0.384 ms std dev
+  Throughput    108.20 Mrays/s
+  Hits          404,059
+  Work per ray  54.63 boxes visited, 14.89 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah4.bvh
+  Layout        sah4, 4-wide, 75.1 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        1.943 ms mean, 0.005 ms std dev
+  Throughput    514.56 Mrays/s
+  Hits          404,059
+  Work per ray  12.22 boxes visited, 2.51 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah4.bvh
+  Layout        sah4, 4-wide, 75.1 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.388 ms mean, 0.129 ms std dev
+  Throughput    135.35 Mrays/s
+  Hits          911,233
+  Work per ray  88.57 boxes visited, 7.91 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_sah4.bvh
+  Layout        sah4, 4-wide, 75.1 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.054 ms mean, 0.008 ms std dev
+  Throughput    949.09 Mrays/s
+  Hits          1,000,000
+  Work per ray  64.95 boxes visited, 10.09 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_msah4.bvh
+  Layout        msah4, 4-wide, 68.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        8.963 ms mean, 0.182 ms std dev
+  Throughput    111.57 Mrays/s
+  Hits          404,059
+  Work per ray  53.45 boxes visited, 15.74 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_msah4.bvh
+  Layout        msah4, 4-wide, 68.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        1.910 ms mean, 0.010 ms std dev
+  Throughput    523.56 Mrays/s
+  Hits          404,059
+  Work per ray  12.16 boxes visited, 2.56 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_msah4.bvh
+  Layout        msah4, 4-wide, 68.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.701 ms mean, 0.343 ms std dev
+  Throughput    129.85 Mrays/s
+  Hits          911,233
+  Work per ray  87.19 boxes visited, 8.97 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_msah4.bvh
+  Layout        msah4, 4-wide, 68.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.006 ms mean, 0.004 ms std dev
+  Throughput    994.06 Mrays/s
+  Hits          1,000,000
+  Work per ray  63.74 boxes visited, 10.71 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.491 ms mean, 0.400 ms std dev
+  Throughput    105.37 Mrays/s
+  Hits          404,059
+  Work per ray  54.16 boxes visited, 16.77 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.584 ms mean, 0.234 ms std dev
+  Throughput    387.05 Mrays/s
+  Hits          404,059
+  Work per ray  16.20 boxes visited, 3.83 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.920 ms mean, 0.313 ms std dev
+  Throughput    126.26 Mrays/s
+  Hits          911,233
+  Work per ray  92.94 boxes visited, 10.83 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.069 ms mean, 0.003 ms std dev
+  Throughput    935.16 Mrays/s
+  Hits          1,000,000
+  Work per ray  74.66 boxes visited, 11.10 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.598 ms mean, 0.516 ms std dev
+  Throughput    104.19 Mrays/s
+  Hits          404,059
+  Work per ray  55.09 boxes visited, 18.52 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.629 ms mean, 0.097 ms std dev
+  Throughput    380.44 Mrays/s
+  Hits          404,059
+  Work per ray  15.22 boxes visited, 4.83 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.570 ms mean, 0.369 ms std dev
+  Throughput    132.10 Mrays/s
+  Hits          911,233
+  Work per ray  88.68 boxes visited, 12.59 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.03.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.086 ms mean, 0.003 ms std dev
+  Throughput    921.06 Mrays/s
+  Hits          1,000,000
+  Work per ray  73.55 boxes visited, 13.11 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 68.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.662 ms mean, 0.273 ms std dev
+  Throughput    103.50 Mrays/s
+  Hits          404,059
+  Work per ray  55.81 boxes visited, 18.52 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 68.0 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.275 ms mean, 0.089 ms std dev
+  Throughput    439.60 Mrays/s
+  Hits          404,059
+  Work per ray  12.97 boxes visited, 4.44 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 68.0 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.621 ms mean, 0.357 ms std dev
+  Throughput    131.22 Mrays/s
+  Hits          911,233
+  Work per ray  90.58 boxes visited, 12.56 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.01.bvh
+  Layout        mem4, 4-wide, 68.0 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.083 ms mean, 0.002 ms std dev
+  Throughput    923.32 Mrays/s
+  Hits          1,000,000
+  Work per ray  73.70 boxes visited, 13.16 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.467 ms mean, 0.363 ms std dev
+  Throughput    105.63 Mrays/s
+  Hits          404,059
+  Work per ray  58.39 boxes visited, 18.74 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.401 ms mean, 0.140 ms std dev
+  Throughput    416.50 Mrays/s
+  Hits          404,059
+  Work per ray  14.90 boxes visited, 4.52 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.222 ms mean, 0.175 ms std dev
+  Throughput    121.62 Mrays/s
+  Hits          911,233
+  Work per ray  100.79 boxes visited, 13.07 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.003.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.147 ms mean, 0.004 ms std dev
+  Throughput    871.66 Mrays/s
+  Hits          1,000,000
+  Work per ray  80.46 boxes visited, 16.31 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.578 ms mean, 0.212 ms std dev
+  Throughput    104.40 Mrays/s
+  Hits          404,059
+  Work per ray  59.40 boxes visited, 19.17 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.527 ms mean, 0.012 ms std dev
+  Throughput    395.79 Mrays/s
+  Hits          404,059
+  Work per ray  16.00 boxes visited, 5.04 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.450 ms mean, 0.251 ms std dev
+  Throughput    134.23 Mrays/s
+  Hits          911,233
+  Work per ray  90.65 boxes visited, 12.83 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.001.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.151 ms mean, 0.001 ms std dev
+  Throughput    868.63 Mrays/s
+  Hits          1,000,000
+  Work per ray  80.38 boxes visited, 17.28 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.575 ms mean, 0.324 ms std dev
+  Throughput    104.44 Mrays/s
+  Hits          404,059
+  Work per ray  58.84 boxes visited, 20.13 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.693 ms mean, 0.134 ms std dev
+  Throughput    371.35 Mrays/s
+  Hits          404,059
+  Work per ray  15.92 boxes visited, 5.20 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.607 ms mean, 0.276 ms std dev
+  Throughput    131.45 Mrays/s
+  Hits          911,233
+  Work per ray  94.89 boxes visited, 13.36 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, 67.9 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.135 ms mean, 0.002 ms std dev
+  Throughput    881.14 Mrays/s
+  Hits          1,000,000
+  Work per ray  80.71 boxes visited, 18.59 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.462 ms mean, 0.414 ms std dev
+  Throughput    105.69 Mrays/s
+  Hits          404,059
+  Work per ray  55.22 boxes visited, 20.63 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.553 ms mean, 0.145 ms std dev
+  Throughput    391.77 Mrays/s
+  Hits          404,059
+  Work per ray  15.62 boxes visited, 4.64 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.119 ms mean, 0.279 ms std dev
+  Throughput    123.16 Mrays/s
+  Hits          911,233
+  Work per ray  90.10 boxes visited, 19.51 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.084 ms mean, 0.002 ms std dev
+  Throughput    922.81 Mrays/s
+  Hits          1,000,000
+  Work per ray  74.50 boxes visited, 13.87 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.386 ms mean, 0.422 ms std dev
+  Throughput    106.54 Mrays/s
+  Hits          404,059
+  Work per ray  53.99 boxes visited, 20.67 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.267 ms mean, 0.004 ms std dev
+  Throughput    441.16 Mrays/s
+  Hits          404,059
+  Work per ray  14.16 boxes visited, 4.52 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.548 ms mean, 0.213 ms std dev
+  Throughput    116.99 Mrays/s
+  Hits          911,233
+  Work per ray  92.67 boxes visited, 19.94 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.100 ms mean, 0.002 ms std dev
+  Throughput    909.08 Mrays/s
+  Hits          1,000,000
+  Work per ray  79.48 boxes visited, 13.91 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        9.545 ms mean, 0.421 ms std dev
+  Throughput    104.77 Mrays/s
+  Hits          404,059
+  Work per ray  55.55 boxes visited, 20.68 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.168 ms mean, 0.083 ms std dev
+  Throughput    461.30 Mrays/s
+  Hits          404,059
+  Work per ray  12.86 boxes visited, 4.43 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        7.864 ms mean, 0.315 ms std dev
+  Throughput    127.16 Mrays/s
+  Hits          911,233
+  Work per ray  88.51 boxes visited, 19.50 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_2x2x1_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, 57.2 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        1.078 ms mean, 0.003 ms std dev
+  Throughput    927.41 Mrays/s
+  Hits          1,000,000
+  Work per ray  74.11 boxes visited, 14.13 triangles tested
+=== Scene: sponza_large ===
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah2.bvh
+  Layout        sah2, 2-wide, depth 31
+  Geometry      4,720,806 triangles, 2,356,844 nodes, 2,356,845 leaves
+  Size          366.4 MiB (81.4 B/triangle)
+  Leaf size     2.00 triangles on average, 7 max
+  Child counts  1: 0   2: 2,356,844   3: 0   4: 0
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 182.326, MSAH 336.648 sectors, E_mem 217.676 sectors
+                175.396 uncached sectors, 4,228 cached sectors (132.1 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah4.bvh
+  Layout        sah4, 4-wide, depth 21
+  Geometry      4,720,806 triangles, 944,566 nodes, 2,356,845 leaves
+  Size          337.8 MiB (75.0 B/triangle)
+  Leaf size     2.00 triangles on average, 7 max
+  Child counts  1: 0   2: 160,471   3: 155,912   4: 628,183
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 114.069, MSAH 311.335 sectors, E_mem 203.431 sectors
+                164.091 uncached sectors, 3,934 cached sectors (122.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_msah4.bvh
+  Layout        msah4, 4-wide, depth 20
+  Geometry      4,720,806 triangles, 693,337 nodes, 1,991,489 leaves
+  Size          305.8 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 3,414   3: 81,695   4: 608,228
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 115.683, MSAH 309.103 sectors, E_mem 201.176 sectors
+                161.836 uncached sectors, 3,934 cached sectors (122.9 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, depth 20
+  Geometry      4,720,806 triangles, 693,323 nodes, 1,991,493 leaves
+  Size          305.8 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 3,418   3: 81,641   4: 608,264
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.1
+                SAH 116.080, MSAH 310.700 sectors, E_mem 293.535 sectors
+                263.535 uncached sectors, 300 cached sectors (9.4 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.03.bvh
+  Layout        mem4, 4-wide, depth 21
+  Geometry      4,720,806 triangles, 693,293 nodes, 1,991,319 leaves
+  Size          305.8 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 3,436   3: 81,689   4: 608,168
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.03
+                SAH 120.701, MSAH 319.064 sectors, E_mem 247.485 sectors
+                203.325 uncached sectors, 1,472 cached sectors (46.0 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.01.bvh
+  Layout        mem4, 4-wide, depth 21
+  Geometry      4,720,806 triangles, 693,217 nodes, 1,991,165 leaves
+  Size          305.8 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 3,472   3: 81,543   4: 608,202
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.01
+                SAH 127.891, MSAH 330.600 sectors, E_mem 197.713 sectors
+                157.213 uncached sectors, 4,050 cached sectors (126.6 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.003.bvh
+  Layout        mem4, 4-wide, depth 21
+  Geometry      4,720,806 triangles, 693,605 nodes, 1,991,709 leaves
+  Size          305.8 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 3,504   3: 82,099   4: 608,002
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.003
+                SAH 129.168, MSAH 336.092 sectors, E_mem 156.418 sectors
+                125.332 uncached sectors, 10,362 cached sectors (323.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.001.bvh
+  Layout        mem4, 4-wide, depth 19
+  Geometry      4,720,806 triangles, 692,953 nodes, 1,990,383 leaves
+  Size          305.7 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 3,346   3: 81,785   4: 607,822
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.001
+                SAH 131.007, MSAH 340.807 sectors, E_mem 125.684 sectors
+                99.732 uncached sectors, 25,952 cached sectors (811.0 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.0003.bvh
+  Layout        mem4, 4-wide, depth 20
+  Geometry      4,720,806 triangles, 692,193 nodes, 1,989,699 leaves
+  Size          305.6 MiB (67.9 B/triangle)
+  Leaf size     2.37 triangles on average, 8 max
+  Child counts  1: 0   2: 3,220   3: 80,441   4: 608,532
+  Binary T5     799,768/1,003,724 (79.7%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Surface-area probabilities, eval tau 0.0003
+                SAH 134.878, MSAH 352.039 sectors, E_mem 97.633 sectors
+                75.797 uncached sectors, 72,788 cached sectors (2.2 MiB)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_isotropic.rays
+  Workload      1,000,000 isotropic lines (seed 1)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_camera.rays
+  Workload      1,000,000 interior camera rays (seed 2)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_bounce.rays
+  Workload      1,000,000 bounce rays (seed 3)
+
+Ray generation
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_meas_bounce.rays
+  Workload      32,768 bounce rays (seed 99)
+Wrote 861709 events for 32768 rays to build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_meas_bounce.trace (closest-hit)
+Per ray: 49.36 boxes visited, 5.56 triangles tested
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_meas_0.01.bvh
+  Layout        mem4, 4-wide, depth 20
+  Geometry      4,720,806 triangles, 300,208 nodes, 799,126 leaves
+  Size          255.3 MiB (56.7 B/triangle)
+  Leaf size     5.91 triangles on average, 8 max
+  Child counts  1: 0   2: 8,675   3: 84,149   4: 207,384
+  Binary T5     11,825/1,003,724 (1.2%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.01
+                SAH 17.643, MSAH 56.296 sectors, E_mem 33.250 sectors
+                26.290 uncached sectors, 696 cached sectors (21.8 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_meas_0.003.bvh
+  Layout        mem4, 4-wide, depth 21
+  Geometry      4,720,806 triangles, 300,147 nodes, 799,006 leaves
+  Size          255.3 MiB (56.7 B/triangle)
+  Leaf size     5.91 triangles on average, 8 max
+  Child counts  1: 0   2: 8,678   3: 84,080   4: 207,389
+  Binary T5     11,825/1,003,724 (1.2%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.003
+                SAH 21.371, MSAH 63.293 sectors, E_mem 25.483 sectors
+                18.556 uncached sectors, 2,309 cached sectors (72.2 KiB)
+
+BVH build
+  Output        build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_meas_0.001.bvh
+  Layout        mem4, 4-wide, depth 20
+  Geometry      4,720,806 triangles, 300,141 nodes, 799,004 leaves
+  Size          255.3 MiB (56.7 B/triangle)
+  Leaf size     5.91 triangles on average, 8 max
+  Child counts  1: 0   2: 8,647   3: 84,126   4: 207,368
+  Binary T5     11,825/1,003,724 (1.2%) meet SA(c1) + SA(c2) > SA(p)
+  Cost model    Measured probabilities, eval tau 0.001
+                SAH 21.572, MSAH 62.202 sectors, E_mem 19.081 sectors
+                14.287 uncached sectors, 4,794 cached sectors (149.8 KiB)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah2.bvh
+  Layout        sah2, 2-wide, 366.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        17.554 ms mean, 0.395 ms std dev
+  Throughput    56.97 Mrays/s
+  Hits          457,903
+  Work per ray  117.03 boxes visited, 27.62 triangles tested
+  CPU check     PASS (0 mismatches)
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah2.bvh
+  Layout        sah2, 2-wide, 366.4 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.838 ms mean, 0.005 ms std dev
+  Throughput    352.30 Mrays/s
+  Hits          457,903
+  Work per ray  21.07 boxes visited, 3.52 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah2.bvh
+  Layout        sah2, 2-wide, 366.4 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.904 ms mean, 0.423 ms std dev
+  Throughput    112.31 Mrays/s
+  Hits          909,433
+  Work per ray  101.84 boxes visited, 8.09 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah2.bvh
+  Layout        sah2, 2-wide, 366.4 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.791 ms mean, 0.008 ms std dev
+  Throughput    1264.74 Mrays/s
+  Hits          985,657
+  Work per ray  36.20 boxes visited, 5.36 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah4.bvh
+  Layout        sah4, 4-wide, 337.8 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        16.714 ms mean, 0.315 ms std dev
+  Throughput    59.83 Mrays/s
+  Hits          457,903
+  Work per ray  103.60 boxes visited, 27.62 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah4.bvh
+  Layout        sah4, 4-wide, 337.8 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.359 ms mean, 0.012 ms std dev
+  Throughput    423.97 Mrays/s
+  Hits          457,903
+  Work per ray  17.07 boxes visited, 3.03 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah4.bvh
+  Layout        sah4, 4-wide, 337.8 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.527 ms mean, 0.266 ms std dev
+  Throughput    117.28 Mrays/s
+  Hits          909,433
+  Work per ray  92.67 boxes visited, 7.67 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_sah4.bvh
+  Layout        sah4, 4-wide, 337.8 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.691 ms mean, 0.004 ms std dev
+  Throughput    1446.20 Mrays/s
+  Hits          985,657
+  Work per ray  30.75 boxes visited, 5.17 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_msah4.bvh
+  Layout        msah4, 4-wide, 305.8 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        15.459 ms mean, 0.038 ms std dev
+  Throughput    64.69 Mrays/s
+  Hits          457,903
+  Work per ray  101.42 boxes visited, 29.19 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_msah4.bvh
+  Layout        msah4, 4-wide, 305.8 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.330 ms mean, 0.004 ms std dev
+  Throughput    429.24 Mrays/s
+  Hits          457,903
+  Work per ray  17.00 boxes visited, 3.11 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_msah4.bvh
+  Layout        msah4, 4-wide, 305.8 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.137 ms mean, 0.019 ms std dev
+  Throughput    122.89 Mrays/s
+  Hits          909,433
+  Work per ray  91.37 boxes visited, 8.67 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_msah4.bvh
+  Layout        msah4, 4-wide, 305.8 MiB on GPU
+  Workload      1,000,000 camera rays, closest-hit
+  Timing        0.693 ms mean, 0.003 ms std dev
+  Throughput    1442.71 Mrays/s
+  Hits          985,657
+  Work per ray  30.75 boxes visited, 5.17 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 305.8 MiB on GPU
+  Workload      1,000,000 isotropic rays, all-hit
+  Timing        15.371 ms mean, 0.020 ms std dev
+  Throughput    65.06 Mrays/s
+  Hits          457,903
+  Work per ray  102.17 boxes visited, 29.19 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 305.8 MiB on GPU
+  Workload      1,000,000 isotropic rays, closest-hit
+  Timing        2.344 ms mean, 0.007 ms std dev
+  Throughput    426.64 Mrays/s
+  Hits          457,903
+  Work per ray  18.03 boxes visited, 3.06 triangles tested
+
+GPU traversal
+  Device        NVIDIA GeForce RTX 5070
+  Tree          build-rtx5070/rtx5070-profiled-20261216-235540/bench_work/sponza_large_mem4_0.1.bvh
+  Layout        mem4, 4-wide, 305.8 MiB on GPU
+  Workload      1,000,000 bounce rays, closest-hit
+  Timing        8.715 ms mean, 0.152 ms std dev
+  Throughput    114.75 Mrays/s
+  Hits          909,433
+  Work per ray  94.83 boxes visited, 8.88 triangles tested

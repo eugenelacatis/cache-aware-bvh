@@ -1,0 +1,187 @@
+% Appendix A: Formal Cache Model and Proofs (T1, T1b, T3, T4', T5, T6, T8 + Remarks T2, T6b, T7)
+% DRAFT wording for issue #29: the math is checked, but the prose still has to be rewritten by Diego.
+
+\section{Formal Cache Model and Proofs}
+\label{app:proofs}
+
+\subsection*{Formal Cache Model}
+
+A BVH stored in memory takes up $M$ sectors of 32~bytes, numbered $x \in \{1, \dots, M\}$. The cache holds $C = \lfloor \texttt{l2CacheSize} / 32 \rfloor$ of them. Rays run one at a time. Each ray visits a random set of sectors $V \subseteq \{1, \dots, M\}$ and reads each of them once. All rays follow the same distribution, and no ray depends on another. We call this the \emph{independent-ray model}. It is a simplification, because a real GPU runs many rays at once. Section~\ref{sec:fidelity} covers how the model compares with hardware.
+
+A node $n$ can be an internal node or a leaf. It has a size $s(n)$ in sectors and a probability $P(n) = \Pr[n \text{ is visited}]$. Visiting a node reads all of it, so $P(x) = P(n)$ for every sector $x$ of $n$. We start from one fixed binary BVH $B$, collapse it into a 4-wide tree $T$, and pick a threshold $\tau > 0$. The cost of $T$ is
+\begin{multline}
+E_{\text{mem}}(T, \tau) = \sum_{n \in T} s(n)\,\min\!\big(P(n),\, \tau\big)\\
+= \sum_{P(n) < \tau} P(n)\,s(n) + \tau \sum_{P(n) \ge \tau} s(n).
+\end{multline}
+
+\subsection*{Theorem T1 (4-Wide Internal Node Count and Footprint)}
+
+\textbf{Statement.} Let $T$ be a 4-wide tree with $n_{\ell} \ge 1$ leaves and internal nodes $\mathcal{I}(T)$, where node $i$ has $k_i \in \{1,2,3,4\}$ children. Then
+\[
+n_{\ell} - 1 = \sum_{i \in \mathcal{I}(T)} (k_i - 1),
+\qquad
+|\mathcal{I}(T)| \ge \left\lceil \frac{n_{\ell} - 1}{3} \right\rceil,
+\]
+and the bound is met with equality if and only if $\sum_{i \in \mathcal{I}(T)} (4 - k_i) \le 2$. In the stock \texttt{Node4} format, where an internal node takes 128~B (4 sectors), a tree with $h_k$ internal nodes of $k$ children and $S_{\text{tri}}$ leaf sectors over $N_{\text{tri}}$ triangles uses
+\[
+\frac{128(h_1 + h_2 + h_3 + h_4) + 32\,S_{\text{tri}}}{N_{\text{tri}}}
+\]
+bytes per triangle.
+
+\textbf{Proof.} We count the edges of $T$ in two ways. First, every node except the root has one edge coming in, so there are $|\mathcal{I}(T)| + n_{\ell} - 1$ edges. Second, node $i$ has $k_i$ edges going out, so there are $\sum_{i} k_i$ edges. These two counts are equal, which gives the first formula. Each $k_i - 1$ is at most 3, so $3\,|\mathcal{I}(T)| \ge n_{\ell} - 1$. Dividing by 3 and rounding up gives the bound, because the number of nodes is a whole number.
+
+To see when the bound is met exactly, look at the difference
+\begin{multline*}
+3\,|\mathcal{I}(T)| - (n_{\ell} - 1)\\ = \sum_{i \in \mathcal{I}(T)} \big(3 - (k_i - 1)\big) = \sum_{i \in \mathcal{I}(T)} (4 - k_i),
+\end{multline*}
+This is the number of empty child slots in the whole tree. If it is 0, 1 or 2, rounding up hides it, and the tree has the fewest nodes possible. If it is 3 or more, the tree has at least one extra node. The empty slots can be in different nodes. For example, take two internal nodes with three children each. Then $n_{\ell} = 5$, there are 2 empty slots, and $|\mathcal{I}(T)| = 2 = \lceil 4/3 \rceil$.
+
+For the size in bytes, we add 128~B for each internal node and 32~B for each leaf sector. This is only for the stock format. A \texttt{CompactNode4} node takes 64~B instead. \hfill $\square$
+
+\subsection*{Lemma T1b (Footprint Dominance at Equal $E_{\text{mem}}$)}
+
+\textbf{Statement.} Let $S(T) = \sum_{n \in T} s(n)$ be the total number of sectors in $T$. Let $T_{\text{mem}}$ be the tree with the lowest $E_{\text{mem}}(T, \tau)$ and, among ties, the lowest $S(T)$. If $E_{\text{mem}}(T_{\text{mem}}, \tau) = E_{\text{mem}}(T_{\text{SAH}}, \tau)$, then $S(T_{\text{mem}}) \le S(T_{\text{SAH}})$.
+
+\textbf{Proof.} We compare trees by the pair $(E_{\text{mem}}, S)$: cost first, then size. Both numbers are sums over nodes, so the pairs of two separate subtrees can be added. Adding the same pair to both sides does not change which side is smaller:
+\[
+(a_1, b_1) \le_{\mathrm{lex}} (a_2, b_2) \,\Longrightarrow\, (a_1 + c,\, b_1 + d) \le_{\mathrm{lex}} (a_2 + c,\, b_2 + d).
+\]
+So replacing a subtree with a better one never makes the whole tree worse. This means the method in T6 also works on pairs. The SAH tree is one of the trees it considers, so it cannot return a tree with the same cost and more sectors. \hfill $\square$
+
+In the code, \texttt{isBetter} in \texttt{collapse.cpp} does this comparison. It treats two costs as equal if they match to a relative tolerance of $10^{-12}$. Then it compares sectors, and then tree height.
+
+\subsection*{Remark T2 (Cauchy--Crofton Surface Area Probability)}
+
+Take a box $B$ inside a box $A$, and random lines that come evenly from all directions. The share of lines that hit a convex shape is proportional to its surface area \citep{santalo2004}, so
+\[
+\Pr[\text{line hits } B \mid \text{line hits } A] = \frac{\text{SA}(B)}{\text{SA}(A)},
+\]
+Any constant in front cancels, because we only use the ratio. \citet{macdonald1990} use this idea for ray tracing, and it gives our default $P(n) = \text{SA}(n)/\text{SA}(\text{root})$. Real rays are not random lines. Bounce rays start inside the scene, and camera rays all start at one point. This is why we can also measure $P(n)$ from a low-resolution trace.
+
+\subsection*{Lemma T3 (Parent--Child Visit Monotonicity)}
+
+\textbf{Statement.} If $c$ is a child of $p$, then $P(c) \le P(p)$, for both surface-area and trace-measured probabilities.
+
+\textbf{Proof.} A ray can only reach $c$ by going through $p$. So every ray that visits $c$ also visits $p$, which means $\{c \in V\} \subseteq \{p \in V\}$ and $P(c) \le P(p)$. This works for any kind of rays, so it covers measured probabilities. For surface-area probabilities, the box of $c$ is inside the box of $p$, so any line that hits $c$ also hits $p$. \hfill $\square$
+
+\subsection*{Theorem T4' (Optimality of Static Top-$C$ Policy $A_0$ Under Independent Rays)}
+
+A \emph{demand-fetch} policy loads a sector only when a ray needs it and it is not in the cache. It never loads anything early, so prefetching is not allowed. The policy $A_0$ keeps the $C$ sectors with the largest $P(x)$ in the cache and never caches anything else.
+
+\textbf{Statement.} In the independent-ray model with a cache of $C$ sectors, no demand-fetch policy has more expected hits per ray than $A_0$ once its sectors are loaded. Suppose we break ties by picking parents before children and keeping the sectors of a node together. Then the sectors $A_0$ keeps form a connected subtree that contains the root, and at most one node is only partly included.
+
+\textbf{Proof.} Take any demand-fetch policy. Let $K$ be the set of sectors in the cache just before ray $r$ starts, so $|K| \le C$. $K$ depends only on earlier rays, so it is independent of the set $V$ that ray $r$ visits. If ray $r$ misses a sector and loads it, the ray never reads that sector again, so loading it gives this ray no hits. Removing a sector during the ray can only lose hits. So ray $r$ can only hit sectors that were already in $K$:
+\begin{multline*}
+\mathbb{E}[\text{hits on ray } r \mid K] \le \mathbb{E}[|V \cap K| \mid K]\\ = \sum_{x \in K} P(x) \le \sum_{x \in K^*} P(x),
+\end{multline*}
+where $K^*$ is the set of $C$ sectors with the largest $P(x)$. This is true for every possible $K$, so it is also true on average. $A_0$ reaches this limit on every ray once $K^*$ is loaded. Our simulator \texttt{lru\_sim.py} also counts these sectors as loaded from the start.
+
+Now we show that $K^*$ is a subtree. Suppose it contains a sector of node $c$, and let $p$ be the parent of $c$. By Lemma~T3, $P(p) \ge P(c)$, so with our tie-breaking rule all sectors of $p$ were picked before $c$. So every node in $K^*$ has its parent in $K^*$ too. Only the last node picked can be cut off when the cache fills up. \hfill $\square$
+
+\subsection*{Lemma T5 (Sector Collapse Condition)}
+
+\textbf{Statement.} Let binary nodes take $s_2$ sectors and 4-wide nodes take $s_4$. Merging an internal node $p$ and its two internal children $c_1, c_2$ into one 4-wide node lowers the expected number of sectors fetched if and only if
+\[
+s_4\,P(p) < s_2\,\big(P(p) + P(c_1) + P(c_2)\big).
+\]
+With our node sizes ($s_2 = 2$, $s_4 = 4$) and surface-area probabilities, the condition is $\text{SA}(c_1) + \text{SA}(c_2) > \text{SA}(p)$.
+
+\textbf{Proof.} Before merging, the three binary nodes cost $s_2\big(P(p) + P(c_1) + P(c_2)\big)$ expected sectors. After merging, there is one node, read whenever $p$ is visited, so it costs $s_4 P(p)$. The rest of the tree stays the same, so merging helps exactly when the second cost is lower. Putting in our sizes and multiplying by $\text{SA}(\text{root})$ gives $4\,\text{SA}(p) < 2\big(\text{SA}(p) + \text{SA}(c_1) + \text{SA}(c_2)\big)$, which simplifies to $\text{SA}(c_1) + \text{SA}(c_2) > \text{SA}(p)$. \hfill $\square$
+
+Merging does not always help. It fails when the children are much smaller than the parent. A simple case where it helps is a cube cut in half: the two halves together have $4/3$ of the cube's surface area.
+
+\subsection*{Theorem T6 (Exact Optimality of the Memory-Aware 4-Wide Collapse DP)}
+
+\textbf{Statement.} Let $B$ be a binary BVH, let $\tau > 0$, and let $L_{\max}$ be the most triangles allowed in a merged leaf. Assume that $P$ is fixed for each binary node. This means a 4-wide node or leaf made at binary node $u$ always uses the same $P(u)$, whichever tree we build. Let $\mathcal{T}(B)$ be all valid 4-wide collapses of $B$. Let $\mathcal{T}_{21}(B)$ be the ones with at most 21 internal levels, which is the limit of our traversal stack (\texttt{kMaxWide4Depth}). Our dynamic program (DP) returns a tree $T^*$ with
+\begin{multline*}
+E_{\text{mem}}(T^*, \tau) =
+\\ \begin{cases}
+\displaystyle\min_{T \in \mathcal{T}(B)} E_{\text{mem}}(T, \tau) & \begin{array}{@{}l@{}}\text{if the unconstrained}\\\text{DP tree has}\\ \le 21 \text{ levels,}\end{array}\\[6pt]
+\displaystyle\min_{T \in \mathcal{T}_{21}(B)} E_{\text{mem}}(T, \tau) & \text{otherwise.}
+\end{cases}
+\end{multline*}
+
+$P$ is fixed when it comes from surface area, because $\text{SA}(u)/\text{SA}(\text{root})$ depends only on the box of $u$. It is also fixed when we measure it once on the binary tree and reuse those numbers. The real visit rates in the new tree can be a little different, because closest-hit rays may visit children in a different order and skip different nodes. The theorem is about the numbers we put in, not those real rates.
+
+\textbf{Proof.} The idea is to solve small subtrees first and then combine their answers. Let $\ell(u)$ be the cost of turning node $u$ into one leaf. It is $\ell(u) = s_{\text{leaf}}(u)\min(P(u), \tau)$ if $u$ is a binary leaf or has at most $L_{\max}$ triangles, and $\ell(u) = \infty$ if this is not allowed. Let $F(u, k)$ be the lowest cost for the subtree at $u$ when it can use at most $k$ child slots of the 4-wide node above it. If $u$ is a binary leaf, $F(u, k) = \ell(u)$ for $k = 1, \dots, 4$. Otherwise $u$ has children $u_{\text{left}}$ and $u_{\text{right}}$, and
+\begin{align}
+G(u, k) &= \min_{1 \le j \le k-1} \big[ F(u_{\text{left}}, j) + F(u_{\text{right}}, k - j) \big], \notag\\ &\qquad k = 2, 3, 4, \\
+F(u, 1) &= \min\big\{ \ell(u),\; s_4 \min(P(u), \tau) + G(u, 4) \big\}, \\
+F(u, k) &= \min\big\{ F(u, k-1),\; G(u, k) \big\}, \notag\\ &\qquad k = 2, 3, 4.
+\end{align}
+$G(u, k)$ is the best way to share $k$ slots between the two children. With one slot, $u$ becomes a leaf or a new 4-wide node. With more slots, we either leave one empty or split $u$ into its two children.
+
+We prove that $F(u, k)$ is the lowest possible cost by induction on the height of $u$. A binary leaf has only one option, so it is correct. For any other node, the formulas above try every option. Once we pick an option, the cost is a fixed part for $u$ (zero if we split it) plus the cost of the left side plus the cost of the right side. The two sides share no nodes. Because $P$ is fixed, a choice on one side does not change the cost of the other. So we can find the best answer for each side separately, and by induction $F$ already has those answers.
+
+Our file format always has a 4-wide node at the root, even if there is only one leaf. So the lowest cost for the whole tree is
+\begin{multline*}
+\min_{T} E_{\text{mem}}(T, \tau) = s_4 \min(P(\text{root}), \tau)\\ + \min\{ \ell(\text{root}),\, G(\text{root}, 4) \},
+\end{multline*}
+where we leave out $G(\text{root}, 4)$ if the root is a binary leaf. Following the choices back down gives $T^*$. If $T^*$ has more than 21 levels, the DP runs again and also keeps track of how many levels are left. The same proof then works for $\mathcal{T}_{21}(B)$. \hfill $\square$
+
+\textbf{Corollary.} Let $T_{\text{SAH}}$ and $T_{\text{MSAH}}$ be collapses of the same $B$ with the same $L_{\max}$ and the same depth limit. Then
+\begin{multline*}
+E_{\text{mem}}(T^*, \tau) \le E_{\text{mem}}(T_{\text{SAH}}, \tau)
+\quad\text{and}\\
+E_{\text{mem}}(T^*, \tau) \le E_{\text{mem}}(T_{\text{MSAH}}, \tau).
+\end{multline*}
+This follows directly, because both trees are among the ones the DP chooses from. We also tested the code: \texttt{testReferenceCollapseEnumeration} compares the DP with every possible collapse of a four-leaf tree, for $\tau = 0.09$, $0.3$ and $1.0$ and leaf limits of 1, 2 and 4.
+
+\subsection*{Remark T6b (Everett's Generalized Lagrange Multiplier Theorem)}
+
+We can think of $\tau$ as the rent for one sector of cache space. For a tree $T$ and a set of cached nodes $X \subseteq T$,
+\begin{equation}
+E_{\text{mem}}(T, \tau) = \min_{X \subseteq T} \Big[ \sum_{n \in T \setminus X} P(n)\,s(n) + \tau \sum_{n \in X} s(n) \Big].
+\end{equation}
+Caching one sector of $n$ costs $\tau$ and saves $P(n)$ expected fetches. So the best choice is to cache the nodes with $P(n) \ge \tau$, which is $X = \{ n \in T : P(n) \ge \tau \}$. Now let $(T^*, X^*)$ be the tree and cached set with the lowest total. Everett's main theorem \citep[p.~401]{everett1963} says that this pair also has the fewest expected misses, $\sum_{n \in T \setminus X} P(n)\,s(n)$, among all pairs that use no more cache space than it does:
+\[
+\sum_{n \in X} s(n) \le C(\tau) := \sum_{n \in X^*} s(n).
+\]
+So choosing a rent $\tau$ gives the best tree for one cache size, $C(\tau)$. This is only for collapses of the same binary tree, and it caches whole nodes, not single sectors. If no $\tau$ we try gives a certain cache size, we do not claim anything about that size.
+
+\subsection*{Remark T7 (Sleator--Tarjan LRU Upper Bound)}
+
+Let $\sigma$ be a list of sector accesses. Let $F_{\text{LRU}}(\sigma; k)$ be the misses of an LRU cache with $k$ sectors. Let $F_{\text{MIN}}(\sigma; h)$ be the misses of Belady's MIN with $h \le k$ sectors. MIN knows all future accesses, so it is the best possible paging policy. Both caches are fully associative. \citet[Theorem~6]{sleator1985} show that
+\begin{equation}
+F_{\text{LRU}}(\sigma; k) \le \frac{k}{k - h + 1}\,F_{\text{MIN}}(\sigma; h) + h .
+\end{equation}
+
+We want to compare LRU with $A_0$, but we cannot just replace MIN with $A_0$. MIN has to load every sector it reads. $A_0$ does not: it can read a sector without putting it in the cache. Because of this, $A_0$ can sometimes do better than MIN. For example, take a cache with one slot and the accesses $abab\cdots$, with even length $n$. MIN misses all $n$ times. If $A_0$ keeps $a$, it misses only the $b$'s, which is $n/2$ times.
+
+To fix this, we build a policy that follows the same rules as MIN. For $h \ge 1$, it uses $h-1$ slots for the most-visited sectors and one slot for everything else. The other sectors miss at most $F_{A_0}(\sigma; h-1)$ times. Loading the $h-1$ kept sectors for the first time adds at most $h-1$ misses, which $F_{A_0}$ does not count. MIN is at least as good as any policy that follows its rules \citep{belady1966}, so
+\begin{equation}
+F_{\text{MIN}}(\sigma; h) \le F_{A_0}(\sigma; h-1) + (h-1),
+\end{equation}
+Putting this into the first bound gives
+\begin{equation}
+F_{\text{LRU}}(\sigma; k) \le \frac{k}{k-h+1}\big( F_{A_0}(\sigma; h-1) + h - 1 \big) + h .
+\end{equation}
+For $k = C \ge 2$ and $h = \lfloor C/2 \rfloor$, the fraction $C/(C - h + 1)$ is less than 2. So, apart from the added terms, LRU has less than twice the misses of $A_0$ with about half the space. This is true for our simulator (\texttt{tools/lru\_sim.py}), where any sector can go in any slot. It does not apply directly to a GPU's L2 cache, which is set-associative and uses a replacement policy that is not public.
+
+\subsection*{Theorem T8 (Strict Gap Over SAH and MSAH on One Scene)}
+
+\textbf{Statement.} There exist a scene, a binary BVH $B$ of it, and a $\tau > 0$ such that
+\begin{multline*}
+E_{\text{mem}}(T^*, \tau) < E_{\text{mem}}(T_{\text{MSAH}}, \tau)
+\quad\text{and}\\
+E_{\text{mem}}(T^*, \tau) < E_{\text{mem}}(T_{\text{SAH}}, \tau).
+\end{multline*}
+
+\textbf{Proof.} We only need one example, so we build one and compute the costs. The scene comes from \texttt{makeT8Scene(16, 20, 42)}. It has 16 copies of a small group of objects, spread out on a $4 \times 4$ grid. Each group has seven blobs of 20 triangles: two pairs of larger blobs with a big gap between the pairs, and three small blobs close together. We use surface-area $P$, $\tau = 0.0025$ and $L_{\max} = 8$. The test \texttt{testT8StrictGap} builds all three trees and checks the result.
+
+\begin{center}
+\small
+\begin{adjustbox}{max width=\linewidth}\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Collapse & Cached sectors & $\tau \sum_{P \ge \tau} s(n)$ & $\sum_{P < \tau} P(n)\,s(n)$ & $E_{\text{mem}}$ & Ratio to \texttt{mem4} \\
+\midrule
+\texttt{sah4}  & 84 & 0.2100 & 0.1100 & 0.3200 & $1.14\times$ \\
+\texttt{msah4} & 84 & 0.2100 & 0.1041 & 0.3141 & $1.12\times$ \\
+\texttt{mem4}  & 68 & 0.1700 & 0.1109 & 0.2809 & $1.00\times$ \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{center}
+
+The $E_{\text{mem}}$ column shows that \texttt{mem4} has the lowest cost. \hfill $\square$
+
+Why is \texttt{mem4} better here? MSAH charges every node $P(n)\,s(n)$, so nodes near the root look expensive because many rays visit them. $E_{\text{mem}}$ charges a cached node only $\tau\,s(n)$, no matter how many rays visit it. So for cached nodes, the only thing that matters is using fewer sectors. In this scene one whole group has $P \approx 0.002$, which is below $\tau$, so single groups are not cached. The cached nodes are bigger boxes that cover several groups. \texttt{mem4} uses 17 cached nodes and \texttt{msah4} uses 21. Using four fewer nodes saves $16\tau = 0.0400$, and the extra DRAM fetches cost only $0.0068$.

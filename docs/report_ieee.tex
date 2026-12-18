@@ -238,7 +238,7 @@ GPU & Scene & DRAM (B/ray) & Time (ms) & L2 Hit & Stall \\
 \end{table*}
 \begin{figure*}[!b]
 \centering
-\includegraphics[width=0.86\linewidth]{plots/plot3_turing_ablation.png}
+\includegraphics[width=0.86\linewidth]{plots/fig4_turing_ablation_ieee.pdf}
 \caption{Turing (\texttt{sm\_75}) incremental flag ablation isolating \texttt{--sibling-direct-child-order}.}
 \label{fig:ablation}
 \end{figure*}
@@ -299,7 +299,7 @@ Treelet prefetching uses a visit to the root of a small subtree to start fetchin
 
 \section{Reproducing the Experiments}
 \subsection{Inputs and build}
-The code, CSV files, and geometry inputs are available at \url{https://github.com/eugenelacatis/cache-aware-bvh}. Use revision \texttt{f0555c0} for the scripts and archives below. From the repository root, use Git LFS to fetch the OBJ files and verify their checksums. The build requires CMake 3.24 or later and CUDA. The analysis scripts use Python 3, NumPy, and Matplotlib.
+The code, CSV files, and geometry inputs are available at \url{https://github.com/eugenelacatis/cache-aware-bvh}. Use revision \texttt{f0555c0} for the benchmark runners and archived data. The IEEE report branch adds the Figure~\ref{fig:ablation} plot command. From the repository root, use Git LFS to fetch the OBJ files and verify their checksums. The build requires CMake 3.24 or later and CUDA. The analysis scripts use Python 3.11 or later, NumPy, and Matplotlib.
 
 \begin{verbatim}
 git lfs install --local
@@ -329,14 +329,28 @@ Track~2 uses seed 104789 for timing and 104790 for 32,768 verification rays. The
 \subsection{Checking archived results}
 Under \path{docs/data/}, the \path{rtx2070s_v2} and \path{rtx5070_v2} directories contain the matched Track~1 data. Select bounce rays, closest hits, and MSAH4 in the timing and counter files. For Track~2, use the 2070~Super method files and repeats, plus \path{rtx5070/} and \path{rtx5070-bistro/}. The separate Turing test is in \path{rtx2070s_wsl/turing_ablation.csv}.
 
-The following commands rebuild the main comparison plots from the archives in a clean checkout, run the size sweep on the 5070, and check the image pairs.
+Rebuild the comparison plots in a clean checkout of \texttt{ieee-report-version}. The third command reads the archived Turing CSV directly.
 
 \begin{verbatim}
 python3 tools/plot_deck.py --track1
 python3 tools/plot_deck.py --track2
+python3 tools/plot_deck.py --ieee-ablation
+\end{verbatim}
+
+Rerun the 5070 size sweep and check the rendered image pairs with the following commands.
+
+\begin{verbatim}
 ./scripts/run_5070_study.sh
 python3 tools/analyze_5070_study.py
 ./scripts/render_visual_comparison.sh build
+\end{verbatim}
+
+To reproduce the CPU/GPU triangle-ID check, run the command below with the RTX~5070 Release build (architecture~120). The runner uses \verb|--verify-ids| on 172,800 camera rays and 32,768 bounce rays per scene. In each scene's \path{timings.csv}, check the \texttt{ties}, \texttt{near\_ties}, and \texttt{mismatches} columns against the archived results in \path{docs/data/compression16/}.
+
+\begin{verbatim}
+python3 scripts/study_compression.py \
+  --build build --repeats 1 \
+  --output results/ieee-id-check
 \end{verbatim}
 
 To check the cache model, use \texttt{tracedump} on a Track~1 tree and its bounce rays in closest-hit mode. Pass the tree and resulting trace to \path{tools/lru_sim.py} with the default 4 and 48~MiB capacities. The archived output is in \path{docs/data/model_checks/}.

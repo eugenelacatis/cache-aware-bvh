@@ -4,6 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Can Software Beat the GPU Market? — Cache-Aware 4-Wide BVH</title>
+  <meta name="description" content="Compact BVH nodes and shared-vertex leaves cut ray-tracing DRAM reads per ray by 40% to 48% on an RTX 2070 Super, with identical pixels. Measured with Nsight Compute against an RTX 5070." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://cache-aware-bvh.vercel.app/" />
+  <meta property="og:title" content="Can Software Beat the GPU Market?" />
+  <meta property="og:description" content="Compact BVH nodes and shared-vertex leaves cut ray-tracing DRAM reads per ray by 40% to 48% on an RTX 2070 Super, with identical pixels." />
+  <meta property="og:image" content="https://cache-aware-bvh.vercel.app/public/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Sponza heatmap of tree bytes requested per pixel: the original BVH on the left, the compact BVH on the right" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,17 +23,19 @@
 <body id="top">
   <nav class="floating-dock" aria-label="Page sections">
     <a class="dock-link active" href="#overview" data-dock="overview">Overview</a>
+    <a class="dock-link" href="#method" data-dock="method">Method</a>
     <a class="dock-link" href="#figure-1" data-dock="figure-1">Traversal</a>
     <a class="dock-link" href="#figure-2" data-dock="figure-2">DRAM</a>
-    <a class="dock-link" href="#figure-3" data-dock="figure-3">Fidelity</a>
-    <a class="dock-cta" href="https://github.com/eugenelacatis/cache-aware-bvh" target="_blank" rel="noreferrer">GitHub &#8599;</a>
+    <a class="dock-link" href="#figure-3" data-dock="figure-3">Images</a>
+    <a class="dock-cta" href="https://github.com/eugenelacatis/cache-aware-bvh/blob/main/docs/report.pdf" target="_blank" rel="noreferrer">Paper &#8599;</a>
   </nav>
 
   <section class="hero" id="overview">
     <div class="container hero-inner">
       <h1 class="hero-title">Can software beat<br />the GPU market?</h1>
+      <p class="hero-subtitle">Cutting ray-tracing DRAM accesses to make older GPUs last longer</p>
       <p class="hero-lead">
-        Across four ray-tracing workloads, our compact BVH reduced DRAM traffic by 40% to 48% on the RTX 2070 Super. The RTX 5070 still read fewer bytes per ray with the original BVH in all four tests.
+        Older GPUs have L2 caches smaller than a medium scene's BVH, the tree each ray walks. We repacked the BVH into 43% to 46% less memory, and it renders identical pixels. On an RTX 2070 Super, DRAM reads per ray fell by 40% to 48% across four scenes. An RTX 5070, with twelve times the L2, still reads less with the original tree.
       </p>
 
       <div class="author-row" aria-label="Authors">
@@ -31,12 +43,20 @@
         <span>Harsha Krishnaswamy</span>
         <span>Diego Mateos</span>
       </div>
+      <p class="affiliation">San José State University, CMPE 214 GPU Architecture, December 2026</p>
+
+      <div class="paper-links" aria-label="Paper, code and data">
+        <a href="https://github.com/eugenelacatis/cache-aware-bvh/blob/main/docs/report.pdf" target="_blank" rel="noreferrer">Paper (PDF) &#8599;</a>
+        <a href="https://github.com/eugenelacatis/cache-aware-bvh" target="_blank" rel="noreferrer">Code &#8599;</a>
+        <a href="https://github.com/eugenelacatis/cache-aware-bvh/tree/main/docs/data" target="_blank" rel="noreferrer">Data &#8599;</a>
+        <a href="#cite">BibTeX</a>
+      </div>
 
       <div class="metric-strip" aria-label="Benchmark results">
         <div class="metric-cell">
-          <div class="metric-label">DRAM traffic on Sponza</div>
-          <div class="metric-value accent">−47.8%</div>
-          <div class="metric-note">From 882.6 to 461.1 bytes per ray on the RTX 2070 Super</div>
+          <div class="metric-label">Less DRAM traffic per ray</div>
+          <div class="metric-value accent">40–48%</div>
+          <div class="metric-note">Dragon, Sponza, tiled Sponza and Bistro on the RTX 2070 Super, compact BVH against the original</div>
         </div>
         <div class="metric-cell">
           <div class="metric-label">Pixel differences</div>
@@ -44,15 +64,85 @@
           <div class="metric-note">Three image pairs, each at 1920 × 1080</div>
         </div>
         <div class="metric-cell">
-          <div class="metric-label">Traversal time on Dragon</div>
-          <div class="metric-value">−12.5%</div>
-          <div class="metric-note">Median change over five paired runs on the RTX 2070 Super</div>
+          <div class="metric-label">Less traversal time</div>
+          <div class="metric-value">7.5–12.5%</div>
+          <div class="metric-note">Same four scenes, median of five paired runs on the RTX 2070 Super</div>
         </div>
       </div>
     </div>
   </section>
 
   <main>
+    <!-- METHOD: NODE LAYOUT -->
+    <section class="chapter" id="method">
+      <div class="container">
+        <div class="chapter-rule" aria-hidden="true"></div>
+        <div class="chapter-head">
+          <div class="chapter-title-block">
+            <span class="figure-label">Method</span>
+            <h2>Half-size nodes, shared vertices</h2>
+            <p class="chapter-lead">
+              A bounding volume hierarchy (BVH) sorts triangles into a tree of nested boxes, and each ray walks the tree to find its nearest hit. We kept the tree's shape and changed how it is stored, so each node fits in two 32-byte memory sectors instead of four.
+            </p>
+          </div>
+        </div>
+
+        <figure class="plate-frame layout-figure">
+          <div class="layout-diagram" role="img" aria-label="Byte layout of one 4-wide node. The original node is 128 bytes: 96 bytes of child boxes, 16 bytes of child indices and 16 bytes of access probabilities. The compact node is 64 bytes: a 12-byte grid origin, a 12-byte grid step, 16 bytes of child indices, and 12 bytes each of low and high box corners.">
+            <div class="layout-row">
+              <div class="layout-name"><strong>Original node</strong><span>128 bytes, 4 sectors</span></div>
+              <div class="layout-bar">
+                <span class="layout-field box" style="--bytes: 96"><span>Child boxes, 4 × 6 floats</span><em>96 B</em></span>
+                <span class="layout-field" style="--bytes: 16"><span>Indices</span><em>16 B</em></span>
+                <span class="layout-field weight" style="--bytes: 16"><span>P</span><em>16 B</em></span>
+              </div>
+            </div>
+            <div class="layout-row">
+              <div class="layout-name"><strong>Compact node</strong><span>64 bytes, 2 sectors</span></div>
+              <div class="layout-bar">
+                <span class="layout-field box" style="--bytes: 12"><span>Origin</span><em>12 B</em></span>
+                <span class="layout-field box" style="--bytes: 12"><span>Step</span><em>12 B</em></span>
+                <span class="layout-field" style="--bytes: 16"><span>Indices</span><em>16 B</em></span>
+                <span class="layout-field box" style="--bytes: 12"><span>Low</span><em>12 B</em></span>
+                <span class="layout-field box" style="--bytes: 12"><span>High</span><em>12 B</em></span>
+              </div>
+            </div>
+            <div class="layout-row layout-ruler" aria-hidden="true">
+              <div></div>
+              <div class="sector-ticks"><span>0</span><span>32</span><span>64</span><span>96</span><span>128 bytes</span></div>
+            </div>
+          </div>
+          <figcaption class="plate-caption">
+            <strong>Node layout.</strong> Orange fields hold the four child boxes: 96 bytes of floats in the original node, and 48 bytes in the compact one, which stores a grid origin and step as floats plus 8-bit low and high corners. P is the per-child access probability that the cache-aware builder uses, and traversal never reads it.
+          </figcaption>
+        </figure>
+
+        <div class="method-notes">
+          <div>
+            <h3>Conservative boxes</h3>
+            <p>The compact node stores each child box as 8-bit corners on a grid set by the node's origin and step. Low corners round down and high corners round up, so a quantized box always contains the true one. A ray may test a few extra boxes, but it never misses a triangle.</p>
+            <h3>Shared vertices</h3>
+            <p>Triangles keep full 32-bit coordinates. Up to four sibling leaves share one list of vertices, and each triangle corner is a 6-bit index into that list.</p>
+          </div>
+          <div>
+            <h3>Layouts in Figure 2</h3>
+            <dl class="layout-key">
+              <dt>Compact + Grouped</dt>
+              <dd>Compact nodes, with each leaf's triangles stored together at full size.</dd>
+              <dt>Sibling Prepared</dt>
+              <dd>Compact nodes and shared-vertex leaves. The headline numbers and Figure 3 use this layout.</dd>
+              <dt>Sibling Direct</dt>
+              <dd>The same data in direct child order. Against Sibling Prepared on Dragon and Sponza, it took about 22% more time on the RTX 2070 Super and 12% to 13% less on the RTX 5070.</dd>
+            </dl>
+          </div>
+        </div>
+
+        <p class="scope-note">
+          <strong>Scope.</strong> Our traversal is a CUDA kernel on the shader cores. RT cores walk a BVH that the driver builds, in a format applications cannot change, so these results cover ray tracing in compute kernels only.
+        </p>
+      </div>
+    </section>
+
     <!-- FIGURE 1: BVH TRAVERSAL PLAYBACK -->
     <section class="chapter" id="figure-1">
       <div class="container">
@@ -62,7 +152,7 @@
             <span class="figure-label">Figure 1</span>
             <h2>Ray traversal in a four-way BVH</h2>
             <p class="chapter-lead">
-              A bounding volume hierarchy (BVH) organizes triangles into a tree of nested boxes. At each branch, the renderer tests the ray against up to four boxes and skips any branches the ray misses.
+              At each node, the ray is tested against up to four child boxes and skips every branch it misses. The walk ends when no remaining branch can hold a nearer hit.
             </p>
           </div>
           <div class="chapter-controls">
@@ -78,10 +168,6 @@
           <div class="clip-stage">
             <video id="clip-video" class="clip-video hidden" playsinline loop muted preload="metadata"></video>
             <canvas id="bvh-canvas" class="bvh-canvas" aria-label="Illustration of a ray passing through a four-way BVH"></canvas>
-            <div class="stage-overlay-top" aria-hidden="true">
-              <span id="stage-scene-badge" class="stage-tag">Stanford Dragon</span>
-              <span id="stage-tri-badge" class="stage-tag muted">871K triangles</span>
-            </div>
             <button id="clip-play-btn" class="clip-toggle" type="button" aria-label="Play traversal">
               <svg width="42" height="42" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M9 6.5 18 12 9 17.5Z" />
@@ -89,7 +175,7 @@
             </button>
           </div>
           <figcaption class="plate-caption">
-            <strong>Figure 1.</strong> The traversal follows a ray to its nearest intersection. Our compact layout stores each internal node in 64 bytes, half the size of the original, and shares vertex coordinates across neighboring triangles.
+            <strong>Figure 1.</strong> One ray recorded in our viewer as it walks the original MSAH4 tree. Orange marks the node being visited, teal the child boxes the ray enters, and gray the ones it skips.
           </figcaption>
         </figure>
       </div>
@@ -139,7 +225,7 @@
           <div class="rank-panel">
             <div id="rank-list" class="rank-list" aria-live="polite"></div>
             <p class="plate-caption">
-              <strong>Figure 2.</strong> The first two bars compare the same uncompressed BVH on both GPUs. The remaining bars come from a separate compression study. Percentages are relative to the stock MSAH4 run on each GPU.
+              <strong>Figure 2.</strong> In the top panel, both GPUs traced the same original tree file with the same code revision and rays. The bottom panel comes from the compression study, which captured its own original-tree run on each GPU. Percentages compare each layout with that run.
             </p>
           </div>
         </div>
@@ -153,7 +239,7 @@
         <div class="chapter-head">
           <div class="chapter-title-block">
             <span class="figure-label">Figure 3</span>
-            <h2>Image fidelity after compression</h2>
+            <h2>Same pixels, about half the bytes</h2>
             <p class="chapter-lead">
               The original and compact BVHs produced identical images in all three test views. Drag the divider to compare memory requests per pixel, or select Render to inspect the images side by side.
             </p>
@@ -177,8 +263,8 @@
               <div id="slider-handle" class="slider-handle" role="slider" tabindex="0" aria-label="Comparison split position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
                 <span class="handle-knob" aria-hidden="true">&#8596;</span>
               </div>
-              <span class="corner-label corner-left">Stock MSAH4</span>
-              <span class="corner-label corner-right">Sibling Prepared</span>
+              <span class="corner-label corner-left">Original</span>
+              <span class="corner-label corner-right">Compact</span>
             </div>
             <div id="memory-legend" class="memory-legend hidden">
               <span>Bytes requested per pixel</span>
@@ -186,15 +272,11 @@
               <div id="legend-ticks" class="legend-ticks"><span>0 B</span><span>4,096 B</span><span>8,192 B or more</span></div>
             </div>
             <figcaption class="plate-caption">
-              <strong>Figure 3.</strong> The original layout appears on the left and the compact layout on the right. Brighter regions indicate more requests for 32-byte memory sectors. The heatmap includes requests served by the cache.
+              <strong>Figure 3.</strong> The original MSAH4 layout appears on the left and Sibling Prepared on the right. Brighter regions request more 32-byte memory sectors, counted before the cache. The saving varies from pixel to pixel. On Sponza, 98% of pixels request between 47% and 58% of the original's bytes.
             </figcaption>
           </figure>
 
           <aside class="proof-card" aria-label="Image comparison results">
-            <span class="proof-corner tl" aria-hidden="true"></span>
-            <span class="proof-corner tr" aria-hidden="true"></span>
-            <span class="proof-corner bl" aria-hidden="true"></span>
-            <span class="proof-corner br" aria-hidden="true"></span>
             <h3 class="proof-title">Validation results</h3>
             <div id="compare-ledger" class="compare-ledger"></div>
             <p class="ledger-note">
@@ -204,18 +286,116 @@
         </div>
       </div>
     </section>
+
+    <!-- WHERE IT APPLIES -->
+    <section class="chapter" id="context">
+      <div class="container">
+        <div class="chapter-rule" aria-hidden="true"></div>
+        <div class="chapter-head">
+          <div class="chapter-title-block">
+            <span class="figure-label">Context</span>
+            <h2>L2 capacity across GPU generations</h2>
+            <p class="chapter-lead">
+              Every GeForce generation from Fermi through Ampere has 6 MiB of L2 or less, too small to hold Sponza's 17 MiB tree. The Ada and Blackwell cards in the table have 24 to 96 MiB. We tested only the RTX 2070 Super and RTX 5070, so the table does not predict how much compaction would save on any other card.
+            </p>
+          </div>
+        </div>
+
+        <figure class="plate-frame">
+          <div class="table-scroll">
+            <table class="gen-table">
+              <thead>
+                <tr>
+                  <th scope="col">Generation</th>
+                  <th scope="col">Example GPUs</th>
+                  <th scope="col" class="num">L2 cache</th>
+                  <th scope="col" class="num">Sponza tree ÷ L2</th>
+                  <th scope="col" class="num">Dragon tree ÷ L2</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Fermi (500)</td><td>GTX 580</td><td class="num">0.75 MiB</td><td class="num"><span class="spill">22.7×</span></td><td class="num"><span class="spill">77.7×</span></td></tr>
+                <tr><td>Kepler (600, 700)</td><td>GTX 680, 780 Ti</td><td class="num">0.5, 1.5 MiB</td><td class="num"><span class="spill">34.0×</span>, <span class="spill">11.3×</span></td><td class="num"><span class="spill">116.6×</span>, <span class="spill">38.9×</span></td></tr>
+                <tr><td>Maxwell (900)</td><td>GTX 980 Ti</td><td class="num">3.0 MiB</td><td class="num"><span class="spill">5.7×</span></td><td class="num"><span class="spill">19.4×</span></td></tr>
+                <tr><td>Pascal (1000)</td><td>GTX 1080 Ti</td><td class="num">2.75 MiB</td><td class="num"><span class="spill">6.2×</span></td><td class="num"><span class="spill">21.2×</span></td></tr>
+                <tr class="tested"><td>Turing (1600, 2000)</td><td>GTX 1660, <strong>RTX 2070 Super</strong></td><td class="num">1.5, 4.0 MiB</td><td class="num"><span class="spill">11.3×</span>, <span class="spill">4.25×</span></td><td class="num"><span class="spill">38.9×</span>, <span class="spill">14.6×</span></td></tr>
+                <tr><td>Ampere (3000)</td><td>RTX 3060, 3080, 3090</td><td class="num">3, 5, 6 MiB</td><td class="num"><span class="spill">5.7×</span>, <span class="spill">3.4×</span>, <span class="spill">2.8×</span></td><td class="num"><span class="spill">19.4×</span>, <span class="spill">11.7×</span>, <span class="spill">9.7×</span></td></tr>
+                <tr><td>Ada (4000)</td><td>RTX 4060, 4070, 4090</td><td class="num">24, 36, 72 MiB</td><td class="num">0.71×, 0.47×, 0.24×</td><td class="num"><span class="spill">2.4×</span>, <span class="spill">1.6×</span>, 0.81×</td></tr>
+                <tr class="tested"><td>Blackwell (5000)</td><td><strong>RTX 5070</strong>, 5090</td><td class="num">48, 96 MiB</td><td class="num">0.35×, 0.18×</td><td class="num"><span class="spill">1.21×</span>, 0.61×</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <figcaption class="plate-caption">
+            <strong>L2 cache by generation.</strong> Each ratio divides our measured tree file (Sponza 17.0 MiB, Dragon 58.3 MiB) by the card's published L2 size. Orange ratios are above 1×, where the whole tree cannot fit in L2. A ratio measures capacity, not traffic: rays reuse the top of the tree, so at 4.25× the RTX 2070 Super's L2 still served 91.2% of sector requests on Sponza. Bold marks the two cards we tested.
+          </figcaption>
+        </figure>
+
+        <p class="scope-note">
+          <strong>Related work.</strong> Ylitie, Karras and Laine (HPG 2017) compress 8-wide BVH nodes to 80 bytes with 8-bit child boxes on a per-node grid, and our 4-wide compact node uses the same idea. Haydel et al. (2026) define the memory-based SAH (MSAH) that builds our original tree. We add Nsight measurements of what this compression saves on a 4 MiB L2 against a 48 MiB L2.
+        </p>
+      </div>
+    </section>
+
+    <!-- SETUP AND LIMITATIONS -->
+    <section class="chapter" id="setup">
+      <div class="container">
+        <div class="chapter-rule" aria-hidden="true"></div>
+        <div class="chapter-head">
+          <div class="chapter-title-block">
+            <span class="figure-label">Setup</span>
+            <h2>How we measured, and what we did not test</h2>
+          </div>
+        </div>
+
+        <div class="setup-grid">
+          <div>
+            <h3>Measurement</h3>
+            <div class="hardware-spec setup-spec">
+              <div class="spec-row"><span>RTX 2070 Super</span><strong>Turing, sm_75, 4 MiB L2. Ubuntu 24.04.3 under WSL2, driver 610.88, CUDA 13.3</strong></div>
+              <div class="spec-row"><span>RTX 5070</span><strong>Blackwell, sm_120, 48 MiB L2. Ubuntu 26.04.1, driver 620.73.04, CUDA 13.4</strong></div>
+              <div class="spec-row"><span>Traversal</span><strong>CUDA kernel on the shader cores. Each thread keeps its first 12 stack entries in shared memory and spills deeper ones to local memory</strong></div>
+              <div class="spec-row"><span>Rays</span><strong>1,000,000 closest-hit bounce rays per scene, with the same seed on both GPUs</strong></div>
+              <div class="spec-row"><span>Correctness</span><strong>Before timing, each layout traces 32,768 separate rays and must match a CPU reference tracer on every hit or miss, with hit distances within 10<sup>−4</sup> × max(1, t)</strong></div>
+              <div class="spec-row"><span>DRAM traffic</span><strong>Nsight Compute <code>dram__bytes_read.sum</code> per ray, warm L2, base clocks. The RTX 5070 names this counter <code>dram__bytes_op_read.sum</code></strong></div>
+              <div class="spec-row"><span>Timing</span><strong>Mean of 20 launches after 5 warmups. RTX 2070 Super times are medians of five runs</strong></div>
+            </div>
+          </div>
+          <div>
+            <h3>Limitations</h3>
+            <ul class="limits">
+              <li>The two GPUs ran different operating systems and drivers, WSL2 on one and native Linux on the other, so cross-GPU gaps mix architecture with software.</li>
+              <li>All traversal runs on the shader cores. We did not test RT cores.</li>
+              <li>On the RTX 5070, the compression study measured Dragon and Sponza in one run and Bistro in a later one. Each scene's five layouts share a run, so the percentages compare like with like, but RTX 5070 times come from one run each, not five.</li>
+              <li>Shared-vertex leaves can address at most 256 MiB of triangles, so the two largest tiled Dragon scenes ran only the original layout and Compact + Grouped.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="colophon">
     <div class="container">
       <div class="double-rule" aria-hidden="true"></div>
+      <div class="cite-block" id="cite">
+        <h2>Cite this work</h2>
+        <pre><code>@misc{lacatis2026software,
+  title  = {Can Software Beat the GPU Market? Cutting Ray-Tracing
+            DRAM Accesses to Make Older GPUs Last Longer},
+  author = {Lacatis, Eugene and Krishnaswamy, Harsha and Mateos, Diego},
+  year   = {2026},
+  month  = dec,
+  note   = {CMPE 214 course project, San Jos\'{e} State University},
+  url    = {https://cache-aware-bvh.vercel.app}
+}</code></pre>
+        <p class="credits">Scenes: Stanford Dragon (Stanford Computer Graphics Laboratory), Crytek Sponza (Frank Meinl, Crytek) and Amazon Lumberyard Bistro (Amazon Lumberyard). The Sponza and Bistro OBJ files come from Morgan McGuire's Computer Graphics Archive.</p>
+      </div>
       <div class="colophon-inner">
-        <p class="colophon-sub">CMPE 214 GPU Architecture, San José State University</p>
+        <p class="colophon-sub">CMPE 214 GPU Architecture, San José State University, December 2026</p>
         <div class="colophon-links">
           <a class="text-link" href="#overview">Back to top</a>
-          <a class="text-link" href="#figure-1">Traversal</a>
-          <a class="text-link" href="#figure-2">DRAM</a>
-          <a class="text-link" href="#figure-3">Fidelity</a>
+          <a class="text-link" href="#method">Method</a>
+          <a class="text-link" href="#setup">Setup</a>
           <a class="text-link" href="https://github.com/eugenelacatis/cache-aware-bvh" target="_blank" rel="noreferrer">GitHub &#8599;</a>
           <a class="btn-accent" href="https://github.com/eugenelacatis/cache-aware-bvh/blob/main/docs/report.pdf" target="_blank" rel="noreferrer">Read the report (PDF) &#8599;</a>
         </div>

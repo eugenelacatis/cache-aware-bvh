@@ -1,12 +1,9 @@
-% Appendix A: Formal Cache Model and Proofs (T1, T1b, T3, T4', T5, T6, T8 + Remarks T2, T6b, T7)
-% DRAFT wording for issue #29: the math is checked, but the prose still has to be rewritten by Diego.
-
 \section{Formal Cache Model and Proofs}
 \label{app:proofs}
 
 \subsection*{Formal Cache Model}
 
-A BVH stored in memory takes up $M$ sectors of 32~bytes, numbered $x \in \{1, \dots, M\}$. The cache holds $C = \lfloor \texttt{l2CacheSize} / 32 \rfloor$ of them. Rays run one at a time. Each ray visits a random set of sectors $V \subseteq \{1, \dots, M\}$ and reads each of them once. All rays follow the same distribution, and no ray depends on another. We call this the \emph{independent-ray model}. It is a simplification, because a real GPU runs many rays at once. Section~VIII of the main report covers how the model compares with hardware.
+A BVH stored in memory takes up $M$ sectors of 32~bytes, numbered $x \in \{1, \dots, M\}$. The cache holds $C = \lfloor \texttt{l2CacheSize} / 32 \rfloor$ of them. Rays run one at a time. Each ray visits a random set of sectors $V \subseteq \{1, \dots, M\}$ and reads each of them once. All rays follow the same distribution, and no ray depends on another. We call this the \emph{independent-ray model}. It is a simplification, because a real GPU runs many rays at once. Section~V of the main report covers how the model compares with hardware.
 
 A node $n$ can be an internal node or a leaf. It has a size $s(n)$ in sectors and a probability $P(n) = \Pr[n \text{ is visited}]$. Visiting a node reads all of it, so $P(x) = P(n)$ for every sector $x$ of $n$. We start from one fixed binary BVH $B$, collapse it into a 4-wide tree $T$, and pick a threshold $\tau > 0$. The cost of $T$ is
 \begin{multline}

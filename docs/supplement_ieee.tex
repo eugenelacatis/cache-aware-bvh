@@ -9,23 +9,49 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{placeins}
 \hypersetup{
-  pdftitle={Supplementary Proofs for Can Software Beat the GPU Market? Cutting Ray-Tracing DRAM Accesses to Make Older GPUs Last Longer},
+  pdftitle={Supplementary Material for Can Software Beat the GPU Market? Cutting Ray-Tracing DRAM Accesses to Make Older GPUs Last Longer},
   pdfauthor={Eugene Lacatis, Harsha Krishnaswamy, Diego Mateos}
 }
 
-\title{Supplementary Proofs for\\Can Software Beat the GPU Market?\\
+\title{Supplementary Material for\\Can Software Beat the GPU Market?\\
 Cutting Ray-Tracing DRAM Accesses to Make Older GPUs Last Longer}
 
 \author{\IEEEauthorblockN{Eugene Lacatis\qquad Harsha Krishnaswamy\qquad Diego Mateos}
-\IEEEauthorblockA{CMPE 214 --- GPU Architecture, San Jose State University, Fall 2026\\
-Project website: \url{https://cache-aware-bvh.vercel.app}\\
-December 2026 (Initial Report Draft)}}
+\IEEEauthorblockA{CMPE 214, GPU Architecture, San Jose State University, Fall 2026\\
+December 2026}}
 
 \begin{document}
 \maketitle
 \emergencystretch=2em
 
 \input{appendix_proofs_ieee}
+
+\section{Cache Simulation Checks}
+We replayed one million bounce rays for each tree with a least recently used (LRU) cache. All 32 runs passed the bound in Remark~T7. In the eight cases marked with a dagger, each accessed sector was fetched only once. These cases tell us little about replacement decisions because the cache never had to evict a sector.
+
+\begin{table}[!ht]
+\centering
+\caption{LRU misses as a percentage of the theoretical upper limit for one million bounce rays with 4~MiB and 48~MiB caches. All 32 checks pass. $^{\dagger}$The trace touches fewer distinct sectors than the cache holds, so every LRU miss is a cold miss.}
+\label{tab:lru-t7}
+\small
+\begin{adjustbox}{max width=\linewidth}\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{4~MiB} & \multicolumn{2}{c}{48~MiB} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Scene & \texttt{sah2} & \texttt{msah4} & \texttt{sah2} & \texttt{msah4} \\
+\midrule
+\texttt{t8\_small} & 8.6$^{\dagger}$ & 5.9$^{\dagger}$ & 0.7$^{\dagger}$ & 0.5$^{\dagger}$ \\
+\texttt{t8\_large} & 31.1 & 20.2 & 12.8$^{\dagger}$ & 8.9$^{\dagger}$ \\
+\texttt{sponza} & 46.9 & 45.2 & 27.8$^{\dagger}$ & 23.3$^{\dagger}$ \\
+\texttt{dragon} & 53.7 & 53.1 & 24.0 & 19.4 \\
+\texttt{sponza\_2x2x1} & 53.9 & 53.5 & 28.7 & 24.4 \\
+\texttt{bistro} & 54.6 & 54.3 & 37.5 & 35.5 \\
+\texttt{sponza\_large} & 55.9 & 55.7 & 48.1 & 47.0 \\
+\texttt{dragon\_2x2x2} & 56.3 & 56.1 & 51.5 & 50.6 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
 \bibliographystyle{IEEEtranN}
 \bibliography{appendix_refs}
 \end{document}

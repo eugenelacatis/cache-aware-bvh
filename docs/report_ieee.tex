@@ -7,7 +7,6 @@
 \usepackage{adjustbox}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[hidelinks]{hyperref}
-\usepackage{placeins}
 \hypersetup{
   pdftitle={Can Software Beat the GPU Market? Cutting Ray-Tracing DRAM Accesses to Make Older GPUs Last Longer},
   pdfauthor={Eugene Lacatis, Harsha Krishnaswamy, Diego Mateos}
@@ -28,7 +27,7 @@ December 2026 (Initial Report Draft)}}
 \begin{abstract}
 Upgrading a GPU has become expensive as third-party retail and secondary-market prices stay well above MSRP. At the same time, modern GPUs rely heavily on large L2 caches (24~MiB to 96~MiB on Ada Lovelace and Blackwell) to hide memory traffic during incoherent ray tracing. Older cards from Turing (4~MiB L2) through Ampere (3~MiB to 6~MiB L2) spill L2 on medium scenes and stall waiting on DRAM.
 
-We test how far software BVH changes alone can cut DRAM reads per ray on real hardware, comparing an RTX~2070~Super (Turing, \texttt{sm\_75}, 4~MiB L2) against an RTX~5070 (Blackwell, \texttt{sm\_120}, 48~MiB L2). We build a binary SAH tree, collapse it into 4-wide trees using standard SAH, MSAH-cost, and a cache-aware dynamic program (\texttt{mem4}) that we prove optimal inside an independent-ray cache model. We then measure compact node quantization (\texttt{CompactNode4}, 64~B) and lossless indexed vertex packing (\texttt{SiblingVertexTriangle}) on the same CUDA traversal kernel with Nsight Compute.
+We test how far software BVH changes alone can cut DRAM reads per ray on real hardware, comparing an RTX~2070~Super (Turing, \texttt{sm\_75}, 4~MiB L2) against an RTX~5070 (Blackwell, \texttt{sm\_120}, 48~MiB L2). We compare three ways to turn a binary tree into a 4-wide tree: standard SAH, memory-based SAH (MSAH), and our cache-aware method (\texttt{mem4}). We then measure compact node quantization (\texttt{CompactNode4}, 64~B) and lossless indexed vertex packing (\texttt{SiblingVertexTriangle}) on the same CUDA traversal kernel with Nsight Compute.
 
 On Crytek Sponza, the 17.0~MiB stock MSAH4 tree fits in the RTX~5070's 48~MiB L2. The RTX~5070 read 74.3~B/ray, compared with 882.7~B/ray on the RTX~2070~Super. On Bistro, the 181.4~MiB tree exceeds both caches and the traffic ratio narrows from $11.9\times$ to $4.6\times$. Compact 64-byte nodes and shared-vertex leaves cut DRAM traffic by 40\% to 48\% across four scenes on the 2070~Super and made traversal 7.5\% to 12.5\% faster, with zero pixel error, and our Turing flag ablation shows why cutting DRAM alone is not enough when register and decode pressure take over. On the RTX~5070, compact nodes saved kernel time at all 12 scene sizes we tested, including trees that fit in L2, and the direct child order that slowed Turing traversal by about 22\% on Dragon and Sponza made Blackwell traversal 12\% to 13\% faster on the same scenes.
 \end{abstract}
@@ -37,30 +36,24 @@ On Crytek Sponza, the 17.0~MiB stock MSAH4 tree fits in the RTX~5070's 48~MiB L2
 
 Incoherent secondary rays (diffuse bounces, ambient occlusion, path tracing) lose warp coherence after the first hit. Each thread in a warp walks a different branch of the bounding volume hierarchy (BVH), turning traversal into a stream of scattered 32-byte L2 sector fetches.
 
-Previous work addresses this problem in two ways. \citet{haydel2026} define a memory-based surface area heuristic (MSAH) that weights each node and leaf by its byte size and uses the dynamic program of \citet{ylitie2017} to collapse a binary BVH into a wide tree. Treelet and layout papers \citep{yoon2006,aila2010,chou2023,chou2025} reorder or prefetch nodes without changing tree topology. Our project adds a cache-residency term to the 4-wide collapse DP, proves its optimality inside a stated cache model, and measures both collapse and data-representation changes on real Turing and Blackwell GPUs with Nsight Compute.
+Previous work addresses this problem in two ways. \citet{haydel2026} define a memory-based surface area heuristic (MSAH) that weights each node and leaf by its byte size and uses the dynamic program of \citet{ylitie2017} to collapse a binary BVH into a wide tree. Treelet and layout papers \citep{yoon2006,aila2010,chou2023,chou2025} reorder or prefetch nodes without changing tree topology. We extend this approach by estimating which parts of the tree are likely to stay in the L2 cache. We then use Nsight Compute to measure two changes separately: how we group nodes into a tree and how we store those nodes and their triangles in memory.
 
-\section{Formal Cache Model and Theorems}
+\section{How the Cache Model Guides Tree Construction}
+\label{sec:model}
 
-% DRAFT wording for issue #29: rewrite by hand before submission.
-We use a simple model of the GPU's L2 cache. The cache holds $C = \lfloor \texttt{l2CacheSize} / 32 \rfloor$ sectors, and each sector is 32~bytes. Rays run one at a time. Each ray visits some set of sectors, reads each one at most once, and does not depend on the other rays. For each node $n$ we need two numbers: its size $s(n)$ in sectors, and the probability $P(n)$ that a ray visits it. Every sector $x$ of a node has the same probability as the node, so $P(x) = P(n)$. We get $P(n)$ either from surface area, $\text{SA}(n)/\text{SA}(\text{root})$, or by counting visits in a low-resolution trace.
+A ray starts at the root of the BVH and follows branches toward the triangles it might hit. Every ray visits the root, but only a few may reach a particular leaf. If the root stays in L2, thousands of rays can reuse it without fetching it from DRAM each time. Our tree builder, \texttt{mem4}, accounts for that reuse when deciding which nodes to combine.
 
-Our method builds the 4-wide tree $T$ with the lowest cost
-\begin{multline}
-E_{\text{mem}}(T, \tau) = \sum_{n \in T} s(n)\,\min\!\big(P(n),\, \tau\big)\\
-= \sum_{P(n) < \tau} P(n)\,s(n) \;+\; \tau \sum_{P(n) \ge \tau} s(n).
-\end{multline}
-The threshold $\tau > 0$ works like rent for one sector of cache space. A popular node, with $P(n) \ge \tau$, is worth keeping in the cache and pays $\tau$ per sector. An unpopular node stays in DRAM and pays $P(n)$ per sector, which is how often we expect to fetch it. If $\tau \ge 1$, no node pays less than $P(n)$, and the cost is MSAH counted in sectors.
+\subsection{Estimating the cost of a node}
 
-The best cache policy in this model is also simple. We call it $A_0$: keep the $C$ sectors with the largest $P$ in the cache and never replace them. Theorem~T4$'$ shows that no policy that loads sectors only when they are needed can beat $A_0$ once its sectors are loaded. A real cache does not know $P$ ahead of time, so we also look at LRU, which replaces the sector that was used least recently. Let $F_{\text{LRU}}(\sigma; C)$ and $F_{A_0}(\sigma; C)$ be the number of misses of each policy with $C$ sectors on a list of accesses $\sigma$. Remark~T7 uses a result of \citet{sleator1985} to show that
-\begin{multline}
-F_{\text{LRU}}(\sigma; C) \le \frac{C}{C-h+1}\big( F_{A_0}(\sigma; h-1) + h - 1 \big) + h,
-\\ h = \lfloor C/2 \rfloor,\; C \ge 2 .
-\end{multline}
-The fraction in front is less than 2. So, apart from the small added terms, LRU has less than twice the misses of $A_0$ with about half the space. This is true for our simulator, but not for a real GPU cache, which works differently.
+We measure size in 32-byte sectors, the units used by our cache simulator. A 128-byte node occupies four sectors. We estimate how often rays visit a node in two ways. One uses the surface area of its bounding box divided by the surface area of the root box. The other counts the fraction of rays that visit the node in a sample of 32,768 rays.
 
-Our tree builder, \texttt{mem4}, finds the tree with the lowest $E_{\text{mem}}$ (Theorem~T6). This needs two conditions. First, the $P$ of each binary node must stay the same no matter which tree we build. Second, our traversal stack allows at most 21 levels. If the best tree is deeper than that, we get the best tree within the limit instead. Theorem~T8 gives a scene where \texttt{mem4} has a strictly lower cost than both the SAH and MSAH trees. All of this is proven only inside the model. It does not prove that a real GPU reads less memory, which is the question for Section~\ref{sec:fidelity}.
+The builder multiplies the number of sectors by the estimated visit rate, with one adjustment. It caps the rate at a threshold called $\tau$ to account for likely cache reuse. For example, with a 10\% threshold, a four-sector node visited by 5\% of rays scores $4 \times 0.05 = 0.20$. A node of the same size visited by 80\% of rays scores $4 \times 0.10 = 0.40$. The cap keeps frequent visits from dominating the score. These scores help compare trees. They are estimates, not measured DRAM reads.
 
-The full proofs are in Appendix~\ref{app:proofs}. It also covers the smallest possible number of nodes (T1), how we break ties (T1b), why surface area gives $P$ (T2), why a child is never visited more than its parent (T3), when merging nodes helps (T5), and why $\tau$ can stand in for a cache size limit (T6b).
+\subsection{Choosing a tree}
+
+Starting at the leaves of the binary BVH, the builder compares ways to combine branches into nodes with up to four children. It saves the lowest scores for each subtree so it can reuse them when evaluating the parent. This technique is called dynamic programming. With the visit estimates held fixed, it finds the lowest total score among the allowed trees, subject to our traversal limit of 21 levels.
+
+The model considers independent rays one at a time and counts each sector at most once per ray. On a GPU, many rays share the cache at once. Section~\ref{sec:fidelity} tests how well the model predicts their behavior. The accompanying supplement gives the assumptions and derivations.
 
 \section{Experimental Setup}
 
@@ -320,21 +313,26 @@ Shrinking the BVH by 43\% to 46\% raises L2 hit rates and halves per-node transf
 
 However, wall-clock speedup does not scale linearly with L2 ratio on older GPUs. Our Turing ablation proved that halving DRAM traffic and cutting memory stalls from 45.1\% to 23.0\% still slowed runtime by 23.5\% when decode and register pressure took over. Moving backward to Pascal, Maxwell, Kepler (64K registers split across 192 cores/SM), and Fermi (32K registers/SM, 64~KiB split L1/shared), tighter register files, smaller instruction/decode caches, and missing L2 persistence favor lightweight layouts (\texttt{compact\_grouped}, \texttt{sibling\_prepared}) over decode-heavy schemes. The RTX~5070 shows that this trade-off depends on the architecture. The direct child order that slowed Turing was the fastest order on Blackwell, so the layout should be chosen by measured kernel time on the target GPU.
 
-\section{Model Fidelity, LRU Simulation, and Interactive Visualizer}
+\section{Comparing Cache Predictions with GPU Measurements}
 \label{sec:fidelity}
 
-% DRAFT wording (AI-written): rewrite by hand before submission.
-This section asks how well the model in Section~II describes real GPUs. It ranks trees well when a tree is much larger than L2, but it predicts too little traffic, and the tree it calls best does not beat MSAH4 on either GPU.
+We asked two questions. Can the model identify which trees will read less data from DRAM? Can it predict how many bytes each ray will read? For large trees, it often gets the order right while underestimating the amount of data transferred.
 
-\subsection{Checks on the trees and the simulator}
+\subsection{Checking the simulator}
 
-We first checked our inputs. \texttt{validate\_tree.py} passed all 112 tree files, 96 from Track~1 and 16 from Track~2. We then used \texttt{lru\_sim.py} to test the LRU bound in Remark~T7. It replays a trace of one million bounce rays through a fully associative LRU cache. We ran it on the SAH2 and MSAH4 trees of all eight scenes, with 4~MiB and 48~MiB caches, and all 32 runs stay under the bound (Table~\ref{tab:lru-t7}). In 24 of them, the rays touch more sectors than the cache holds, and LRU has 19\% to 56\% of the misses that the bound allows. The other 8 runs fit in the cache and only miss the first time each sector is read, so they say little about the bound.
+All 112 tree files passed \texttt{validate\_tree.py}, including 96 from Track~1 and 16 from Track~2. We then replayed one million bounce rays per tree with \texttt{lru\_sim.py}. When the simulated cache fills up, it removes the sector that has gone unused the longest. This policy is called least recently used (LRU).
+
+We checked the simulated misses against a theoretical upper limit based on \citet{sleator1985}, derived in Remark~T7 of the supplement. We tested two trees (SAH2 and MSAH4), eight scenes, and two cache sizes (4 and 48~MiB). All 32 runs stayed below the limit (Table~\ref{tab:lru-t7}). In the 24 runs that exceeded cache capacity, misses reached 19\% to 56\% of the limit. In the other eight, every sector fit, so misses occurred only on the first access to each sector. This check applies only to the simulator.
 
 \subsection{Predicted and measured DRAM reads}
 
-For each tree, we count how often a one-million-ray trace of that tree reads each sector. We then assume that policy $A_0$ keeps the most-used sectors in a cache the size of the GPU's L2, and that every other read goes to DRAM. The prediction uses the same tree, the same rays and the same cache size as the hardware measurement. We rank the 12 trees of each scene by prediction and by measurement, and compare the two orders with Spearman's $\rho$, where $+1$ means the same order (Table~\ref{tab:fidelity-rho}). We report $\rho$ for each scene separately, because mixing scenes of different sizes would mostly measure scene size.
+For comparison, we also simulated an idealized cache, labeled $A_0$ in the plots. It uses the entire one-million-ray trace to identify the most frequently read sectors, keeps as many of them as will fit in L2, and counts every other access as a DRAM read. We used the same tree, rays, and cache capacity for each comparison with hardware.
 
-When the tree is several times larger than L2, the model ranks trees well. $\rho$ is $+0.60$ to $+0.96$ on the seven scenes that overflow the RTX~2070~Super, and $+0.80$ to $+0.91$ on the three that are at least 3.8 times the RTX~5070's L2 (Figures~\ref{fig:fidelity-2070s} and~\ref{fig:fidelity-5070}). The model is least useful near the L2 size. On the RTX~5070, Dragon is 1.2 times the L2 size and $\rho = -0.28$. The model predicts that the three Mem4 trees built from sampled $P$ read the least, at 4.4~B/ray, but they read the most, 332 to 335~B/ray against 276 for MSAH4. When a tree fits in L2, the model predicts no reads at all and cannot rank anything.
+For each scene, we ranked the 12 trees twice, first by predicted bytes per ray and then by measured bytes per ray. We compared the rankings using Spearman's rank correlation (Table~\ref{tab:fidelity-rho}). A score of $+1$ means the rankings match exactly, zero indicates no consistent ordering, and $-1$ means the rankings are reversed. We ranked each scene separately so differences in scene size would not dominate the comparison.
+
+The rankings agreed most closely for trees much larger than L2. Scores ranged from $+0.60$ to $+0.96$ on the seven scenes that exceeded the RTX~2070~Super's cache and from $+0.80$ to $+0.91$ on the three scenes at least 3.8 times the size of the RTX~5070's cache (Figures~\ref{fig:fidelity-2070s} and~\ref{fig:fidelity-5070}).
+
+Dragon illustrates where the prediction breaks down. Its tree is just 1.2 times the size of the RTX~5070's L2, and the score was $-0.28$. The model ranked the three Mem4 trees built from sampled visits first, predicting just 4.4~B/ray. In practice they read the most data, 332 to 335~B/ray compared with 276 for MSAH4. When a tree fits entirely in L2, the model predicts zero reads for every layout and cannot rank them.
 
 \begin{table*}[!tp]
 \centering
@@ -359,11 +357,11 @@ Scene & $A_0$ & LRU & Measured & $A_0$ & LRU & Measured \\
 \end{tabular}\end{adjustbox}
 \end{table*}
 
-The predicted amounts are too low on every scene (Table~\ref{tab:fidelity-bytes}). For MSAH4 on the six larger scenes, the RTX~2070~Super reads 1.7 to 3.6 times the $A_0$ prediction. On the three largest RTX~5070 scenes, it reads 2.0 to 3.3 times as much. We expected part of this gap, because $A_0$ knows the visit counts in advance and gets its pinned sectors for free. Simulated LRU does not have that advantage and comes closer, but the GPUs still read 1.3 to 2.4 times as much on those scenes. Other differences remain. The real L2 is set-associative, many rays share it at once, and it holds more than the tree. Even when the whole tree fits in L2, the GPUs still read 35 to 82~B/ray. The model also counts 32-byte sectors, while both GPUs can fetch up to 64~bytes at a time. We did not measure how much each of these contributes.
+The predicted amounts are too low on every scene (Table~\ref{tab:fidelity-bytes}). For MSAH4 on the six larger scenes, the RTX~2070~Super reads 1.7 to 3.6 times the idealized prediction. On the three largest RTX~5070 scenes, it reads 2.0 to 3.3 times as much. We expected part of this gap, because the idealized cache knows the visit counts in advance and ignores the cost of loading its most popular sectors. Simulated LRU does not have that advantage and comes closer, but the GPUs still read 1.3 to 2.4 times as much on those scenes. Other differences remain. The real L2 is set-associative, many rays share it at once, and it holds more than the tree. Even when the whole tree fits in L2, the GPUs still read 35 to 82~B/ray. The model also counts 32-byte sectors, while both GPUs can fetch up to 64~bytes at a time. We did not measure how much each of these contributes.
 
-\begin{table}[!tp]
+\begin{table*}[!tp]
 \centering
-\caption{Spearman rank correlation between the $A_0$ prediction and measured DRAM bytes per ray over the 12 trees of each scene, for 1,000,000 closest-hit bounce rays. Each prediction uses the sector counts from a 1M-ray trace of that tree at the GPU's L2 size. n/a: every tree fits in that L2, so the model predicts zero DRAM reads for all 12 and the rank is undefined.}
+\caption{Spearman rank correlation between the idealized prediction and measured DRAM bytes per ray over the 12 trees of each scene, for 1,000,000 closest-hit bounce rays. Each prediction uses the sector counts from a 1M-ray trace of that tree at the GPU's L2 size. n/a: every tree fits in that L2, so the model predicts zero DRAM reads for all 12 and the rank is undefined.}
 \label{tab:fidelity-rho}
 \small
 \begin{adjustbox}{max width=\linewidth}\begin{tabular}{@{}lrrr@{}}
@@ -380,11 +378,11 @@ Scene & BVH (MiB) & RTX 2070 Super (4~MiB) & RTX 5070 (48~MiB) \\
 \texttt{dragon\_2x2x2} & 466.6 & $+0.73$ & $+0.80$ \\
 \bottomrule
 \end{tabular}\end{adjustbox}
-\end{table}
+\end{table*}
 
-\begin{table}[!tp]
+\begin{table*}[!tp]
 \centering
-\caption{T7 check on 1M-ray bounce traces: LRU misses as a percentage of the corrected T7 ceiling from Remark~T7 at $C = 131{,}072$ sectors (4~MiB) and $C = 1{,}572{,}864$ sectors (48~MiB). All 32 checks pass. $^{\dagger}$The trace touches fewer distinct sectors than the cache holds, so every LRU miss is a cold miss.}
+\caption{LRU misses as a percentage of the theoretical upper limit for one million bounce rays with 4~MiB and 48~MiB caches. All 32 checks pass. $^{\dagger}$The trace touches fewer distinct sectors than the cache holds, so every LRU miss is a cold miss.}
 \label{tab:lru-t7}
 \small
 \begin{adjustbox}{max width=\linewidth}\begin{tabular}{@{}lrrrr@{}}
@@ -403,36 +401,36 @@ Scene & \texttt{sah2} & \texttt{msah4} & \texttt{sah2} & \texttt{msah4} \\
 \texttt{dragon\_2x2x2} & 56.3 & 56.1 & 51.5 & 50.6 \\
 \bottomrule
 \end{tabular}\end{adjustbox}
-\end{table}
+\end{table*}
 
 \begin{figure*}[!tp]
 \centering
-\includegraphics[width=0.67\linewidth]{plots/fidelity_rtx2070s_bounce_closest.png}
+\includegraphics[width=0.57\linewidth]{plots/fidelity_rtx2070s_bounce_closest.png}
 \caption{RTX~2070~Super: predicted DRAM bytes per ray ($A_0$ at 4~MiB, from each tree's 1M-ray trace) against measured bytes per ray, one point per tree. \texttt{t8\_small} fits in L2, so every prediction is zero.}
 \label{fig:fidelity-2070s}
 \end{figure*}
 
 \begin{figure*}[!tp]
 \centering
-\includegraphics[width=0.67\linewidth]{plots/fidelity_rtx5070_bounce_closest.png}
+\includegraphics[width=0.57\linewidth]{plots/fidelity_rtx5070_bounce_closest.png}
 \caption{RTX~5070: the same comparison at 48~MiB. \texttt{t8\_small}, \texttt{t8\_large} and \texttt{sponza} fit in L2, so every prediction is zero while the GPU still reads 33 to 84~B/ray.}
 \label{fig:fidelity-5070}
 \end{figure*}
 
-\subsection{The best tree in the model is not the best tree on the GPU}
+\subsection{Why Mem4 sometimes increased DRAM reads}
 
-Theorem~T6 says that Mem4 has the lowest $E_{\text{mem}}$ of any collapse. Table~\ref{tab:mem4-hardware} shows that this did not give lower DRAM reads than MSAH4 on either GPU. We built Mem4 trees with two sources for $P(n)$: surface area, and visit counts from a sample of 32,768 rays.
+Minimizing the tree score did not consistently reduce DRAM reads relative to MSAH4 on either GPU (Table~\ref{tab:mem4-hardware}). The result depended on how we estimated visits.
 
 \begin{table*}[!tp]
 \centering
-\caption{Change in measured DRAM reads against MSAH4, for 1,000,000 closest-hit bounce rays. Each range covers every $\tau$ we tried: six with surface-area $P$ and three with sampled $P$. A dash marks trees that fit in L2, where reads are small and vary between runs.}
+\caption{Change in measured DRAM reads against MSAH4, for 1,000,000 closest-hit bounce rays. Each range covers all tested thresholds: six for surface area and three for sampled visits. A dash marks trees that fit in L2, where reads are small and vary between runs.}
 \label{tab:mem4-hardware}
 \small
 \begin{adjustbox}{max width=\linewidth}\begin{tabular}{@{}lrrrr@{}}
 \toprule
  & \multicolumn{2}{c}{RTX 2070 Super} & \multicolumn{2}{c}{RTX 5070} \\
 \cmidrule(lr){2-3}\cmidrule(l){4-5}
-Scene & Surface-area $P$ & Sampled $P$ & Surface-area $P$ & Sampled $P$ \\
+Scene & Surface area & Sampled visits & Surface area & Sampled visits \\
 \midrule
 \texttt{t8\_large}     & $-0.5$ to $+0.7\%$ & $+8.3$ to $+9.9\%$   & -- & -- \\
 \texttt{sponza}        & $-0.2$ to $+4.0\%$ & $+20.9$ to $+24.2\%$ & -- & -- \\
@@ -445,7 +443,7 @@ Scene & Surface-area $P$ & Sampled $P$ & Surface-area $P$ & Sampled $P$ \\
 \end{tabular}\end{adjustbox}
 \end{table*}
 
-With surface-area $P$, Mem4 builds almost the same tree as MSAH4, and its reads stay within about 6\% in either direction. With sampled $P$, Mem4 is clearly worse. These trees are smaller, but their leaves are larger: on Dragon, a leaf holds 4.2 triangles on average instead of 2.3. Rays test 1.9 times as many triangles on Dragon and 2.1 times as many on Sponza. A likely reason is that the small sample never visits most of a large tree. Those nodes get $P = 0$, so the model treats them as free, and the collapse has no reason to keep their leaves small. The one million benchmark rays do visit many of them and pay for the extra triangles.
+With surface-area estimates, Mem4 builds almost the same tree as MSAH4, and its reads stay within about 6\% in either direction. With sampled visits, Mem4 is clearly worse. These trees are smaller, but their leaves are larger: on Dragon, a leaf holds 4.2 triangles on average instead of 2.3. Rays test 1.9 times as many triangles on Dragon and 2.1 times as many on Sponza. A likely reason is that the small sample never visits most of a large tree. The model assigns those nodes a visit rate of zero, and the collapse has no reason to keep their leaves small. The one million benchmark rays do visit many of them and pay for the extra triangles.
 
 Sampling is not the whole explanation. On RTX~5070 Dragon, even the full trace predicts that the sampled trees read the least, and they read the most. We therefore use MSAH4 as our main tree. In this study, changing how nodes and triangles are stored saved far more DRAM traffic than changing which nodes are merged (Figure~\ref{fig:collapse-vs-rep}).
 
@@ -454,6 +452,7 @@ Sampling is not the whole explanation. On RTX~5070 Dragon, even the full trace p
 We also deployed a project website at \url{https://cache-aware-bvh.vercel.app}. It plays recorded \texttt{bvhview} traversals of one ray through the stock MSAH4 trees of Dragon, Sponza and Bistro, shows per-ray DRAM traffic on both GPUs for the same three scenes, and has a before/after slider over the stock and compact renders with their pixel counts. The slider's Memory view colors each pixel by the tree bytes its ray requests, as in Figure~\ref{fig:memory-per-pixel}.
 
 
+\clearpage
 \section{Limitations}
 \label{sec:limitations}
 
@@ -462,18 +461,14 @@ We also deployed a project website at \url{https://cache-aware-bvh.vercel.app}. 
 \item The five-layout RTX~5070 timings on \texttt{dragon}, \texttt{sponza}, and \texttt{sponza\_2x2x1} come from one run, and those on \texttt{bistro} from another. Their $\pm$ values describe variation across the 20 launches of that run. Only the heavy scenes have repeated passes.
 \item Track~1 has one capture per configuration. Both GPUs ran the same code revision, from before the parallel-ray box test fix in PR~\#22. All 96 trees match byte for byte, and reported box and triangle tests per ray agree for every isotropic and bounce case. In 47 of 96 camera cases, the averages differ by at most 0.0002 box tests and 0.0003 triangle tests per ray.
 \item \texttt{SiblingVertexTriangle} stores leaf offsets in 25 bits of 8-byte units, which caps the triangle buffer at 256~MiB. \texttt{dragon\_3x2x2} and \texttt{dragon\_3x3x2} exceed this limit, so they run only stock and \texttt{compact\_grouped}. The trace and render tools report an error for any scene over the limit.
-\item On \texttt{dragon\_2x2x2}, the \texttt{mem4} collapse ($\tau = 0.1$) produced the same tree as \texttt{msah4} (identical after the file header). Differences between \texttt{mem4\_sibling\_direct} and \texttt{harsha\_sibling\_direct} on that scene are run-to-run noise.
+\item On \texttt{dragon\_2x2x2}, the \texttt{mem4} collapse (10\% threshold) produced the same tree as \texttt{msah4} (identical after the file header). Differences between \texttt{mem4\_sibling\_direct} and \texttt{harsha\_sibling\_direct} on that scene are run-to-run noise.
 \end{itemize}
 
 \section{Conclusion}
 
 Cutting ray-tracing DRAM traffic can extend the useful life of older, smaller-L2 GPUs. On our RTX~2070~Super (4~MiB L2), compact 64-byte conservative nodes and lossless shared-vertex leaves cut DRAM traffic by 40\% to 48\% and sped up traversal by 7.5\% to 12.5\% with zero visual loss. On Turing, pushing decode complexity further reverses those runtime gains once register and decode pressure replace memory stalls. The RTX~5070 does not show that limit. Compact nodes saved time at every scene size we tested, and the direct child order that slowed Turing was the fastest order on Blackwell. The fastest layout depends on the GPU, so it should be chosen by measured kernel time on the target card. On older GPUs, a light decoder lets the card punch above its L2 size without a hardware upgrade.
 
-\FloatBarrier
 \bibliographystyle{IEEEtranN}
 \bibliography{appendix_refs}
-
-\appendices
-\input{appendix_proofs_ieee}
 
 \end{document}

@@ -294,9 +294,9 @@
         <div class="chapter-head">
           <div class="chapter-title-block">
             <span class="figure-label">Context</span>
-            <h2>Which GPUs this matters for</h2>
+            <h2>L2 capacity across GPU generations</h2>
             <p class="chapter-lead">
-              Every GeForce generation from Fermi through Ampere has 6 MiB of L2 or less, too small to hold Sponza's 17 MiB tree. The Ada and Blackwell cards in the table have 24 to 96 MiB.
+              Every GeForce generation from Fermi through Ampere has 6 MiB of L2 or less, too small to hold Sponza's 17 MiB tree. The Ada and Blackwell cards in the table have 24 to 96 MiB. We tested only the RTX 2070 Super and RTX 5070, so the table does not predict how much compaction would save on any other card.
             </p>
           </div>
         </div>
@@ -326,7 +326,7 @@
             </table>
           </div>
           <figcaption class="plate-caption">
-            <strong>L2 cache by generation.</strong> Each ratio divides our measured tree file (Sponza 17.0 MiB, Dragon 58.3 MiB) by the card's published L2 size. Orange ratios are above 1×, where the whole tree cannot fit in L2. A ratio measures capacity, not traffic: rays reuse the top of the tree, so at 4.25× the RTX 2070 Super's L2 still served 91.2% of sector requests on Sponza. We benchmarked only the two cards in bold.
+            <strong>L2 cache by generation.</strong> Each ratio divides our measured tree file (Sponza 17.0 MiB, Dragon 58.3 MiB) by the card's published L2 size. Orange ratios are above 1×, where the whole tree cannot fit in L2. A ratio measures capacity, not traffic: rays reuse the top of the tree, so at 4.25× the RTX 2070 Super's L2 still served 91.2% of sector requests on Sponza. Bold marks the two cards we tested.
           </figcaption>
         </figure>
 

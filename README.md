@@ -4,7 +4,7 @@ CMPE214 project by Eugene Lacatis, Harsha Krishnaswamy, and Diego Mateos. We tes
 
 The final paper is [`docs/report_ieee.pdf`](docs/report_ieee.pdf).
 
-The proposal is in `docs/`, and the roles, schedule, and proof outline are in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md).
+The experiment plan and proof outline are in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md).
 
 ![Sponza heatmaps of tree bytes requested per pixel: stock MSAH4 averages 2,983 bytes and Compact + Sibling Prepared averages 1,554](docs/plots/plot7_memory_per_pixel.png)
 
@@ -28,8 +28,7 @@ Tree bytes each pixel's ray requests in Sponza, with stock MSAH4 on the left and
 | `tests/test_cabvh.py` | Checks `cabvh.py` against files written by `bvh_tests` and `tracedump` |
 | `CMakeLists.txt` | Builds `pathtracer`, `bruteforce`, and `bvhtrace` for sm_75 and sm_120 in Release with `-lineinfo`, plus `bvhbuild`, `objinfo`, `raygen`, `tracedump`, `bvhrender`, and `bvh_tests` |
 | `docs/FORMATS.md` | Byte layouts of the tree, ray, and node-access trace files |
-| `docs/PROJECT_PLAN.md` | Roles, schedule, cache model, theorems, and benchmark matrix |
-| `docs/LEARNING.md` | Notes from the earlier path tracer idea, not part of the current plan |
+| `docs/PROJECT_PLAN.md` | Experiment commands, cache model, proof outline, and benchmark matrix |
 
 ## Build and run
 

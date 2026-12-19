@@ -2,7 +2,7 @@
 
 ## Active plan: RTX 5070, 4-wide BVHs
 
-**Research question.** Can a cache-aware builder change the topology or leaf grouping of a 4-wide BVH and reduce hardware DRAM reads by 7–10% versus a strong 4-wide MSAH-cost collapse while preserving traversal speed? All GPU experiments in this plan use software CUDA traversal on the RTX 5070. The original proposal, schedule, and proof outline are preserved below.
+**Research question.** Can a cache-aware builder change the topology or leaf grouping of a 4-wide BVH and reduce hardware DRAM reads by 7–10% versus a strong 4-wide MSAH-cost collapse while preserving traversal speed? All GPU experiments in this plan use software CUDA traversal on the RTX 5070. The original project scope and proof outline are preserved below.
 
 ### Success criteria
 
@@ -95,11 +95,9 @@ The [spill-aware subtree replay](../results/rtx5070-bvh4-spill-preflight/summary
 
 The [shared-sector calibration](../results/rtx5070-bvh4-leaf-sector-4096/summary.md) measured 1.66% fewer Bistro DRAM reads and 0.37% faster kernels versus spatial order. The direct comparison with frequency order saved 0.67% of Bistro DRAM reads. The candidate met the three calibration timing limits and fell short of the traffic target. Continue with 4-wide topology changes in the C++ builder using the existing CUDA traversal.
 
-## Original proposal and schedule
+## Original project scope
 
-Six weeks, three people, Oct 27 to Dec 6, 2026. This plan carries out the proposal in `Project_Proposal_BVH_Memory_Aware_Collapse.pdf`: a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. It adds the math proof the professor asked for. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.
-
-`LEARNING.md` is from our earlier path tracer idea and is not part of this plan.
+The original proposal compared a 2-wide SAH BVH, a 4-wide tree from the standard SAH collapse, and a 4-wide tree from our memory-aware collapse, all traced by the same CUDA kernel. The theorems hold inside a stated cache model, and our measurements test how much of that model carries over to real GPUs.
 
 ## What checking the citations changed
 
@@ -123,33 +121,8 @@ A review of the first version of this plan (PR #1) found errors in the proof out
 3. The Independent Reference Model fails even for isotropic random rays, because a ray visits a child only after its parent. Aho, Denning, and Ullman's result needs IRM. The model is now an independent-ray model, under which T4' has a short proof of our own.
 4. Surface-area probabilities (Crofton, T2) describe lines that come from outside the scene. Bounce rays start on surfaces inside it, and camera rays all start at one point. T6 is now stated for any visit probabilities, and the builder runs the DP with surface-area P and with P measured from a low-resolution trace pass.
 5. The SAH baseline uses the SAH-optimal Ylitie DP, not a greedy collapse. Otherwise part of any gain would come from DP vs. greedy and not from the cache term.
-6. T6's corollary holds by construction, so the claim that the GPU fetches less rests on the experiments. The experiment design changed to test that link: a τ sweep per scene, comparisons within each scene, a test ladder that removes one model assumption per step, working-set size over L2 size as the scene axis, and a week 3 estimate of the predicted gain.
-7. T2, T6b, and T7 become cited remarks so Diego has time for the proofs that carry the argument: T1, T1b, T3, T4', T5, T6, and T8.
-
-## Roles
-
-Eugene (RTX 2070 Super) owns the GPU side: the tree and ray file reader, the 2-wide and 4-wide traversal kernels (closest-hit, plus an all-hit mode that visits every node whose box the ray crosses, for the model test), per-ray counters (boxes visited, triangles tested), the node-access trace dump, and profiling on the 2070 Super. Reviews T5.
-
-Harsha (RTX 5070) owns the CPU builder: scene loading, the binary SAH builder, the SAH collapse (Ylitie DP), the memory-aware collapse with leaf packing (the MSAH-cost tree is the same code with τ set high), and a cost evaluator that prints SAH, MSAH, and E_mem for every tree. The DP reads P(n) per node, so it runs with surface-area P or measured P. Also profiles on the 5070. Co-owns T6, since the DP proof and the DP code have to match, and builds the scene generator for T8. Reviews T1.
-
-Diego (no GPU needed) leads the proof, written as a LaTeX appendix: full proofs of T1, T1b, T3, T4', T5, T6, and T8, and cited remarks for T2, T6b, and T7. Also owns the tree validators (each triangle appears once, every box contains its children, CPU and GPU return the same triangle IDs), the LRU trace simulator, the model-fidelity analysis, and assembling the report. Reviews the cost evaluator against the T6 formula.
-
-In week 1 we fix two interfaces that everyone codes against: the binary tree/ray file format (with a P value per node) and the node-access trace format.
-
-## Schedule
-
-| Week | Eugene | Harsha | Diego |
-|---|---|---|---|
-| 1 (Oct 27) | CUDA and Nsight sanity check on the 2070S; file format spec with node byte sizes, nodes padded to 128 B | Same check on the 5070, including `l2CacheSize` and the L2 fetch granularity; OBJ loader (Dragon) | Write the formal cache model (independent-ray model); update the proposal's related work for Haydel et al. and for treelets and layouts (item 8) |
-| 2 (Nov 3) | Brute-force GPU tracer, 2-wide traversal | CPU reference tracer, binary SAH builder | Validators; draft T1, T3, T4' |
-| 3 (Nov 10) | 4-wide traversal, counters, all-hit mode | SAH collapse (Ylitie DP); log SA(c1) + SA(c2) vs SA(p) per node for T5; CPU prototype of the memory-aware DP that prints the predicted E_mem gap per scene | T1b and T5; trace format and LRU simulator. Checkpoint: 2-wide vs 4-wide result and predicted E_mem gap |
-| 4 (Nov 17) | Trace dump; Sponza and Bistro loading; scaled scene copies as distinct geometry | Memory-aware DP in the builder (and MSAH-cost as τ high), leaf packing, cost evaluator, measured P from a low-resolution trace | T6 and T8 written; T6b and T7 remarks; confirm simulated LRU misses stay under the T7 ceiling. Cross-review: each person checks one theorem |
-| 5 (Nov 24) | Benchmark matrix and τ sweep on the 2070S | Benchmark matrix and τ sweep on the 5070 | Simulator runs, within-scene fidelity analysis, charts |
-| 6 (Dec 1) | Report: method and GPU results | Report: builder and results | Final proof appendix, report integration, slides |
-
-The week 3 checkpoint matters for two reasons. The 2-wide vs 4-wide comparison is already a result if the memory-aware work runs late. And the cache term only changes the tree near the τ boundary, so its predicted gain on real scenes could be within measurement noise. If the prototype shows that, we learn it in week 3 and shift weight to the 2-wide vs 4-wide result and T5.
-
-Stretch goal, only if the week 5 matrix finishes early: add spatial splits to the binary builder, with split leaves pointing at a shared primitive block so no triangle is duplicated, then rerun all collapses on the new tree. Haydel et al. list this as future work. It needs one new lemma, because T1's byte counting assumes each triangle sits in exactly one leaf.
+6. T6's corollary holds by construction, so the claim that the GPU fetches less rests on the experiments. The experiment design changed to test that link: a τ sweep per scene, comparisons within each scene, a test ladder that removes one model assumption per step, working-set size over L2 size as the scene axis, and a prototype estimate of the predicted gain.
+7. T2, T6b, and T7 are cited remarks. The proof outline focuses on T1, T1b, T3, T4', T5, T6, and T8.
 
 ## The proof
 
@@ -158,8 +131,6 @@ Nothing about real GPU caches can be proven without a formal model of the cache.
 The main theorem (T6) says our DP exactly minimizes the model's cost. So E_mem(ours) ≤ E_mem(other trees) holds by construction, and it can't show by itself that a GPU fetches less. That claim depends on E_mem predicting DRAM traffic, which only the experiments can test.
 
 ### Formal cache model
-
-Diego writes these definitions in week 1.
 
 ```
 Items:      32 B sectors holding BVH nodes and triangles, s = 1..M
@@ -198,7 +169,7 @@ If the A0 predictions turn out too optimistic compared with the simulator, we us
 | T2 | P(line hits B given it hits A) = SA(B)/SA(A) for convex B ⊆ A and isotropic uniform lines from outside A. The Crofton normalization constant cancels in the ratio. This justifies the default P for the random-lines test workload only: bounce rays start inside the scene and camera rays start at one point | Cited remark | Cauchy–Crofton formula (Santaló); MacDonald and Booth 1990 |
 | T3 | A ray visits a child only after visiting its parent, so P(child) ≤ P(parent) for any visit probabilities, measured ones included | Lemma | Traversal order |
 | T4' | Under the independent-ray model, no demand-fetch cache policy gets more expected hits per ray than A0, which keeps the C sectors with the largest P(s). Proof: the cache contents S when a ray starts depend only on earlier rays, so S is independent of the ray's visit set V. A sector loaded during the ray is not reused by that ray, and evicting during the ray only removes hits. So E[hits] ≤ E\|V ∩ S\| = Σ_{s∈S} P(s), which is at most the sum of the C largest P(s), and A0 reaches it. By T3 the top-C set is closed under taking parents (up to ties), so it is a subtree containing the root. This proves "nodes near the top stay cached" | Theorem (our proof) | Independence and linearity of expectation. Aho, Denning, Ullman 1971 is the IRM version |
-| T5 | With a 2-sector binary node and a 4-sector 4-wide node, collapsing a parent with both internal children lowers expected sectors fetched if and only if SA(c1) + SA(c2) > SA(p). The general form for other node sizes is s4 · P(p) < s2 · (P(p) + P(c1) + P(c2)). On SAH trees we expect the condition to hold at most nodes (halving a cube gives children whose areas sum to 4/3 of the parent's), so the week 3 log looks for the nodes where it fails | Lemma | T2, node byte sizes from the file format |
+| T5 | With a 2-sector binary node and a 4-sector 4-wide node, collapsing a parent with both internal children lowers expected sectors fetched if and only if SA(c1) + SA(c2) > SA(p). The general form for other node sizes is s4 · P(p) < s2 · (P(p) + P(c1) + P(c2)). On SAH trees we expect the condition to hold at most nodes (halving a cube gives children whose areas sum to 4/3 of the parent's), so the per-node log looks for the nodes where it fails | Lemma | T2, node byte sizes from the file format |
 | T6 | Main theorem. For any visit probabilities P and any threshold τ, the bottom-up DP over the binary tree returns the 4-wide collapse that exactly minimizes E_mem(T, τ) = Σ s(n) · min(P(n), τ) over all 4-wide collapses of that binary tree. Corollary: E_mem(memory-aware) ≤ E_mem(SAH collapse) and ≤ E_mem(MSAH-cost collapse) on the same binary tree at the same τ, because both are candidates. The corollary holds by construction; whether E_mem predicts DRAM traffic is tested by experiment. With τ above every P(n), E_mem equals Haydel's MSAH counted in sectors | Theorem (optimal substructure) | DP from Ylitie et al. 2017, as also used by Haydel et al. 2026 |
 | T6b | A fixed cache size C is not the same as a fixed τ. A tree that minimizes E_mem(T, τ), and whose cached nodes use C(τ) sectors, is optimal for capacity C(τ) (Everett's theorem). Capacities between those the τ sweep reaches are reported from the sweep's Pareto curve, with no bound claimed | Cited remark | Everett 1963 |
 | T7 | For any access trace, with no model assumption: F_LRU ≤ k/(k−h+1) · F_MIN + h, where LRU has k sectors and Belady's MIN has h. MIN is optimal on every trace, so F_MIN ≤ F_A0 on the same trace, where F_A0 counts A0's misses replayed on that trace (not the model's prediction). With k = 2h, LRU misses on the memory-aware tree are below 2 × F_A0 at C/2, plus C/2 cold misses. Assumes a fully associative cache, so it applies to the simulator, not to the GPU's set-associative L2 | Cited remark | Sleator and Tarjan 1985, Theorem 6; Belady 1966 |
@@ -226,13 +197,13 @@ Each step below drops one model assumption, so each loss of fidelity has a singl
 3. Bounce rays with closest-hit traversal and early termination.
 4. Camera rays, which are coherent and share fetches within a warp.
 
-Measurements come from Nsight Compute (`dram__bytes` per ray) with `--cache-control none`, so caches aren't flushed before each profiled kernel, plus locked clocks and repeated runs reported with confidence intervals. In week 1 we check the effective fetch granularity on each GPU (`dram__sectors` against bytes requested, and `cudaLimitMaxL2FetchGranularity`), because the 32 B unit cost is an assumption until measured.
+Measurements come from Nsight Compute (`dram__bytes` per ray) with `--cache-control none`, so caches aren't flushed before each profiled kernel, plus locked clocks and repeated runs reported with confidence intervals. We check the effective fetch granularity on each GPU (`dram__sectors` against bytes requested, and `cudaLimitMaxL2FetchGranularity`), because the 32 B unit cost is an assumption until measured.
 
 Pooled across scenes, scene size would dominate any correlation, and 4 trees per scene are too few points. So we sweep τ per scene, plot predicted against measured bytes per ray, and report the rank correlation of the differences between trees within each scene. T6 holds either way. The correlation shows how much of it carries over to the GPU.
 
 ## Benchmark matrix
 
-- Scenes: Stanford Dragon (debugging), Sponza, Bistro, plus scaled copies made of distinct geometry, not instances. Results are plotted against working-set size divided by L2 size. The 2070 Super has 4 MB of L2 and the 5070 about 48 MB (confirmed in week 1), so a scene that stresses one GPU's L2 may fit entirely in the other's
+- Scenes: Stanford Dragon (debugging), Sponza, Bistro, plus scaled copies made of distinct geometry, not instances. Results are plotted against working-set size divided by L2 size. The 2070 Super has 4 MB of L2 and the 5070 about 48 MB, so a scene that stresses one GPU's L2 may fit entirely in the other's
 - Rays: isotropic random lines (model test), camera rays, and bounce rays
 - Trees: 2-wide SAH, 4-wide SAH collapse (Ylitie DP), 4-wide MSAH-cost collapse (τ high), 4-wide memory-aware over a sweep of τ values, each with surface-area P and with measured P
 - GPUs: RTX 2070 Super, RTX 5070
@@ -242,11 +213,11 @@ Pooled across scenes, scene size would dominate any correlation, and 4 trees per
 
 | Slide 8 hypothesis | Covered by |
 |---|---|
-| 1. A box tree beats brute force on large scenes | Week 2 brute-force vs 2-wide timing |
-| 2. 4-wide cuts visits more than it cuts data fetched | T1, T5 condition; week 3 per-node SA log and counters |
-| 3. Memory-aware fetches less, mostly for bounce rays on large scenes | T6, T8; week 3 predicted gap; week 5 matrix and τ sweep |
-| 4. Memory-aware may visit more boxes yet fetch less | Week 5 counters vs DRAM bytes |
-| New: the cache term helps beyond MSAH | Memory-aware vs MSAH-cost tree in the week 5 matrix |
+| 1. A box tree beats brute force on large scenes | Brute-force vs 2-wide timing |
+| 2. 4-wide cuts visits more than it cuts data fetched | T1, T5 condition; per-node SA log and counters |
+| 3. Memory-aware fetches less, mostly for bounce rays on large scenes | T6, T8; prototype prediction; benchmark matrix and τ sweep |
+| 4. Memory-aware may visit more boxes yet fetch less | Traversal counters vs DRAM bytes |
+| New: the cache term helps beyond MSAH | Memory-aware vs MSAH-cost tree in the benchmark matrix |
 
 ## References
 
@@ -271,7 +242,7 @@ Checked against the papers or their publisher pages on Oct 26, 2026.
 
 ### To check before citing
 
-Suggested in the plan review and not yet checked against the papers. Diego verifies these in week 1 along with the related-work update.
+The plan review flagged these references for verification.
 
 - Wodniok, Schulz, Widmer, Goesele. Analysis of Cache Behavior and Performance of Different BVH Memory Layouts for Tracing Incoherent Rays. EGPGV 2013.
 - Liktor, Vaidyanathan. Bandwidth-Efficient BVH Layout for Incremental Hardware Traversal. HPG 2016.

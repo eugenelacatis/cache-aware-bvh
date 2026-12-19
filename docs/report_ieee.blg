@@ -1,4 +1,4 @@
-This is BibTeX, Version 0.99d (TeX Live 2025/Debian)
+This is BibTeX, Version 0.99d (TeX Live 2025)
 Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
 The top-level auxiliary file: report_ieee.aux
 The style file: IEEEtranN.bst
@@ -17,44 +17,44 @@ Reallocated global_strs (elt_size=200001) to 20 items from 10.
 Reallocated glb_str_end (elt_size=4) to 20 items from 10.
 
 Done.
-You've used 7 entries,
+You've used 15 entries,
             4855 wiz_defined-function locations,
-            990 strings with 9477 characters,
-and the built_in function-call counts, 7468 in all, are:
-= -- 652
-> -- 193
-< -- 69
-+ -- 100
-- -- 36
-* -- 426
-:= -- 1074
-add.period$ -- 16
-call.type$ -- 7
-change.case$ -- 15
-chr.to.int$ -- 166
-cite$ -- 7
-duplicate$ -- 476
-empty$ -- 544
-format.name$ -- 58
-if$ -- 1703
-int.to.chr$ -- 1
-int.to.str$ -- 8
-missing$ -- 69
-newline$ -- 45
-num.names$ -- 21
-pop$ -- 171
+            1033 strings with 10789 characters,
+and the built_in function-call counts, 12258 in all, are:
+= -- 1082
+> -- 300
+< -- 86
++ -- 154
+- -- 62
+* -- 667
+:= -- 1858
+add.period$ -- 32
+call.type$ -- 15
+change.case$ -- 32
+chr.to.int$ -- 203
+cite$ -- 15
+duplicate$ -- 824
+empty$ -- 944
+format.name$ -- 97
+if$ -- 2759
+int.to.chr$ -- 2
+int.to.str$ -- 16
+missing$ -- 133
+newline$ -- 81
+num.names$ -- 45
+pop$ -- 376
 preamble$ -- 1
-purify$ -- 7
+purify$ -- 15
 quote$ -- 2
-skip$ -- 557
+skip$ -- 909
 stack$ -- 0
-substring$ -- 393
-swap$ -- 377
-text.length$ -- 12
+substring$ -- 480
+swap$ -- 566
+text.length$ -- 13
 text.prefix$ -- 0
 top$ -- 6
-type$ -- 112
+type$ -- 227
 warning$ -- 0
-while$ -- 38
+while$ -- 58
 width$ -- 0
-write$ -- 106
+write$ -- 198

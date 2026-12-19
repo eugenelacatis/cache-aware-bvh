@@ -4,9 +4,8 @@
     python3 tools/lru_sim.py <tree.bvh> <trace.trace> [--capacities-mb 4,48]
                              [--tau <float>] [--csv <out.csv>]
 
-Each trace event is expanded into the sectors firstSector .. firstSector +
-sectorCount - 1, in trace order (rays in index order, the independent-ray
-model of docs/PROJECT_PLAN.md). For each capacity, with C = capacity_bytes // 32
+The simulator replays rays in index order and expands each event into sectors
+firstSector through firstSector + sectorCount - 1. For each capacity, with C = capacity_bytes // 32
 sectors (1 MB = 2**20 bytes; the defaults are the RTX 2070 Super and RTX 5070 L2):
 
   F_LRU(C)       misses of a fully associative C-sector LRU cache.

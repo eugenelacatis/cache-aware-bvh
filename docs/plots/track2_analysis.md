@@ -1,14 +1,14 @@
-# Track 2 · Sibling traversal on Turing and Blackwell
+# Track 2 sibling traversal on Turing and Blackwell
 
 With direct child ordering enabled, the **RTX 2070 Super** took 24.0% more time on Dragon and 23.5% more time on Sponza. The **RTX 5070** took 13.2% less time on Dragon and 11.8% less time on Sponza. Both comparisons start from Sibling Prepared.
 
-## What changes when the traversal order changes?
+## Effect of child order
 
 Sibling Prepared packs shared vertices and prepares the decoder. Sibling Direct adds `--sibling-direct-child-order` on the same tuned MSAH4 tree. The packed size stays fixed.
 
 ![Direct relative to Prepared on Dragon and Sponza](plot2_cross_gpu_comparison.png)
 
-Each pair reads **Prepared → Direct**. Negative changes mean less traffic or time. L2 hit is the sector hit rate. Stall is the long-scoreboard stall percentage per active warp.
+The left value is Prepared and the right value is Direct. Negative changes mean fewer reads or shorter times. L2 hit is the sector hit rate. Stall is the long-scoreboard stall percentage per active warp.
 
 | GPU | Scene | DRAM B/ray | Kernel ms | L2 hit | Stall |
 |---|---|---:|---:|---:|---:|
@@ -19,7 +19,7 @@ Each pair reads **Prepared → Direct**. Negative changes mean less traffic or t
 
 Direct reduced DRAM reads and long-scoreboard stalls in all four pairs, even as L2 hit rates fell. The stall percentage alone cannot explain the timing difference. These runs also differ in hardware and software environment, so they cannot isolate the role of cache size.
 
-## When do memory savings translate into time savings?
+## DRAM reads and kernel time
 
 The baseline here is **Stock MSAH4** for the same GPU and scene. Positive savings mean less traffic or time. Each line links Compact + Grouped and Sibling Direct. Both use the same tuned tree, but they differ in packing, decoding and child ordering.
 

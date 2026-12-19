@@ -1,18 +1,20 @@
 # Cache-aware BVH
 
-This project compares ways to build, store, and traverse four-wide bounding volume hierarchies (BVHs) for ray tracing. We test whether a cache-aware collapse, compact nodes, and shared triangle vertices can reduce DRAM reads and traversal time. The benchmarks use software CUDA traversal on an RTX 2070 Super and an RTX 5070.
+We test ways to make ray tracing faster and read less data from GPU memory. We compare how we build and store four-wide bounding volume hierarchies (BVHs), including compact nodes and shared triangle vertices. The benchmarks run in CUDA on an RTX 2070 Super and an RTX 5070.
 
-[IEEE report](docs/report_ieee.pdf) · [Interactive showcase](https://cache-aware-bvh.vercel.app/) · [Experiment plan and proof outline](docs/PROJECT_PLAN.md)
+[IEEE report](docs/report_ieee.pdf)
+
+[Interactive showcase](https://cache-aware-bvh.vercel.app/)
 
 CMPE214 project by Eugene Lacatis, Harsha Krishnaswamy, and Diego Mateos.
 
 ![Sponza heatmaps comparing stock MSAH4 with Compact + Sibling Prepared](docs/plots/plot7_memory_per_pixel.png)
 
-Both layouts render the same Sponza view. Stock MSAH4 (left) requests an average of 2,983 bytes of BVH data per pixel. Compact + Sibling Prepared (right) requests 1,554. These counts measure traversal requests.
+Both layouts render the same Sponza view. Stock MSAH4 (left) requests 2,983 bytes of BVH data per pixel on average. Compact + Sibling Prepared (right) requests 1,554 bytes.
 
 ## Build and run
 
-Use CMake 3.24 or later and a CUDA toolkit that supports your target GPU. The build defaults to Release and targets both GPUs. To build for one GPU, add `-DCMAKE_CUDA_ARCHITECTURES=75` (RTX 2070 Super) or `-DCMAKE_CUDA_ARCHITECTURES=120` (RTX 5070) to the configure command.
+Use CMake 3.24 or later and a CUDA toolkit that supports your target GPU. The build defaults to Release and targets both GPUs. To build for one GPU, add `-DCMAKE_CUDA_ARCHITECTURES=75` (RTX 2070 Super) or `-DCMAKE_CUDA_ARCHITECTURES=120` (RTX 5070) to the `cmake -S . -B build` command.
 
 ```sh
 cmake -S . -B build
@@ -32,11 +34,11 @@ git lfs pull --include="meshes/*.obj"
 sha256sum --check meshes/SHA256SUMS
 ```
 
-The benchmarks use the geometry from `dragon.obj`, `sponza.obj`, and `bistro_exterior.obj`. The original asset licenses apply. The [PR #38 checkout](https://github.com/eugenelacatis/cache-aware-bvh/tree/cf10a53dff430cb7a3d807f19c9cf7f14e98031e/data/meshes) also has XZ archives for use without Git LFS.
+The benchmarks use the geometry from `dragon.obj`, `sponza.obj`, and `bistro_exterior.obj`. The original asset licenses apply.
 
 ### Build and trace a BVH
 
-Build a binary SAH tree, collapse it to Mem4, and verify GPU traversal against CPU traversal on the same bounce rays.
+Build a binary SAH tree and convert it to a four-wide Mem4 tree. Trace the same bounce rays on the CPU and GPU to check that their hits agree.
 
 ```sh
 ./build/bvhbuild meshes/dragon.obj build/dragon_sah2.bvh --kind sah2
@@ -47,7 +49,7 @@ Build a binary SAH tree, collapse it to Mem4, and verify GPU traversal against C
 
 ## Reproducing the paper
 
-Analysis uses Python 3.11 or later with NumPy and Matplotlib. To reuse published measurements, start with the archives listed below. Fresh measurements need the built binaries, benchmark meshes, and [GPU counter access](#profiling).
+Use Python 3.11 or later with NumPy and Matplotlib. The table links to the data used in the paper. To collect new data, build the tools and fetch the meshes first. Profiling also needs [GPU counter access](#profiling).
 
 | Result | Analysis or check | Reference data |
 | --- | --- | --- |
@@ -60,7 +62,7 @@ Analysis uses Python 3.11 or later with NumPy and Matplotlib. To reuse published
 | CPU/GPU triangle-ID check | `python3 scripts/study_compression.py --build build --repeats 1 --output results/ieee-id-check` | [Per-scene comparisons](docs/data/compression16/) |
 | Cache model check | `./build/tracedump <tree>.bvh <rays>.rays out.trace closest`, then `python3 tools/lru_sim.py <tree>.bvh out.trace` | [Model checks](docs/data/model_checks/) |
 
-For the Track 1 baseline table, select MSAH4 closest-hit bounce rows from both archives. The matched runs used revision `fa24b76` before the fix for rays parallel to a box face. To rerun that exact revision, build it in a separate checkout and stage Bistro Exterior as `meshes/bistro.obj`.
+For the Track 1 baseline table, use the MSAH4 closest-hit bounce rows from both archives. Both GPUs ran the same traversal code. The current code includes a fix for rays parallel to a box face, so new runs can differ from the archived results.
 
 For fresh Track 1 measurements, run `./scripts/run_benchmarks.sh trees1`. For Track 2, run `./scripts/run_2070s_method.sh turing1` or `./scripts/run_5070_method.sh blackwell1`. These tags create separate directories under `results/`. The Track 2 plot command uses the RTX 5070 archive plus Bistro by default. To plot a fresh RTX 5070 run, use the runner's default tag `rtx5070` so both method CSVs are written where the plot command looks for them.
 
@@ -78,7 +80,9 @@ cmake --build build --target bvhview -j
 ./build/bvhview build/dragon_sah2.bvh build/dragon_mem4.bvh --rays build/dragon_bounce.rays
 ```
 
-Drag to orbit, Shift+drag or middle-drag to pan, scroll to zoom, and press **F** to frame the scene. Use **−** and **+** to choose the box depth and **X-ray overlay** to see through the mesh. Right-click to cast a ray or select a saved ray in the sidebar. **Prev**, **Next**, and **Play** step through closest-hit traversal. Multiple trees share the camera and ray, and each pane reports its own visits and triangle tests.
+Drag to orbit, Shift+drag or middle-drag to pan, and scroll to zoom. Press **F** to frame the scene. Use **−** and **+** to change box depth and **X-ray overlay** to see through the mesh.
+
+Right-click to cast a ray or pick a saved ray in the sidebar. Use **Prev**, **Next**, and **Play** to follow it through the tree. The panes share the camera and ray. Each pane shows its own visits and triangle tests.
 
 ## Render and compare BVHs
 
@@ -98,11 +102,11 @@ Drag to orbit, Shift+drag or middle-drag to pan, scroll to zoom, and press **F**
 | `sectors` | 32-byte BVH and triangle sectors requested | 256 |
 | `cache-misses` | Requested sectors missing from the simulated LRU cache | 128 |
 
-Use `--width` and `--height` for the image size, `--orbit AZIMUTH ELEVATION` for the exterior camera in degrees, or `--interior` for scenes such as Sponza. The LRU simulation starts empty, retains sectors between pixels in raster order, and defaults to `--cache-kib 256`.
+Use `--width` and `--height` for the image size, `--orbit AZIMUTH ELEVATION` for the exterior camera in degrees, or `--interior` for scenes such as Sponza. The LRU cache simulation starts empty and keeps cached sectors as it renders pixels row by row. The default cache size is `--cache-kib 256`.
 
 ### Verify stock and compact renders
 
-Stock MSAH4 and Compact + Sibling Prepared produced identical RGB values across 6,220,800 pixels in the [Dragon, Sponza, and Bistro comparison](docs/plots/plot5_visual_quality_comparison.png). Prepared reduced BVH storage by 42.8–46.3% across those scenes.
+All 6,220,800 pixels matched between Stock MSAH4 and Compact + Sibling Prepared in the [Dragon, Sponza, and Bistro comparison](docs/plots/plot5_visual_quality_comparison.png). Prepared used 42.8–46.3% less BVH storage.
 
 ```sh
 ./scripts/render_visual_comparison.sh build
@@ -114,7 +118,7 @@ The script uses the benchmark meshes, NumPy, and Matplotlib, then writes the rep
 
 `./scripts/run_benchmarks.sh` sweeps SAH2, SAH4, MSAH4, and Mem4 across scenes and ray types. Use `RUN_NCU=0` for timing only. If the driver restricts GPU counters, use authorized counter access. The Track 2 and size-sweep runners support `NCU_SUDO=1` for the profiling launches.
 
-To profile one tree, retain the cache across launches and skip the warmup. The example uses the Turing DRAM counter. On Blackwell, use `dram__bytes_op_read.sum`. The benchmark runners select the counter through [`scripts/ncu_metrics.py`](scripts/ncu_metrics.py).
+The example profiles one tree. It keeps the cache warm and skips recording the warmup launch. The example uses the Turing DRAM counter. On Blackwell, use `dram__bytes_op_read.sum`. The benchmark runners select the counter through [`scripts/ncu_metrics.py`](scripts/ncu_metrics.py).
 
 ```sh
 ncu --cache-control none --clock-control base -k regex:bvhTraceKernel \
@@ -128,36 +132,6 @@ ncu --cache-control none --clock-control base -k regex:bvhTraceKernel \
 | RTX 5070 | Blackwell (`sm_120`) | 48 MiB | Native Ubuntu 26.04.1, driver 620.73.04, CUDA 13.4 |
 
 The RTX 5070 setup used NVIDIA's open kernel modules. The measurements include differences in the operating system and driver as well as the GPU.
-
-### Additional studies
-
-- [Compression and traversal](docs/plots/compression_study.md). Run `python3 scripts/analyze_compression.py` to regenerate the charts and paired results.
-- [Track 2 layout analysis](docs/plots/track2_analysis.md). On Dragon and Sponza, Direct reduced DRAM reads versus Prepared on both GPUs. It ran faster on the RTX 5070 and slower on the RTX 2070 Super.
-- [Matched-pressure comparison](docs/plots/plot6_matched_pressure_2070s_vs_5070.md). Run `./scripts/run_5070_method.sh` and `python3 tools/plot_deck.py --matched-pressure`. For a timing preview, set `RUN_NCU=0` on the runner and add `--timing-only` to the plot command.
-- [Size sweep](docs/plots/study_5070.md) and [timing-only sweep](docs/plots/study_5070_timing.md). For timing only, run `RUN_NCU=0 ./scripts/run_5070_study.sh`, then `python3 tools/analyze_5070_study.py --timing-only`. Add `--original-counters` to the analysis to overlay the six matching profiles from `results/rtx5070/`.
-- [Sibling packing](docs/plots/sibling_packing_5070.md). Run `./scripts/run_5070_study.sh --siblings` and `python3 tools/analyze_sibling_packing.py` to include three timing passes on Dragon 2×2×2 and Sponza 4×4×2.
-
-### RTX 5070 benchmark refresh
-
-The [published refresh](docs/plots/refresh5070/README.md) uses the [PR #38 Track 1 profiles](docs/data/rtx5070_pr38/) and the [timing archive](results/rtx5070-refresh/). Regenerate its report with `python3 scripts/report_5070_refresh.py`.
-
-For a fresh core sweep, use a unique tag and an RTX 5070 Release build.
-
-```sh
-cmake -S . -B build-rtx5070 -DCMAKE_CUDA_ARCHITECTURES=120
-cmake --build build-rtx5070 -j
-BUILD_DIR=build-rtx5070 ./scripts/run_tests.sh
-./scripts/run_5070_refresh.sh sweep1 core
-```
-
-The core sweep runs Track 1, the heavy layout comparison, the size sweep, sibling repeats, and the compression study. It defaults to CUDA event timing. Use `RUN_NCU=1` with a new tag for profiling. The `experiments` phase also needs jq, the local calibration archives named in [the runner](scripts/run_5070_refresh.sh), and the original leaf repartition toolchain.
-
-```sh
-./scripts/run_5070_refresh.sh sweep1 experiments
-python3 scripts/report_5070_refresh.py --archive results/sweep1 --data results/sweep1/public --out results/sweep1/plots
-```
-
-For a complete profiled rerun with those inputs in place, use `./scripts/profile_5070.sh`. Follow it with `./scripts/benchmark_progress.py` in another terminal. To resume an interrupted Track 1 run after tree construction, keep the original build and inputs and run `./scripts/profile_5070.sh --resume RUN_TAG`. Append `--track1-only` to stop after Track 1. New runs write under `results/`; the published refresh uses portable CSVs and figures.
 
 ## Repository layout
 

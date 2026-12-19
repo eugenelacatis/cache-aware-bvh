@@ -4,7 +4,7 @@ On the RTX 5070, **MSAH4 with Sibling Direct** used 42.8–46.3% less BVH storag
 
 ## Same geometry, tree and rays
 
-Each row compares the same MSAH4 tree before and after compression. Times are medians of three pass means. Percentages are medians of within-pass changes, so dividing the two median times can give a slightly different percentage. The range covers the three paired changes.
+Each row compares the same MSAH4 tree before and after compression. For each layout, take the median of the three run averages. For the percentages, compare the layouts within each run first, then take the median. The range covers all three paired changes.
 
 | Scene | Stock → Direct MiB | Storage saved | Stock → Direct ms | Time saved [range] | Time saved vs Grouped |
 |---|---:|---:|---:|---:|---:|
@@ -22,7 +22,7 @@ Conservative boxes also have a measurable cost. On Sponza, compact nodes increas
 
 ## How much data actually reached DRAM?
 
-The 51 matched Nsight Compute captures measure one warmed kernel launch per configuration. Each capture uses the same tree and bounce-ray hashes as its timing runs. DRAM bytes agree with sector counts times 32 for every capture. Time measurements come from the separate unprofiled passes.
+The 51 matched Nsight Compute captures measure one warmed kernel launch per configuration. Each capture uses the same tree and bounce-ray hashes as its timing runs. DRAM bytes agree with sector counts times 32 for every capture. The timing runs were separate from profiling.
 
 | MSAH4 scene | Stock B/ray | Grouped B/ray | Prepared B/ray | Direct B/ray | Direct DRAM savings | Direct time savings |
 |---|---:|---:|---:|---:|---:|---:|
@@ -50,7 +50,7 @@ The 64-register kernel lost all nine comparisons to Direct and saved no BVH stor
 
 All three builders start from a single binary SAH tree per scene, use a leaf cap of eight for collapse and retain the builder's ordering. Mem4 uses surface-area probabilities and τ = 0.1. With Direct, Mem4 changed time by −0.6% on Dragon, +0.6% on Sponza and −1.8% on Bistro versus MSAH4. Only Bistro improved in all three passes. Mem4 and MSAH4 had nearly identical storage. SAH4 with Direct used 13.0–19.1% more storage than MSAH4 with Direct.
 
-The representation and child order had the larger consistent effect here. With Direct, Mem4 changed DRAM reads by +9.1% on Dragon, −0.8% on Sponza and −1.7% on Bistro relative to MSAH4. Only Bistro showed both lower measured traffic and lower time in every paired pass. One τ and three workloads cannot establish a universal winner.
+Node and triangle packing and child order had a larger, more consistent effect. With Direct, Mem4 changed DRAM reads by +9.1% on Dragon, −0.8% on Sponza and −1.7% on Bistro relative to MSAH4. Only Bistro showed both lower measured traffic and lower time in every paired pass. One τ and three workloads cannot establish a universal winner.
 
 ## How the earlier Turing and Blackwell experiments compare
 

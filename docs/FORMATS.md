@@ -2,7 +2,7 @@
 
 Version 1. The builder writes tree files, `raygen` writes ray files, the GPU kernels read both, and the trace dump writes node-access traces for the LRU simulator. The C++ structs in `src/bvh/bvh_format.h` match these layouts byte for byte, and `static_assert`s check the sizes. `src/bvh/bvh_io.cpp` reads, writes, and validates tree and ray files.
 
-All files are little-endian. Floats are IEEE 754 binary32. Offsets are in bytes from the start of the file.
+All files use little-endian byte order and IEEE 754 binary32 floats. Byte offsets start at the beginning of the file.
 
 ## Tree file (`.bvh`)
 
@@ -37,7 +37,7 @@ The GPU loads the whole file with one `cudaMemcpy`. `cudaMalloc` returns 256 B a
 
 ### Nodes
 
-A node stores the boxes, child references, and P values of its children. The root's own box is `sceneBox` and its P is `rootP`, so every node and every leaf has a P stored somewhere.
+Each node stores its children's boxes, references, and visit probabilities (P). The header stores the root's box in `sceneBox` and its visit probability in `rootP`.
 
 Binary node, 64 B (2 sectors):
 
@@ -69,7 +69,7 @@ bit 31 = 1   leaf             bits 27..30 triangle count, 1..15
 0x80000000   empty slot (a leaf with 0 triangles)
 ```
 
-Each node has exactly one parent, and every node is reachable from the root. A scene small enough for one leaf still has a root node, with that leaf as its only child.
+Each node has exactly one parent, and every node is reachable from the root. A one-leaf scene has a root node with one child.
 
 ### Triangle section
 
@@ -127,7 +127,7 @@ Event, 12 B:
 | 10 | 1 | `kind` | 0 node, 1 triangle block |
 | 11 | 1 | reserved | zero |
 
-One event is one fetch of a whole node or a whole leaf block. Events are sorted by ray and, within a ray, listed in visit order. The GPU does not record the interleaving between rays, so the simulator replays rays in index order, which matches the independent-ray model. Warp w holds rays 32w to 32w + 31, so a simulator that models shared fetches inside a warp can group events by `ray / 32`.
+Each event records a fetch of one complete node or leaf block. The file groups events by ray and lists them in visit order. The GPU does not record the interleaving between rays, so the simulator replays rays in index order, which matches the independent-ray model. Warp w holds rays 32w to 32w + 31, so a simulator that models shared fetches inside a warp can group events by `ray / 32`.
 
 A node's index is `(firstSector × 32 − nodeOffset) / nodeBytes`. Use it to look up P(n) when comparing simulated and predicted misses.
 

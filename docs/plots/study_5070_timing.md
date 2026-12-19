@@ -1,12 +1,12 @@
 # RTX 5070 traversal across BVH sizes
 
-Compact + Grouped took less time than Stock MSAH4 on **12 of 12** scene sizes.
+Compact + Grouped was faster than Stock MSAH4 at **12 of 12** scene sizes.
 
-We saw no timing crossover. Compact already saved 6.0% on Sponza at 0.35× L2. Savings on Dragon went from 16.7% for one copy to 25.4% for 18 copies.
+Compact saved 6.0% on Sponza at 0.35× L2. Savings on Dragon went from 16.7% for one copy to 25.4% for 18 copies.
 
-The Sponza samples near L2 capacity saved 8.4% at 0.71×, 10.6% at 1.06× and 8.6% at 1.42×. Even one stock Dragon exceeds L2. Tiling changes traversal work and ray paths, so a change near 1× alone cannot establish a cache threshold.
+The Sponza samples near L2 capacity saved 8.4% at 0.71×, 10.6% at 1.06× and 8.6% at 1.42×. The stock BVH for one Dragon already exceeds L2 capacity. Tiling changes traversal work and ray paths, so a change near 1× alone cannot establish a cache threshold.
 
-**Counter coverage.** The six original #14 profiles supply the DRAM and L2 points. The other six sizes have timing data only. Dashes indicate missing measurements.
+**Counter coverage.** Six profiles from the earlier RTX 5070 run supply the DRAM and L2 measurements. The other six sizes have timing data only. Dashes indicate missing measurements.
 
 ![Kernel time and available counters versus stock BVH size](study_5070_timing.png)
 

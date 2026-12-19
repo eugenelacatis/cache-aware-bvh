@@ -5,13 +5,12 @@
 - GPU: NVIDIA GeForce RTX 2070 SUPER (`sm_75`), 4 MiB L2 cache, 64 B max L2 fetch granularity
 - OS: WSL2 Ubuntu 24.04.3 LTS on Windows host driver 610.88
 - Toolchain: CUDA 13.3.73 (`-DCMAKE_CUDA_ARCHITECTURES=75`), GCC 13.3.0, CMake 3.28.3
-- Base commit: `16fce0db` (`origin/5-Project-Setup-RTX5070`)
 - Runner: `scripts/run_2070s_method.sh rtx2070s_wsl` (1,000,000 bounce rays, closest-hit, 5 warmup / 20 timed iterations, Nsight Compute with `--clock-control base`)
 - Scope note: `--persist-leaf-kib` and `--persist-node-kib` require `sm_80+` (`cudaAccessPolicyWindow`) and are excluded on Turing (`persistingL2CacheMaxSize == 0`).
 
 ## Verification
 
-All 12 scene and arm combinations passed `--verify` on 32,768 rays with 0 mismatches against CPU reference traversal. Mesh triangle counts match the RTX 5070 runs in `results/rtx5070/tree_metrics.csv` (`dragon.obj`: 871,414 triangles; `sponza.obj`: 262,267 triangles).
+All 12 combinations of scene and layout matched the CPU results on 32,768 rays with `--verify`. Mesh triangle counts match the RTX 5070 runs in `results/rtx5070/tree_metrics.csv` (`dragon.obj`: 871,414 triangles; `sponza.obj`: 262,267 triangles).
 
 ## 1M-ray portable BVH4 comparison
 
@@ -33,8 +32,8 @@ All 12 scene and arm combinations passed `--verify` on 32,768 rays with 0 mismat
 ## Observations
 
 1. `compact_grouped` (`--compact-nodes --grouped-dense-triangles --lazy-stack` with BFS reordering) is the fastest configuration on all three scenes on Turing. It reduces DRAM reads by 36.2% to 41.0% and kernel time by 3.2% to 15.4% relative to `stock_msah4`, while raising L2 sector hit rate to 91.0% to 92.4%.
-2. Adding Harsha's sibling vertex-reuse and direct child order (`sibling_direct`) cuts DRAM reads by another 14.2% to 24.2% (46.8% to 52.9% total reduction vs `stock_msah4`), and drops long-scoreboard memory stalls from roughly 60% to 64% down to 20% to 24%. Even with half the DRAM traffic, kernel time increases by 6.7% to 16.2% over `stock_msah4` on `sm_75`, indicating that the extra decode and vertex-table indirection shifts the kernel from memory-bound to compute- or register-bound on Turing.
-3. `mem4_sibling_direct` matches or slightly improves DRAM bytes per ray over `sibling_direct` (up to 0.7% lower on `dragon`) with identical hit counts and nearly identical BVH memory footprint.
+2. Sharing vertices across sibling leaves and visiting children in direct order (`sibling_direct`) cuts DRAM reads by another 14.2% to 24.2% (46.8% to 52.9% total reduction vs `stock_msah4`), and drops long-scoreboard memory stalls from roughly 60% to 64% down to 20% to 24%. Even with half the DRAM traffic, kernel time increases by 6.7% to 16.2% over `stock_msah4` on `sm_75`. The extra decoding and vertex-table lookups may help explain the slowdown on Turing.
+3. `mem4_sibling_direct` matches or slightly improves DRAM bytes per ray over `sibling_direct` (up to 0.7% lower on `dragon`) with the same hit counts and nearly the same BVH size.
 
 ## Turing flag ablation (`dragon` and `sponza`, 1M rays)
 

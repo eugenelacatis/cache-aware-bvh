@@ -27,7 +27,7 @@ case "${1:-}" in
     *) echo "Usage: $0 [--siblings]" >&2; exit 1 ;;
 esac
 
-# Serialize both modes on this GPU and keep the original #14 results separate.
+# Run one study at a time and keep earlier measurements separate.
 mkdir -p "${ROOT}/results/${tag}"
 exec 8<"${ROOT}/results"
 flock 8

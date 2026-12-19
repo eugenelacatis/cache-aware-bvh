@@ -146,9 +146,9 @@ def report(rows):
                       "without changing the size of the packed BVH.", ""])
     lines.extend([
         "![DRAM reads and mean traversal time for five stages on two scenes](sibling_packing_5070.png)", "",
-        "## Original measurements relative to Compact + Grouped", "",
-        "Negative changes indicate fewer bytes read or less kernel time. "
-        "All deltas use the original CSV precision before rounding.", "",
+        "## Comparison with Compact + Grouped", "",
+        "Negative changes mean fewer reads or shorter kernel times. "
+        "We calculate changes from the CSV values before rounding.", "",
     ])
     for scene, name in SCENES.items():
         base = rows[scene, BASE]

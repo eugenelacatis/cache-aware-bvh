@@ -148,12 +148,12 @@ def report(passes, profiles, output):
     pressure = {s: passes[0][s, STOCK]["mib"] / L2_MIB for s in SCENES}
     lines = [
         "# RTX 5070 traversal across BVH sizes", "",
-        f"Compact + Grouped took less time than Stock MSAH4 on **{wins} of {len(SCENES)}** scene sizes.",
+        f"Compact + Grouped was faster than Stock MSAH4 at **{wins} of {len(SCENES)}** scene sizes.",
         "",
     ]
     if wins == len(SCENES):
         lines += [
-            f"We saw no timing crossover. Compact already saved {gains['sponza']:.1f}% on Sponza "
+            f"Compact saved {gains['sponza']:.1f}% on Sponza "
             f"at {pressure['sponza']:.2f}× L2. Savings on Dragon went from {gains['dragon']:.1f}% "
             f"for one copy to {gains['dragon_3x3x2']:.1f}% for 18 copies.", "",
         ]
@@ -161,12 +161,12 @@ def report(passes, profiles, output):
         f"The Sponza samples near L2 capacity saved {gains['sponza_2x1x1']:.1f}% at "
         f"{pressure['sponza_2x1x1']:.2f}×, {gains['sponza_3x1x1']:.1f}% at "
         f"{pressure['sponza_3x1x1']:.2f}× and {gains['sponza_2x2x1']:.1f}% at "
-        f"{pressure['sponza_2x2x1']:.2f}×. Even one stock Dragon exceeds L2. Tiling changes traversal "
+        f"{pressure['sponza_2x2x1']:.2f}×. The stock BVH for one Dragon already exceeds L2 capacity. Tiling changes traversal "
         "work and ray paths, so a change near 1× alone cannot establish a cache threshold.", "",
     ]
     if len(profiles) < len(passes):
         lines += ["**Counter coverage.** " + (
-            "The six original #14 profiles supply the DRAM and L2 points. "
+            "Six profiles from the earlier RTX 5070 run supply the DRAM and L2 measurements. "
             "The other six sizes have timing data only. Dashes indicate missing measurements."
             if profiles else "This run measured timing only."), ""]
     lines += [
@@ -222,7 +222,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timing-only", action="store_true", help="Use the five unprofiled timing passes")
     parser.add_argument("--original-counters", action="store_true",
-                        help="Overlay the six original #14 profiles on a timing-only sweep")
+                        help="Overlay six profiles from the earlier RTX 5070 run on a timing-only sweep")
     args = parser.parse_args()
     if args.original_counters and not args.timing_only:
         parser.error("--original-counters requires --timing-only")

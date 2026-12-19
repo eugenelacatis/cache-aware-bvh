@@ -134,16 +134,16 @@ def report(portable, ablation, blackwell, scenes, out):
         return f"{abs(v):.1f}% {'less' if v < 0 else 'more'} time on {SCENES[scene]}"
 
     lines = [
-        "# Track 2 · Sibling traversal on Turing and Blackwell", "",
+        "# Track 2 sibling traversal on Turing and Blackwell", "",
         "With direct child ordering enabled, the **RTX 2070 Super** took "
         f"{effect(ablation, 'dragon')} and {effect(ablation, 'sponza')}. The **RTX 5070** took "
         f"{effect(blackwell, 'dragon')} and {effect(blackwell, 'sponza')}. "
         "Both comparisons start from Sibling Prepared.", "",
-        "## What changes when the traversal order changes?", "",
+        "## Effect of child order", "",
         "Sibling Prepared packs shared vertices and prepares the decoder. Sibling Direct adds "
         "`--sibling-direct-child-order` on the same tuned MSAH4 tree. The packed size stays fixed.", "",
         "![Direct relative to Prepared on Dragon and Sponza](plot2_cross_gpu_comparison.png)", "",
-        "Each pair reads **Prepared → Direct**. Negative changes mean less traffic or time. "
+        "The left value is Prepared and the right value is Direct. Negative changes mean fewer reads or shorter times. "
         "L2 hit is the sector hit rate. Stall is the long-scoreboard stall percentage per active warp.", "",
         "| GPU | Scene | DRAM B/ray | Kernel ms | L2 hit | Stall |",
         "|---|---|---:|---:|---:|---:|",
@@ -162,7 +162,7 @@ def report(portable, ablation, blackwell, scenes, out):
                   "also differ in hardware and software environment, so they cannot isolate the role of cache size."]
 
     lines += [
-        "", "## When do memory savings translate into time savings?", "",
+        "", "## DRAM reads and kernel time", "",
         "The baseline here is **Stock MSAH4** for the same GPU and scene. Positive savings mean "
         "less traffic or time. Each line links Compact + Grouped and Sibling Direct. Both use the "
         "same tuned tree, but they differ in packing, decoding and child ordering.", "",

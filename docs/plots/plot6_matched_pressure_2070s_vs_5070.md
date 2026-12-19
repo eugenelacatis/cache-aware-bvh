@@ -7,4 +7,4 @@
 | 5070 | dragon_3x3x2 | 21.9× | 1206.0 | 639.2 | 9.062 | 7.020 |
 | 5070 | bistro | 3.8× | 882.9 | 435.9 | 17.691 | 15.944 |
 
-One million closest-hit bounce rays per configuration. Compact uses compact_grouped.
+Each layout traces one million closest-hit bounce rays. Compact is the `compact_grouped` layout.

@@ -1,22 +1,22 @@
 # Cache-Aware BVH Web Showcase (Vercel)
 
-Static showcase combining HD `bvhview` playback clips of our real benchmark scenes (Stanford Dragon, Crytek Sponza, Amazon Lumberyard Bistro), proportional DRAM Rank Bars, and the lossless compaction split comparator.
+The site shows BVH clips from Dragon, Sponza, and Bistro. It also compares DRAM reads and lets visitors view stock and compact renders side by side.
 
 ## Deploy to Vercel
 
-Live URL: https://cache-aware-bvh.vercel.app
+[Live showcase](https://cache-aware-bvh.vercel.app)
 
 ```sh
 cd web && vercel deploy --prod --yes
 ```
 
-## Drop in Ubuntu assets before final deploy
+## Update clips and renders
 
-- **Native `bvhview` clips:** Record HD loops from `./build/bvhview` on Ubuntu and place them at:
+- **Viewer clips.** Record clips with `./build/bvhview` on Ubuntu and save them in these paths.
   - `web/public/clips/dragon.mp4`
   - `web/public/clips/sponza.mp4`
   - `web/public/clips/bistro.mp4`
-- **Lossless render comparisons:** Run `./scripts/render_visual_comparison.sh` on Ubuntu. It writes `web/public/comparisons/*` and `manifest.json` automatically.
+- **Render comparisons.** Run `./scripts/render_visual_comparison.sh` from the repo root on Ubuntu. It writes the images and `manifest.json` to `web/public/comparisons/`.
 
 ## Local preview
 

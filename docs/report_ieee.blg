@@ -1,0 +1,60 @@
+This is BibTeX, Version 0.99d (TeX Live 2025/Debian)
+Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
+The top-level auxiliary file: report_ieee.aux
+The style file: IEEEtranN.bst
+Reallocated singl_function (elt_size=4) to 100 items from 50.
+Reallocated singl_function (elt_size=4) to 100 items from 50.
+Reallocated singl_function (elt_size=4) to 100 items from 50.
+Reallocated wiz_functions (elt_size=4) to 6000 items from 3000.
+Reallocated singl_function (elt_size=4) to 100 items from 50.
+Database file #1: appendix_refs.bib
+-- IEEEtranN.bst version 1.14 (2015/08/26) by Michael Shell.
+-- http://www.michaelshell.org/tex/ieeetran/bibtex/
+-- See the "IEEEtran_bst_HOWTO.pdf" manual for usage information.
+** Natbib version - not for normal IEEE work.
+Reallocated glb_str_ptr (elt_size=4) to 20 items from 10.
+Reallocated global_strs (elt_size=200001) to 20 items from 10.
+Reallocated glb_str_end (elt_size=4) to 20 items from 10.
+
+Done.
+You've used 7 entries,
+            4855 wiz_defined-function locations,
+            990 strings with 9477 characters,
+and the built_in function-call counts, 7468 in all, are:
+= -- 652
+> -- 193
+< -- 69
++ -- 100
+- -- 36
+* -- 426
+:= -- 1074
+add.period$ -- 16
+call.type$ -- 7
+change.case$ -- 15
+chr.to.int$ -- 166
+cite$ -- 7
+duplicate$ -- 476
+empty$ -- 544
+format.name$ -- 58
+if$ -- 1703
+int.to.chr$ -- 1
+int.to.str$ -- 8
+missing$ -- 69
+newline$ -- 45
+num.names$ -- 21
+pop$ -- 171
+preamble$ -- 1
+purify$ -- 7
+quote$ -- 2
+skip$ -- 557
+stack$ -- 0
+substring$ -- 393
+swap$ -- 377
+text.length$ -- 12
+text.prefix$ -- 0
+top$ -- 6
+type$ -- 112
+warning$ -- 0
+while$ -- 38
+width$ -- 0
+write$ -- 106

@@ -298,10 +298,10 @@ Prepared and Direct use 25-bit offsets in units of eight bytes, which limits the
 Treelet prefetching uses a visit to the root of a small subtree to start fetching descendants early \citep{chou2023,chou2025}. Our CUDA implementation instead reduces the size of each request and shares vertices across neighboring leaves.
 
 \section{Reproducing the Experiments}
-\subsection{Inputs and build}
-The code, CSV files, and geometry inputs are available at \url{https://github.com/eugenelacatis/cache-aware-bvh}. From the repository root, use Git LFS to fetch the OBJ files and verify their checksums. The build requires CMake 3.24 or later and CUDA. The analysis scripts use Python 3.11 or later, NumPy, and Matplotlib.
+The code and archived data are at \url{https://github.com/eugenelacatis/cache-aware-bvh}. You need CMake 3.24 or later, CUDA, Python 3.11 or later with NumPy and Matplotlib, and Nsight Compute counter access for the benchmarks. The README lists the seeds, settings, and archived files behind each result.
 
 \begin{verbatim}
+# Meshes and build (use 120 on the 5070)
 git lfs install --local
 git lfs pull --include="meshes/*.obj"
 sha256sum --check meshes/SHA256SUMS
@@ -309,51 +309,27 @@ cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CUDA_ARCHITECTURES=75
 cmake --build build -j
-\end{verbatim}
 
-Use architecture 120 for the 5070. Both cards collected the matched Track~1 measurements in Table~\ref{tab:baseline} before a later fix for rays parallel to a box face. To match them exactly, build the revision the README names in a separate checkout with the same inputs. That runner expects Bistro Exterior at \path{meshes/bistro.obj}.
-
-\subsection{Running the comparisons}
-With Nsight Compute counter access, run the first command for Track~1. For Track~2, use the method script for the installed card. Give each repeat a new output tag.
-
-\begin{verbatim}
+# Track 1, then Track 2 for your card
 ./scripts/run_benchmarks.sh trees1
 ./scripts/run_2070s_method.sh turing1
 ./scripts/run_5070_method.sh blackwell1
-\end{verbatim}
 
-Track~1 uses seeds 1, 2, and 3 for random, camera, and bounce rays. The six surface-area caps are 0.1, 0.03, 0.01, 0.003, 0.001, and 0.0003. The sampled versions use 0.01, 0.003, and 0.001 with 32,768 bounce rays from seed 99.
+# RTX 5070 size sweep
+./scripts/run_5070_study.sh
+python3 tools/analyze_5070_study.py
 
-Track~2 uses seed 104789 for timing and 104790 for 32,768 verification rays. The CPU check compares hit status and distance, allowing an error of $10^{-4}$ times the larger of one and the absolute CPU distance. The runner tunes the compact tree with a box-test cost of 0.25 and at most eight triangles per leaf.
+# Image and triangle-ID checks
+./scripts/render_visual_comparison.sh build
+python3 scripts/study_compression.py \
+  --build build --repeats 1 \
+  --output results/ieee-id-check
 
-\subsection{Checking archived results}
-Under \path{docs/data/}, the \path{rtx2070s_v2} and \path{rtx5070_v2} directories contain the matched Track~1 data. Select bounce rays, closest hits, and MSAH4 in the timing and counter files. For Track~2, use the 2070~Super method files and repeats, plus \path{rtx5070/} and \path{rtx5070-bistro/}. The separate Turing test is in \path{rtx2070s_wsl/turing_ablation.csv}.
-
-Rebuild the comparison plots in a clean checkout. The third command reads the archived Turing CSV directly.
-
-\begin{verbatim}
+# Figures (clean checkout, no GPU)
 python3 tools/plot_deck.py --track1
 python3 tools/plot_deck.py --track2
 python3 tools/plot_deck.py --ieee-ablation
 \end{verbatim}
-
-Rerun the 5070 size sweep and check the rendered image pairs with the following commands.
-
-\begin{verbatim}
-./scripts/run_5070_study.sh
-python3 tools/analyze_5070_study.py
-./scripts/render_visual_comparison.sh build
-\end{verbatim}
-
-To reproduce the CPU/GPU triangle-ID check, run the command below with the RTX~5070 Release build (architecture~120). The runner uses \verb|--verify-ids| on 172,800 camera rays and 32,768 bounce rays per scene. In each scene's \path{timings.csv}, check the \texttt{ties}, \texttt{near\_ties}, and \texttt{mismatches} columns against the archived results in \path{docs/data/compression16/}.
-
-\begin{verbatim}
-python3 scripts/study_compression.py \
-  --build build --repeats 1 \
-  --output results/ieee-id-check
-\end{verbatim}
-
-To check the cache model, use \texttt{tracedump} on a Track~1 tree and its bounce rays in closest-hit mode. Pass the tree and resulting trace to \path{tools/lru_sim.py} with the default 4 and 48~MiB capacities. The archived output is in \path{docs/data/model_checks/}.
 
 \section{Conclusion and Future Work}
 Grouped and Prepared made the 2070~Super faster, by cutting its traversal time around 7.5\% to 14.3\%, depending on the scene and layout. The 5070 ran the stock tree about three times as fast (Table~\ref{tab:baseline}), and Grouped sped it up as well. Both layouts shrink the node and triangle records, and Prepared cut DRAM reads by 40\% to 48\%.

@@ -41,7 +41,7 @@ Ray tracing, bounding volume hierarchies, GPU caches, CUDA, memory compression.
 \end{IEEEkeywords}
 
 \section{Introduction}
-In ray tracing, rays bouncing from different directions can send GPU threads to different parts of a bounding volume hierarchy (BVH) at the same time \citep{aila2010,ylitie2017}. We wanted to see how DRAM traffic can be saved by changing how we build, store, and traverse the BVH. We tested our findings with an NVIDIA RTX 2070 Super with 4 MiB of L2 cache and an NVIDIA RTX 5070 with 48 MiB of L2 cache. We measured the DRAM reads and the kernel time. The largest savings came from packing nodes and triangles. On Dragon and Sponza, visiting the nearest child directly reduced DRAM reads on both GPUs. Traversal took about 22\% longer on the RTX 2070 Super and around 13\% less time on the RTX 5070.
+In ray tracing, rays bouncing from different directions can send GPU threads to different parts of a bounding volume hierarchy (BVH) at the same time \citep{aila2010,ylitie2017}. We wanted to see how DRAM traffic can be saved by changing how we build, store, and traverse the BVH.\footnote{Code and data are available at \url{https://github.com/eugenelacatis/cache-aware-bvh}. The project website is at \url{https://cache-aware-bvh.vercel.app/}.} We tested our findings with an NVIDIA RTX 2070 Super with 4 MiB of L2 cache and an NVIDIA RTX 5070 with 48 MiB of L2 cache. We measured the DRAM reads and the kernel time. The largest savings came from packing nodes and triangles. On Dragon and Sponza, visiting the nearest child directly reduced DRAM reads on both GPUs. Traversal took about 22\% longer on the RTX 2070 Super and around 13\% less time on the RTX 5070.
 
 \section{Background}
 A BVH organizes triangles into a tree of boxes. Internal nodes store boxes around groups of triangles, and leaves identify the triangles to test. The boxes align with the coordinate axes. Rays that miss a box can skip everything within it \citep{pharr2023}.
@@ -251,7 +251,7 @@ We compared CPU and GPU intersections on 172,800 camera rays and 32,768 bounce r
 \label{fig:visual-quality}
 \end{figure*}
 \section{Discussion and Limitations}
-On Bistro, we found that Prepared used less memory and Grouped ran faster. The better choice depends on which of those matters more.
+A developer choosing a layout can start with Grouped, then time Prepared and Direct on the intended hardware. On Bistro, we found that Prepared used less memory and Grouped ran faster. If memory capacity is the constraint, Prepared is the better choice for Bistro.
 
 We timed traversal alone, not tree construction, shading, or display. A 12\% reduction in traversal time will have a smaller effect on frame time when shading accounts for much of the frame. Whether that is enough to put off an upgrade depends on the rest of the frame and on what the player considers fast enough.
 
@@ -309,7 +309,7 @@ python3 tools/plot_deck.py --ieee-ablation
 \section{Conclusion and Future Work}
 Grouped and Prepared made the 2070 Super faster, by cutting its traversal time around 7.5\% to 14.3\%, depending on the scene and layout. The 5070 ran the stock tree about three times as fast (Table \ref{tab:baseline}), and Grouped sped it up as well. Both layouts shrink the node and triangle records, and Prepared cut DRAM reads by 40\% to 48\%.
 
-The fastest layout is still dependent on the card itself. On Dragon and Sponza, Direct slowed the 2070 Super by about 22\% but sped up the 5070 by 12\% to 13\% (Table \ref{tab:order-cross-gpu}).
+The fastest layout is still dependent on the card itself. On Dragon and Sponza, Direct slowed the 2070 Super by about 22\% but sped up the 5070 by 12\% to 13\% (Table \ref{tab:order-cross-gpu}). Someone keeping an older GPU could speed up traversal with Grouped or Prepared on the card they already have.
 
 MEM4 did not consistently improve on MSAH4. The sampled version often underestimated the cost of leaves that few rays had visited. The next test is to give unvisited branches a small fallback cost and see how the result changes with sample size. We also have not explained why Direct slowed the 2070 Super. We would measure register use and instructions per ray over repeated runs on both cards to determine if those played a role.
 

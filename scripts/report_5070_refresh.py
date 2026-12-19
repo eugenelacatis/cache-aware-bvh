@@ -353,9 +353,9 @@ def report(data, out, track1_dir=None):
     summary = experiments(data, out)
     plot_experiments(summary, out)
     lines = ["# RTX 5070 benchmark refresh", "",
-             "These results measure CUDA traversal on one RTX 5070. Positive savings mean less time or storage. "
-             "Tree size measures storage, so it cannot establish a change in DRAM traffic.", "",
-             ("Track 1 includes 384 separate Nsight Compute captures. The other suites in this refresh use timings only."
+             "We ran these CUDA benchmarks on one RTX 5070. Positive savings mean less time or storage. "
+             "Use the measured DRAM counters to compare memory traffic.", "",
+             ("Track 1 includes 384 Nsight Compute captures. The other tests report timing only."
               if counters and not profiled else "Nsight captures were collected separately from kernel timing."
               if profiled else "This timing-only run contains no DRAM or cache measurements."), "",
              "## Track 1", "",
@@ -426,8 +426,7 @@ def report(data, out, track1_dir=None):
               "Run `python3 scripts/report_5070_refresh.py` from the repository root to regenerate "
               "the figures and tables with Matplotlib and NumPy from the [archived CSVs](../../../results/rtx5070-refresh/). "
               "The [device record](../../../results/rtx5070-refresh/device.csv) and [file hashes](../../../results/rtx5070-refresh/checksums.csv) identify the GPU, driver, binaries and ray files. "
-              "No GPU is needed to regenerate them. See the [runner instructions](../../../README.md#rtx-5070-benchmark-refresh) "
-              "for fresh measurements.", ""]
+              "No GPU is needed to regenerate them.", ""]
     text = "\n".join(lines).replace("../../../results/rtx5070-refresh", os.path.relpath(data, out))
     if data.resolve() != ROOT / "results/rtx5070-refresh":
         text = text.replace("scripts/report_5070_refresh.py`",

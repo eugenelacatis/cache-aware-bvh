@@ -25,7 +25,7 @@ RES_2070 = ROOT / "results" / "rtx2070s_wsl"
 RES_5070 = ROOT / "results" / "rtx5070"
 OUT_DIR = ROOT / "docs" / "plots"
 ARCHIVE_5070 = ROOT / "docs" / "data" / "rtx5070"
-# Bistro Track 2 on the RTX 5070 ran separately at fa24b76 (PR #39).
+# Bistro Track 2 on the RTX 5070 ran separately.
 BISTRO_5070 = ROOT / "docs" / "data" / "rtx5070-bistro"
 FINDINGS_2070 = ROOT / "docs" / "rtx2070s_wsl_findings.md"
 METHOD_FILES = ("method_timing.csv", "method_ncu.csv")
@@ -157,9 +157,9 @@ def load_ablation(gpu_dir: Path):
 
 
 TRACK1_2070 = ROOT / "docs/data/rtx2070s_v2"
-# The published refresh predates the matched fa24b76 rerun in rtx5070_v2.
-TRACK1_5070 = ROOT / "docs/data/rtx5070_pr38"
-# Figure 1 compares the GPUs on the same code revision as the 2070 Super run.
+# The published refresh uses its own Track 1 archive.
+TRACK1_5070 = ROOT / "docs/data/rtx5070-refresh-track1"
+# Figure 1 uses the runs that shared the same traversal code.
 MATCHED_5070 = ROOT / "docs/data/rtx5070_v2"
 SCENE_LABELS = {"t8_small": "T8 small", "t8_large": "T8 large", "sponza": "Sponza",
                 "dragon": "Dragon", "sponza_2x2x1": "Sponza 2×2×1", "bistro": "Bistro",
@@ -534,7 +534,7 @@ def plot6_matched_pressure_2070s_vs_5070(
     if timing_only:
         stem += "_timing_only"
         table.extend(["", "Timing only. DRAM counters are pending."])
-    table.extend(["", "One million closest-hit bounce rays per configuration. Compact uses compact_grouped."])
+    table.extend(["", "Each layout traces one million closest-hit bounce rays. Compact is the `compact_grouped` layout."])
     if published:
         table.append("RTX 2070 Super values use the rounded portable BVH4 results in docs/rtx2070s_wsl_findings.md.")
     out_dir.mkdir(parents=True, exist_ok=True)

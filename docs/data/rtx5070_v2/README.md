@@ -1,10 +1,10 @@
-# RTX 5070 Track 1 · December 16, 2026
+# RTX 5070 Track 1 (December 16, 2026)
 
-This run used [fa24b76](https://github.com/eugenelacatis/cache-aware-bvh/commit/fa24b767df05737c934756d0f36d1e591917a956)
-to match the [RTX 2070 Super measurements](../rtx2070s_v2/) before the ray-box change in #22.
-For links from the published benchmark refresh and its figures, use the
-[original #38 archive](../rtx5070_pr38/). That run used the newer traversal code
-and recorded 17.1071 ms for Bistro MSAH4 bounce rays. This matched run recorded 17.4365 ms.
+This run used the same traversal code as the [RTX 2070 Super run](../rtx2070s_v2/).
+Both runs predate the fix for rays parallel to a box face.
+The published refresh uses the [dedicated Track 1 archive](../rtx5070-refresh-track1/).
+That run used newer traversal code and measured 17.1071 ms for Bistro MSAH4 bounce rays.
+This matched run measured 17.4365 ms.
 
 - Hardware and software were an RTX 5070 with 48 MiB L2 and 64 B maximum L2 fetch
   granularity, driver 620.73.04, CUDA 13.4.92 and Nsight Compute 2026.3.1.
@@ -13,7 +13,7 @@ and recorded 17.1071 ms for Bistro MSAH4 bounce rays. This matched run recorded 
   99 for the smaller trace used to build the measured-probability trees.
   [Bistro Track 2](../rtx5070-bistro/) separately used seed 104789, five warmups and
   20 timed launches.
-- After an interruption, the runner resumed from a checked set of completed cases.
+- The runner checked the completed cases before resuming an interrupted run.
   Tree paths in the CSV are relative to the build checkout. The CPU check log omits
   the workstation path.
 
@@ -30,5 +30,4 @@ the shared DRAM names. Each sector is 32 bytes.
 
 Reported box and triangle test counts agree with the 2070 Super for all 288
 isotropic and bounce cases. In 47 of 96 camera cases the reported averages differ
-by at most 0.0002 box tests and 0.0003 triangle tests per ray. These are differences
-in traversal work across GPUs, separate from the CPU correctness checks.
+by at most 0.0002 box tests and 0.0003 triangle tests per ray. These counts measure traversal work. The CPU checks test hit correctness.

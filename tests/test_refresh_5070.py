@@ -16,7 +16,7 @@ def test_track1_coverage():
 
 
 def test_published_refresh_uses_original_bistro_baseline():
-    # The matched fa24b76 run has the same tree, but different timings and counters.
+    # The matched run used the same tree and measured different timings and counters.
     timings = report.track1_timings(report.TRACK1_5070)
     baseline, counters = plot_deck.load_baseline(plot_deck.TRACK1_5070)
     assert timings["bistro", "msah4", ("bounce", "closest")] == 17.107098
@@ -75,7 +75,7 @@ def test_bistro_track2_matches_2070s_workloads_and_has_all_counters():
 
 
 @pytest.mark.parametrize("archive,bistro_bytes", [
-    ("rtx5070_pr38", 881_530_368),
+    ("rtx5070-refresh-track1", 881_530_368),
     ("rtx5070_v2", 884_762_624),
 ])
 def test_track1_profile_includes_bistro_and_rejects_incomplete_capture(tmp_path, archive, bistro_bytes):

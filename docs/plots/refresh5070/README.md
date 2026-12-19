@@ -1,8 +1,8 @@
 # RTX 5070 benchmark refresh
 
-These results measure CUDA traversal on one RTX 5070. Positive savings mean less time or storage. Tree size measures storage, so it cannot establish a change in DRAM traffic.
+We ran these CUDA benchmarks on one RTX 5070. Positive savings mean less time or storage. Use the measured DRAM counters to compare memory traffic.
 
-Track 1 includes 384 separate Nsight Compute captures. The other suites in this refresh use timings only.
+Track 1 includes 384 Nsight Compute captures. The other tests report timing only.
 
 ## Track 1
 
@@ -21,7 +21,7 @@ All 384 timings cover one million rays each. Each cell compares a tree with the 
 
 ### Nsight Compute
 
-The [Track 1 archive](../../data/rtx5070_v2/) contains the timings and counters. Each 32-byte DRAM sector count agrees with the byte counter. L2 and long-scoreboard stall rates are percentages. Each case has one capture.
+The [Track 1 archive](../../data/rtx5070-refresh-track1/) contains the timings and counters. Each 32-byte DRAM sector count agrees with the byte counter. L2 and long-scoreboard stall rates are percentages. Each case has one capture.
 
 ![DRAM read savings across eight scenes and four workloads](track1_dram.png)
 
@@ -95,4 +95,4 @@ The grouping runner skips duplicate tree hashes and traversal flags. Dashes indi
 
 ## Reproduction
 
-Run `python3 scripts/report_5070_refresh.py` from the repository root to regenerate the figures and tables with Matplotlib and NumPy from the [archived CSVs](../../../results/rtx5070-refresh/). The [device record](../../../results/rtx5070-refresh/device.csv) and [file hashes](../../../results/rtx5070-refresh/checksums.csv) identify the GPU, driver, binaries and ray files. No GPU is needed to regenerate them. See the [runner instructions](../../../README.md#rtx-5070-benchmark-refresh) for fresh measurements.
+Run `python3 scripts/report_5070_refresh.py` from the repository root to regenerate the figures and tables with Matplotlib and NumPy from the [archived CSVs](../../../results/rtx5070-refresh/). The [device record](../../../results/rtx5070-refresh/device.csv) and [file hashes](../../../results/rtx5070-refresh/checksums.csv) identify the GPU, driver, binaries and ray files. No GPU is needed to regenerate them.

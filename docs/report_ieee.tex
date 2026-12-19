@@ -1,3 +1,4 @@
+% !TEX root = report_ieee.tex
 \documentclass[conference,letterpaper]{IEEEtran}
 \usepackage[T1]{fontenc}
 \usepackage{microtype}
@@ -266,7 +267,7 @@ Prepared and Direct use 25-bit offsets in units of eight bytes, which limits the
 
 \citet{vaidyanathan2019} use a short stack to save on-chip memory during traversal. If the stack is empty and traversal still has work to do, they restart from the root and use a record of which children they already visited to skip finished branches.
 
-\citet{haydel2026} introduce a merged-node representation and a memory-based cost model. Our MSAH4 baseline uses parts of their cost model to our four-wide BVH. With MEM4, we tested whether discounting frequent visits improves that choice.
+\citet{haydel2026} introduce a merged-node representation and a memory-based cost model. Our MSAH4 baseline adapts their cost model to our four-wide BVH. With MEM4, we tested whether discounting frequent visits improves that choice.
 
 \citet{yoon2006} study how the placement of related nodes affects cache reuse. A traversal often reads children soon after reading their parent, so keeping those nodes close together can help them share a cache block. \citet{aila2009} compared GPU traversal times with a simulated upper limit on performance. In their tests, much of the gap came from how the GPU handed out work to threads. \citet{aila2010} examine tracing rays that follow different paths on parallel hardware. Their design puts rays that need the same subtree in a queue so they can reuse its data. When rays take different paths, they can request many distinct sectors even if each node is small.
 

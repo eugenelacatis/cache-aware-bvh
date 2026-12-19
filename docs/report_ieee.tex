@@ -44,18 +44,18 @@ Ray tracing, bounding volume hierarchies, GPU caches, CUDA, memory compression.
 In ray tracing, rays bouncing from different directions can send GPU threads to different parts of a bounding volume hierarchy (BVH) at the same time \citep{aila2010,ylitie2017}. We wanted to see how DRAM traffic can be saved by changing how we build, store, and traverse the BVH.\footnote{Code and data are available at \url{https://github.com/eugenelacatis/cache-aware-bvh}. The project website is at \url{https://cache-aware-bvh.vercel.app/}.} We tested our findings with an NVIDIA RTX 2070 Super with 4 MiB of L2 cache and an NVIDIA RTX 5070 with 48 MiB of L2 cache. We measured the DRAM reads and the kernel time. The largest savings came from packing nodes and triangles. On Dragon and Sponza, visiting the nearest child directly reduced DRAM reads on both GPUs. Traversal took about 22\% longer on the RTX 2070 Super and around 13\% less time on the RTX 5070.
 
 \section{Background}
-A BVH organizes triangles into a tree of boxes. Internal nodes store boxes around groups of triangles, and leaves identify the triangles to test. The boxes align with the coordinate axes. Rays that miss a box can skip everything within it \citep{pharr2023}.
+A BVH organizes triangles into a tree of boxes. Internal nodes store boxes around groups of triangles, and leaves identify the triangles to test. The boxes align with the coordinate axes. Rays that miss a box can skip everything within it.
 
 In a closest-hit search, every closer hit shrinks the distance limit. When a ray hits multiple child boxes, the traversal can visit the nearest one first and save others to a stack for later on. A ray that has already hit a triangle two meters away can skip a box it would enter five meters away. Visiting nearby children first helps set that limit sooner \citep{ylitie2017}.
 
 A binary BVH can have a maximum of two children per node while a four-wide BVH can have up to four. A four-wide node can compress two levels of a binary BVH into a single node. This can reduce the number of nodes a ray reads while increasing the number of boxes tested at each node \citep{ylitie2017}.
 
-CUDA runs threads in groups of 32 called warps \citep{nvidiaCuda}. We assign one ray to each thread and when rays take different branches, threads in the same warp may ask for different data or reach different parts of the traversal loop.
+CUDA runs threads in groups of 32 called warps. We assign one ray to each thread and when rays take different branches, threads in the same warp may ask for different data or reach different parts of the traversal loop.
 
-GPU threads can reuse data from the shared L2 cache. If a requested 32-byte sector is missing from L2, the GPU may fetch it from DRAM \citep{nvidiaNsight}. Later requests can reuse that cached copy, so multiple requests can result in just one DRAM read.
+GPU threads can reuse data from the shared L2 cache. If a requested 32-byte sector is missing from L2, the GPU may fetch it from DRAM. Later requests can reuse that cached copy, so multiple requests can result in just one DRAM read.
 
 \section{Motivation}
-Sponza is a common 3D benchmark scene used to test ray tracing \citep{meinlSponza}. Its stock BVH takes up 17.0 MiB. This is over four times the L2 size of the RTX 2070 Super at 4 MiB, but still fits within the RTX 5070's 48 MiB L2 cache.
+Sponza is a common 3D benchmark scene used to test ray tracing. Its stock BVH takes up 17.0 MiB. This is over four times the L2 size of the RTX 2070 Super at 4 MiB, but still fits within the RTX 5070's 48 MiB L2 cache.
 
 Packing the nodes and triangles takes up less space which makes the BVH smaller, but at the cost of adding decoding work. We wanted to see if packing is able to reduce the amount of DRAM reads while speeding up traversal even when the original BVH already fits into the L2 cache. To find out, we measured how many bytes were being read by the GPU from the DRAM per ray along with how long the traversal took for the kernel.
 
@@ -112,7 +112,7 @@ We tested the RTX 2070 Super (Turing, 4 MiB of L2) on Ubuntu 24.04.3 with WSL2 w
 
 We ran two sets of tests on both GPUs. In Track 1, we changed how we built the tree. The four-wide trees all used the same stock format, and we kept the original binary tree as a baseline. In Track 2, we compared the layouts that differed in how we built, stored, and traversed the tree.
 
-For Track 1, we used two synthetic T8 scenes, Crytek Sponza \citep{meinlSponza}, Stanford Dragon \citep{stanfordDragon}, Amazon Lumberyard Bistro Exterior \citep{amazonBistro}, and three tiled scenes. The tiled scenes were created by combining copies of the scene multiple times in different locations which gave us a larger tree to test.
+For Track 1, we used two synthetic T8 scenes, Crytek Sponza, Stanford Dragon, Amazon Lumberyard Bistro Exterior, and three tiled scenes. The tiled scenes were created by combining copies of the scene multiple times in different locations which gave us a larger tree to test.
 
 For each scene, we created the binary baseline, SAH4, MSAH4, and nine versions of MEM4. Next, we tested random rays in both all-hit and closest-hit modes. All-hit checks for every triangle that is intersected by the path of a ray while closest hit finds the nearest triangle that the ray will intersect. Once finding a hit, it is able to skip the farther away boxes. Closest hit is used for camera rays and diffuse bounce rays. For each GPU we get 384 cases to test on and we focus on batches of one million closest-hit bounce rays since the rays will spread out in different directions after their first hit.
 
@@ -120,7 +120,7 @@ For Track 2, every layout for a scene has the same bounce rays. First we checked
 
 We ran two warmup launches and then averaged the times from the next five launches for Track 1. For Track 2, we used five warmups and averaged 20 timed launches. On the RTX 2070 Super, we compared each layout's time with stock in the same run. 
 
-For DRAM reads, we measured them with Nsight Compute \citep{nvidiaNsight} in different profiling runs and then we divided the total bytes read by the amount of rays. To get DRAM bytes read per ray, we divided the total bytes read from DRAM by the number of rays.
+For DRAM reads, we measured them with Nsight Compute in different profiling runs and then we divided the total bytes read by the amount of rays. To get DRAM bytes read per ray, we divided the total bytes read from DRAM by the number of rays.
 
 \begin{figure*}[!t]
 \centering
@@ -266,14 +266,14 @@ Prepared and Direct use 25-bit offsets in units of eight bytes, which limits the
 
 \citet{vaidyanathan2019} use a short stack to save on-chip memory during traversal. If the stack is empty and traversal still has work to do, they restart from the root and use a record of which children they already visited to skip finished branches.
 
-\citet{haydel2026} account for the memory footprint of merged nodes. Their memory-based heuristic is our MSAH4 baseline. With MEM4, we tested whether discounting frequent visits improves that choice.
+\citet{haydel2026} introduce a merged-node representation and a memory-based cost model. Our MSAH4 baseline uses parts of their cost model to our four-wide BVH. With MEM4, we tested whether discounting frequent visits improves that choice.
 
 \citet{yoon2006} study how the placement of related nodes affects cache reuse. A traversal often reads children soon after reading their parent, so keeping those nodes close together can help them share a cache block. \citet{aila2009} compared GPU traversal times with a simulated upper limit on performance. In their tests, much of the gap came from how the GPU handed out work to threads. \citet{aila2010} examine tracing rays that follow different paths on parallel hardware. Their design puts rays that need the same subtree in a queue so they can reuse its data. When rays take different paths, they can request many distinct sectors even if each node is small.
 
 A treelet is a small subtree within a larger BVH. Treelet prefetching uses a visit to the root of a small subtree to start fetching descendants early \citep{chou2023}. This can reduce how long a ray waits for the next node. \citet{chou2025} also preload the next treelet and its rays before those rays start traversing it. In our CUDA implementation, we packed nodes and shared vertices across neighboring leaves to reduce how much BVH data the GPU has to read.
 
 \section{Reproducing the Experiments}
-The code and archived data are at \url{https://github.com/eugenelacatis/cache-aware-bvh}. You need CMake 3.24 or later, CUDA, Python 3.11 or later with NumPy and Matplotlib, and Nsight Compute counter access for the benchmarks. The reproduction guide in the README lists the seeds, settings, and archived files behind each result.
+The code and data are at \url{https://github.com/eugenelacatis/cache-aware-bvh}. You need CMake 3.24 or later, CUDA, Python 3.11 or later with NumPy and Matplotlib, and Nsight Compute counter access for the benchmarks. The reproduction guide in the README lists the seeds, settings, and files behind each result.
 
 \begin{verbatim}
 # Meshes and build (use 120 on the 5070)

@@ -30,6 +30,10 @@ __pycache__/
 .env*
 .playwright-mcp/
 docs/*.aux
+docs/*.blg
+docs/*.fdb_latexmk
+docs/*.fls
 docs/*.log
 docs/*.out
+docs/*.synctex.gz
 docs/*.toc

@@ -15,6 +15,12 @@ build/
 *.ncu-rep
 *.nsys-rep
 
+# Local benchmark runs and timing previews
+/results/*
+!/results/rtx5070-refresh/
+/docs/plots/plot6_matched_pressure_2070s_vs_5070_timing_only.md
+/docs/plots/plot6_matched_pressure_2070s_vs_5070_timing_only.png
+
 # Local paper and reproduction bundle
 /output/pdf/cache-aware-bvh.pdf
 /output/pdf/cache-aware-bvh-latex.zip

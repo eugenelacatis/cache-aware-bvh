@@ -64,6 +64,26 @@ Build a 2-wide SAH tree from the OBJ, generate rays, and compare CPU traversal w
 
 The build defaults to Release, because only Release numbers count as benchmarks. To build for one GPU only, pass `-DCMAKE_CUDA_ARCHITECTURES=75` (2070 Super) or `-DCMAKE_CUDA_ARCHITECTURES=120` (5070) to the first command.
 
+## Reproducing the paper
+
+Start with the mesh and build steps above. The table lists the command behind each result in the [paper](docs/report_ieee.pdf) and the archive under `docs/data/` to check it against. The plot commands read the archives, so they run without a GPU. The runners need Nsight Compute counter access, and each new run needs its own output tag. The analysis scripts use Python 3.11 or later with NumPy and Matplotlib. The [profiling section](#profiling) lists the Nsight Compute settings.
+
+| Paper result | Command | Archived data |
+| --- | --- | --- |
+| Track 1 baseline table and tree-construction savings | `./scripts/run_benchmarks.sh trees1`, then `python3 tools/plot_deck.py --track1` | [`rtx2070s_v2/`](docs/data/rtx2070s_v2/), [`rtx5070_v2/`](docs/data/rtx5070_v2/) |
+| Track 2 layout tables and figures | `./scripts/run_2070s_method.sh turing1` or `./scripts/run_5070_method.sh blackwell1`, then `python3 tools/plot_deck.py --track2` | [`rtx2070s_v2/`](docs/data/rtx2070s_v2/) with its `rep2/` to `rep5/` repeats, [`rtx5070/`](docs/data/rtx5070/), [`rtx5070-bistro/`](docs/data/rtx5070-bistro/) |
+| Turing ablation figure | `python3 tools/plot_deck.py --ieee-ablation` | [`turing_ablation.csv`](docs/data/rtx2070s_wsl/turing_ablation.csv) |
+| RTX 5070 size sweep | `./scripts/run_5070_study.sh`, then `python3 tools/analyze_5070_study.py` | [`rtx5070-study/`](docs/data/rtx5070-study/) |
+| Rendered image comparison | `./scripts/render_visual_comparison.sh build` | |
+| CPU/GPU triangle-ID check | `python3 scripts/study_compression.py --build build --repeats 1 --output results/ieee-id-check` | [`compression16/`](docs/data/compression16/) |
+| Cache model check | `./build/tracedump <tree>.bvh <rays>.rays out.trace closest`, then `python3 tools/lru_sim.py <tree>.bvh out.trace` | [`model_checks/`](docs/data/model_checks/) |
+
+For the Track 1 baseline table, select bounce rays, closest hits and MSAH4 in the timing and counter files. Both GPUs ran Track 1 at revision `fa24b76`, before a later fix for rays parallel to a box face. To match that table exactly, build `fa24b76` in a separate checkout with the same meshes. Its runner expects Bistro Exterior at `meshes/bistro.obj`.
+
+Run the triangle-ID check with an RTX 5070 Release build (architecture 120). It traces 172,800 camera rays and 32,768 bounce rays per scene with `--verify-ids`. Compare the `ties`, `near_ties` and `mismatches` columns in each scene's `timings.csv` with the archive. For the cache model, use a Track 1 tree and its bounce rays. `lru_sim.py` defaults to the 4 and 48 MiB capacities of the two GPUs.
+
+Track 1 uses seeds 1, 2 and 3 for random, camera and bounce rays, with surface-area caps of 0.1, 0.03, 0.01, 0.003, 0.001 and 0.0003. The sampled Mem4 variants use caps of 0.01, 0.003 and 0.001 with 32,768 bounce rays from seed 99. Track 2 uses seed 104789 for timing and seed 104790 for 32,768 verification rays. Its CPU check accepts a distance error of up to 1e-4 times the larger of one and the CPU distance. The Track 2 runner tunes the compact tree with a box-test cost of 0.25 and at most eight triangles per leaf.
+
 ## Explore a BVH in 3D
 
 `bvhview` opens a Linux desktop window and displays the geometry and bounding boxes in a saved BVH2 or BVH4. CMake adds the target when the X11 and OpenGL development libraries are available (`libx11-dev` and `libgl-dev` on Ubuntu). Launch it from an X11 or XWayland desktop session.
